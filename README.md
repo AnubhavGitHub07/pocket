@@ -32,7 +32,7 @@ The static GTFS zip is cached for 24 hours (`--refresh` forces a download; `--ca
 | [`oba-pocket-core`](crates/oba-pocket-core) | `no_std` + `alloc`. Streaming GTFS CSV reader, filtered schedule index, GTFS-RT decoder, arrivals engine. No I/O; platforms supply bytes and the time. |
 | [`oba-pocket-cli`](crates/oba-pocket-cli) | The `oba-pocket` binary: config, HTTP + cache, reading GTFS from the zip, a text board. |
 
-The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop`: OneBusAway's 5/35-minute window, service days anchored at noon minus 12 h (so DST works), trips past 24:00, `calendar_dates` exceptions, matching trip updates by (trip ID, start date), predictions at the stop or carried forward from an earlier stop, canceled trips, skipped stops, `NO_DATA`, and stale-prediction cutoffs. It has been checked by hand against the production Puget Sound OneBusAway server.
+The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop`: OneBusAway's 5/35-minute window, service days anchored at noon minus 12 h (so DST works), trips past 24:00, `calendar_dates` exceptions, matching trip updates by (trip ID, start date), predictions at the stop or carried forward from an earlier stop, untimed stops interpolated by distance, canceled trips, skipped stops, `NO_DATA`, and stale-prediction cutoffs. It has been checked by hand against the production Puget Sound OneBusAway server.
 
 ## Development
 
@@ -47,7 +47,7 @@ CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT te
 
 ## MVP limitations
 
-- Stop times without times (which need interpolation) are skipped, and so are `frequencies.txt` trips.
+- `frequencies.txt` trips are skipped.
 - `ADDED`/`NEW` trips aren't in the static schedule, so they're ignored.
 - No service alerts yet, and no binary index format yet. The CLI rebuilds the index from the zip on each start, which takes about 1 s for King County Metro.
 - OneBusAway keeps a vehicle's last known deviation across polls. A single run only sees the current feed.

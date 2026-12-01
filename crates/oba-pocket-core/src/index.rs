@@ -233,6 +233,10 @@ impl StopTime {
     }
 }
 
+/// Marks a visit whose times are still to be interpolated while building.
+/// Never set in a finished index.
+const UNTIMED: u8 = 1 << 7;
+
 /// The filtered schedule for the configured stops.
 #[derive(Debug, Clone)]
 pub struct Index {
@@ -414,7 +418,22 @@ pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result
 
     // Each kept trip's whole schedule, and its first and last stop.
     let mut patterns = PatternInterner::default();
-    let shapes = read_trip_schedules(src, &trips, &strings, &mut patterns)?;
+    let (mut shapes, needs_coords) =
+        read_trip_schedules(src, &trips, &strings, &mut patterns, None)?;
+    if !needs_coords.is_empty() {
+        // Some trips have untimed stops but no shape_dist_traveled: like
+        // OneBusAway without a shape, interpolate by straight-line distance.
+        let coords = read_stop_coords(src, &trips, &needs_coords, &mut strings)?;
+        let redo = Redo {
+            trips: &needs_coords,
+            coords: &coords,
+        };
+        let (again, _) = read_trip_schedules(src, &trips, &strings, &mut patterns, Some(redo))?;
+        for &i in &needs_coords {
+            shapes[i] = again[i];
+        }
+    }
+    drop(needs_coords);
     for r in &mut rows {
         let i = tmp_trip(&trips, Str(r.trip)).expect("kept trip");
         if r.stop_sequence == shapes[i].min_seq {
@@ -429,6 +448,27 @@ pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result
     }
     drop(shapes);
     let mut patterns = patterns.patterns;
+
+    // Untimed visits take their interpolated times. Ones that couldn't be
+    // interpolated are dropped, and so are trips left with no visits.
+    if rows.iter().any(|r| r.flags & UNTIMED != 0) {
+        rows.retain_mut(|r| {
+            if r.flags & UNTIMED == 0 {
+                return true;
+            }
+            let t = trips[tmp_trip(&trips, Str(r.trip)).expect("kept trip")].schedule;
+            let found = schedule::decode(patterns.get(t.pattern), t.start_secs)
+                .find(|s| s.stop_sequence == r.stop_sequence);
+            if let Some(s) = found {
+                r.arrival_secs = s.arrival_secs;
+                r.departure_secs = s.departure_secs;
+                r.flags &= !UNTIMED;
+            }
+            found.is_some()
+        });
+        let kept = sorted_unique(rows.iter().map(|r| Str(r.trip)));
+        trips.retain(|t| kept.binary_search(&t.id).is_ok());
+    }
     // Drop patterns left behind by trips whose rows had to be re-read.
     let mut used = alloc::vec![false; patterns.len()];
     for t in &trips {
@@ -654,19 +694,22 @@ fn read_stop_times_at_stops<G: GtfsSource>(
         };
         let arr = parse_time(arr_col, "arrival_time")?;
         let dep = parse_time(dep_col, "departure_time")?;
-        // Untimed stops need interpolation, which the MVP doesn't do yet.
+        let mut flags = 0;
+        // Untimed stops get interpolated times once their trip's schedule is read.
         let (arrival_secs, departure_secs) = match (arr, dep) {
             (Some(a), Some(d)) => (a, d),
             (Some(a), None) => (a, a),
             (None, Some(d)) => (d, d),
-            (None, None) => continue,
+            (None, None) => {
+                flags |= UNTIMED;
+                (0, 0)
+            }
         };
         let stop_sequence = rec
             .get(seq_col)
             .trim()
             .parse()
             .map_err(|_| invalid(F, line, "stop_sequence"))?;
-        let mut flags = 0;
         if field(&rec, pickup_col) == "1" {
             flags |= StopTime::NO_PICKUP;
         }
@@ -739,18 +782,34 @@ struct Row {
     seq: u32,
     arr: Option<u32>,
     dep: Option<u32>,
+    /// `shape_dist_traveled`.
+    dist: Option<f64>,
+    /// The stop, if its ID is interned (only stops whose coordinates were read).
+    stop: Option<Str>,
 }
 
-/// Reads one row's stop_sequence and (optional) times.
+/// Columns of `stop_times.txt` that make up a [`Row`].
 #[derive(Debug, Clone, Copy)]
 struct RowColumns {
     seq: usize,
     arr: usize,
     dep: usize,
+    stop: usize,
+    dist: Option<usize>,
 }
 
 impl RowColumns {
-    fn parse(&self, rec: &Record, line: u64) -> Result<Row, Error> {
+    fn new<S: ByteSource>(csv: &CsvReader<S>) -> Result<Self, Error> {
+        Ok(RowColumns {
+            seq: csv.require("stop_sequence")?,
+            arr: csv.require("arrival_time")?,
+            dep: csv.require("departure_time")?,
+            stop: csv.require("stop_id")?,
+            dist: csv.column("shape_dist_traveled"),
+        })
+    }
+
+    fn parse(&self, rec: &Record, line: u64, strings: &Interner) -> Result<Row, Error> {
         const F: &str = "stop_times.txt";
         let time = |col: usize, name: &'static str| {
             let s = rec.get(col).trim();
@@ -768,12 +827,27 @@ impl RowColumns {
                 .map_err(|_| invalid(F, line, "stop_sequence"))?,
             arr: time(self.arr, "arrival_time")?,
             dep: time(self.dep, "departure_time")?,
+            dist: field(rec, self.dist).parse().ok(),
+            stop: strings.find(rec.get(self.stop).trim()),
         })
     }
 }
 
+/// Latitude and longitude of the stops needed for straight-line distances,
+/// sorted by stop.
+type Coords = Vec<(Str, f64, f64)>;
+
+/// A second look at some trips, now with stop coordinates.
+#[derive(Debug, Clone, Copy)]
+struct Redo<'a> {
+    /// Indices into the trips, sorted.
+    trips: &'a [usize],
+    coords: &'a Coords,
+}
+
 /// The schedule and extents of every trip in `trips` (sorted by `id`),
-/// parallel to it.
+/// parallel to it, and the trips that need stop coordinates to interpolate.
+/// With `redo`, only those trips are read, using the coordinates.
 ///
 /// Rows are normally grouped by trip, so each trip is finished as soon as
 /// the next one starts and only one trip's rows are held at a time. GTFS
@@ -784,16 +858,31 @@ fn read_trip_schedules<G: GtfsSource>(
     trips: &[TmpTrip],
     strings: &Interner,
     patterns: &mut PatternInterner,
-) -> Result<Vec<TripShape>, Error> {
+    redo: Option<Redo<'_>>,
+) -> Result<(Vec<TripShape>, Vec<usize>), Error> {
+    let wanted = |i: usize| redo.is_none_or(|r| r.trips.binary_search(&i).is_ok());
+    let coords = redo.map(|r| r.coords);
     let mut out = alloc::vec![TripShape::default(); trips.len()];
+    let mut needs_coords = Vec::new();
+    // Returns whether trip `i` needs stop coordinates.
+    let mut finish = |i: usize, rows: &mut Vec<Row>, out: &mut Vec<TripShape>| {
+        let (shape, needs) = finish_trip(rows, patterns, coords);
+        out[i] = shape;
+        needs
+    };
     let mut done = alloc::vec![false; trips.len()];
     let mut scattered: Vec<usize> = Vec::new();
     let mut rows: Vec<Row> = Vec::new();
     let mut current: Option<usize> = None;
     for_each_kept_row(src, trips, strings, |i, row| {
+        if !wanted(i) {
+            return;
+        }
         if current != Some(i) {
             if let Some(c) = current {
-                out[c] = finish_trip(&mut rows, patterns);
+                if finish(c, &mut rows, &mut out) {
+                    needs_coords.push(c);
+                }
                 done[c] = true;
             }
             if done[i] && !scattered.contains(&i) {
@@ -803,24 +892,29 @@ fn read_trip_schedules<G: GtfsSource>(
         }
         rows.push(row);
     })?;
-    if let Some(c) = current {
-        out[c] = finish_trip(&mut rows, patterns);
+    if let Some(c) = current
+        && finish(c, &mut rows, &mut out)
+    {
+        needs_coords.push(c);
     }
-    if scattered.is_empty() {
-        return Ok(out);
-    }
-
-    scattered.sort_unstable();
-    let mut buffers: Vec<Vec<Row>> = alloc::vec![Vec::new(); scattered.len()];
-    for_each_kept_row(src, trips, strings, |i, row| {
-        if let Ok(b) = scattered.binary_search(&i) {
-            buffers[b].push(row);
+    if !scattered.is_empty() {
+        scattered.sort_unstable();
+        needs_coords.retain(|i| scattered.binary_search(i).is_err());
+        let mut buffers: Vec<Vec<Row>> = alloc::vec![Vec::new(); scattered.len()];
+        for_each_kept_row(src, trips, strings, |i, row| {
+            if let Ok(b) = scattered.binary_search(&i) {
+                buffers[b].push(row);
+            }
+        })?;
+        for (&i, mut rows) in scattered.iter().zip(buffers) {
+            if finish(i, &mut rows, &mut out) {
+                needs_coords.push(i);
+            }
         }
-    })?;
-    for (&i, mut rows) in scattered.iter().zip(buffers) {
-        out[i] = finish_trip(&mut rows, patterns);
     }
-    Ok(out)
+    needs_coords.sort_unstable();
+    needs_coords.dedup();
+    Ok((out, needs_coords))
 }
 
 /// Calls `f(trip, row)` for each `stop_times.txt` row of a trip in `trips`.
@@ -832,11 +926,7 @@ fn for_each_kept_row<G: GtfsSource>(
 ) -> Result<(), Error> {
     let mut csv = open_csv(src, "stop_times.txt", true)?.expect("required");
     let trip_col = csv.require("trip_id")?;
-    let cols = RowColumns {
-        seq: csv.require("stop_sequence")?,
-        arr: csv.require("arrival_time")?,
-        dep: csv.require("departure_time")?,
-    };
+    let cols = RowColumns::new(&csv)?;
     let mut rec = Record::default();
     while csv.next_record(&mut rec)? {
         let Some(id) = strings.find(rec.get(trip_col).trim()) else {
@@ -845,38 +935,165 @@ fn for_each_kept_row<G: GtfsSource>(
         let Ok(i) = trips.binary_search_by_key(&id, |t| t.id) else {
             continue;
         };
-        f(i, cols.parse(&rec, csv.line())?);
+        f(i, cols.parse(&rec, csv.line(), strings)?);
     }
     Ok(())
 }
 
-/// Encodes one trip's rows (in any order) and clears them.
-fn finish_trip(rows: &mut Vec<Row>, patterns: &mut PatternInterner) -> TripShape {
+/// Coordinates of every stop of the trips at `which` (sorted indices into
+/// `trips`). Their stop IDs are interned so rows can refer to them.
+fn read_stop_coords<G: GtfsSource>(
+    src: &mut G,
+    trips: &[TmpTrip],
+    which: &[usize],
+    strings: &mut Interner,
+) -> Result<Coords, Error> {
+    let mut stops = Vec::new();
+    {
+        let mut csv = open_csv(src, "stop_times.txt", true)?.expect("required");
+        let trip_col = csv.require("trip_id")?;
+        let stop_col = csv.require("stop_id")?;
+        let mut rec = Record::default();
+        while csv.next_record(&mut rec)? {
+            let Some(id) = strings.find(rec.get(trip_col).trim()) else {
+                continue;
+            };
+            let is_wanted = trips
+                .binary_search_by_key(&id, |t| t.id)
+                .is_ok_and(|i| which.binary_search(&i).is_ok());
+            if is_wanted {
+                push_frugal(&mut stops, strings.intern(rec.get(stop_col).trim()));
+            }
+        }
+    }
+    let stops = sorted_unique(stops.into_iter());
+    let mut csv = open_csv(src, "stops.txt", true)?.expect("required");
+    let id_col = csv.require("stop_id")?;
+    let (lat_col, lon_col) = (csv.column("stop_lat"), csv.column("stop_lon"));
+    let mut out = Vec::new();
+    let mut rec = Record::default();
+    while csv.next_record(&mut rec)? {
+        let Some(id) = strings.find(rec.get(id_col).trim()) else {
+            continue;
+        };
+        if stops.binary_search(&id).is_err() {
+            continue;
+        }
+        let lat = field(&rec, lat_col).parse::<f64>();
+        let lon = field(&rec, lon_col).parse::<f64>();
+        if let (Ok(lat), Ok(lon)) = (lat, lon) {
+            out.push((id, lat, lon));
+        }
+    }
+    out.sort_unstable_by_key(|c| c.0);
+    out.dedup_by_key(|c| c.0);
+    Ok(out)
+}
+
+/// Great-circle distance in meters, like OneBusAway's
+/// `SphericalGeometryLibrary.distance`.
+fn distance((lat1, lon1): (f64, f64), (lat2, lon2): (f64, f64)) -> f64 {
+    const EARTH_RADIUS_M: f64 = 6_371_010.0;
+    let (lat1, lat2) = (lat1.to_radians(), lat2.to_radians());
+    let dlat = lat2 - lat1;
+    let dlon = (lon2 - lon1).to_radians();
+    let (sin_lat, sin_lon) = (libm::sin(dlat / 2.0), libm::sin(dlon / 2.0));
+    let h = sin_lat * sin_lat + libm::cos(lat1) * libm::cos(lat2) * sin_lon * sin_lon;
+    2.0 * EARTH_RADIUS_M * libm::asin(libm::sqrt(h).min(1.0))
+}
+
+/// Distance along the trip of each of `rows`: `shape_dist_traveled` when
+/// every row has it, else cumulative straight-line distance between stops
+/// when `coords` knows them all.
+fn distances(rows: &[Row], coords: Option<&Coords>) -> Option<Vec<f64>> {
+    if rows.iter().all(|r| r.dist.is_some()) {
+        return Some(rows.iter().map(|r| r.dist.unwrap_or(0.0)).collect());
+    }
+    let coords = coords?;
+    let point = |r: &Row| {
+        let i = coords.binary_search_by_key(&r.stop?, |c| c.0).ok()?;
+        Some((coords[i].1, coords[i].2))
+    };
+    let mut out = Vec::with_capacity(rows.len());
+    let mut prev = None;
+    let mut total = 0.0;
+    for r in rows {
+        let p = point(r)?;
+        if let Some(prev) = prev {
+            total += distance(prev, p);
+        }
+        out.push(total);
+        prev = Some(p);
+    }
+    Some(out)
+}
+
+/// Encodes one trip's rows (in any order) and clears them. Untimed stops are
+/// interpolated like OneBusAway's `StopTimeEntriesFactory`: linearly by
+/// distance from the previous timed stop's departure to the next one's
+/// arrival, truncated to whole seconds, with arrival == departure. Also
+/// returns `true` when that needs stop coordinates that `coords` lacks.
+fn finish_trip(
+    rows: &mut Vec<Row>,
+    patterns: &mut PatternInterner,
+    coords: Option<&Coords>,
+) -> (TripShape, bool) {
     rows.sort_by_key(|r| r.seq);
     let min_seq = rows.first().map_or(0, |r| r.seq);
     let max_seq = rows.last().map_or(0, |r| r.seq);
-    let stops: Vec<ScheduledStop> = rows
-        .iter()
-        .filter_map(|r| {
-            let (arr, dep) = match (r.arr, r.dep) {
-                (Some(a), Some(d)) => (a, d),
-                (Some(a), None) => (a, a),
-                (None, Some(d)) => (d, d),
-                (None, None) => return None,
-            };
-            Some(ScheduledStop {
-                stop_sequence: r.seq,
-                arrival_secs: arr,
-                departure_secs: dep,
-            })
-        })
-        .collect();
+    let times = |r: &Row| match (r.arr, r.dep) {
+        (Some(a), Some(d)) => Some((a, d)),
+        (Some(a), None) => Some((a, a)),
+        (None, Some(d)) => Some((d, d)),
+        (None, None) => None,
+    };
+    let has_untimed = rows.iter().any(|r| times(r).is_none());
+    let dists = if has_untimed {
+        distances(rows, coords)
+    } else {
+        None
+    };
+    let needs_coords = has_untimed && dists.is_none() && coords.is_none();
+
+    let mut stops: Vec<ScheduledStop> = Vec::with_capacity(rows.len());
+    for (k, r) in rows.iter().enumerate() {
+        let (arr, dep) = match (times(r), &dists) {
+            (Some(t), _) => t,
+            (None, Some(d)) => {
+                let prev = rows[..k].iter().rposition(|r| times(r).is_some());
+                let next = rows[k + 1..]
+                    .iter()
+                    .position(|r| times(r).is_some())
+                    .map(|n| k + 1 + n);
+                let (Some(p), Some(n)) = (prev, next) else {
+                    continue;
+                };
+                let from = f64::from(times(&rows[p]).expect("timed").1);
+                let to = f64::from(times(&rows[n]).expect("timed").0);
+                let span = d[n] - d[p];
+                let frac = if span > 0.0 {
+                    (d[k] - d[p]) / span
+                } else {
+                    0.0
+                };
+                let t = (from + (to - from) * frac) as u32;
+                (t, t)
+            }
+            (None, None) => continue,
+        };
+        stops.push(ScheduledStop {
+            stop_sequence: r.seq,
+            arrival_secs: arr,
+            departure_secs: dep,
+        });
+    }
     rows.clear();
-    TripShape {
+    let shape = TripShape {
         min_seq,
         max_seq,
         schedule: patterns.intern(&stops),
-    }
+    };
+    (shape, needs_coords)
 }
 
 /// Routes for `wanted` (sorted interned IDs), in the same order.
@@ -1219,6 +1436,90 @@ T3,08:00:00,08:00:00,S3,5\nT1,08:00:00,08:00:00,S3,1\n",
         assert_eq!(ix.scheduled_at(t3, 5), Some((8 * 3600, 8 * 3600)));
         let st = ix.stop_times.iter().find(|st| st.trip == t3).unwrap();
         assert!(st.has(StopTime::LAST_STOP));
+    }
+
+    fn visit(ix: &Index, trip: &str) -> StopTime {
+        *ix.stop_times
+            .iter()
+            .find(|st| ix.trip_id(st.trip) == trip)
+            .unwrap()
+    }
+
+    #[test]
+    fn untimed_stops_are_interpolated_by_shape_distance() {
+        // S1 is a quarter of the way (by shape_dist_traveled) from S3 at
+        // 08:00 to S2 at 08:20.
+        let mut g = feed();
+        g.0.insert(
+            "stop_times.txt",
+            b"trip_id,arrival_time,departure_time,stop_id,stop_sequence,shape_dist_traveled\n\
+T1,08:00:00,08:00:00,S3,1,0\nT1,,,S1,2,300\nT1,08:20:00,08:20:00,S2,3,1200\n",
+        );
+        let ix = build_index(&mut g, &[stop("S1", &[])]).unwrap();
+        let t1 = visit(&ix, "T1");
+        assert_eq!(
+            (t1.arrival_secs, t1.departure_secs),
+            (8 * 3600 + 300, 8 * 3600 + 300)
+        );
+        let t = ix.trip_index("T1").unwrap();
+        assert_eq!(
+            ix.scheduled_at(t, 2),
+            Some((8 * 3600 + 300, 8 * 3600 + 300))
+        );
+    }
+
+    #[test]
+    fn interpolation_runs_from_the_previous_departure_to_the_next_arrival() {
+        let mut g = feed();
+        g.0.insert(
+            "stop_times.txt",
+            b"trip_id,arrival_time,departure_time,stop_id,stop_sequence,shape_dist_traveled\n\
+T1,07:55:00,08:00:00,S3,1,0\nT1,,,S1,2,500\nT1,08:10:00,08:12:00,S2,3,1000\n",
+        );
+        let ix = build_index(&mut g, &[stop("S1", &[])]).unwrap();
+        assert_eq!(visit(&ix, "T1").departure_secs, 8 * 3600 + 300);
+    }
+
+    #[test]
+    fn without_shape_distances_untimed_stops_use_straight_line_distance_like_oba() {
+        // Along one meridian: S1 is 1.0 of 3.9 units from S3 to S2, so
+        // 1200 s * 1/3.9 = 307.69 s, truncated like OneBusAway to 307.
+        let mut g = feed();
+        g.0.insert(
+            "stops.txt",
+            b"stop_id,stop_name,stop_lat,stop_lon\n\
+S1,Pike,47.6010,-122.33\nS2,Pine,47.6039,-122.33\nS3,Far,47.6000,-122.33\n",
+        );
+        g.0.insert(
+            "stop_times.txt",
+            b"trip_id,arrival_time,departure_time,stop_id,stop_sequence\n\
+T1,08:00:00,08:00:00,S3,1\nT1,,,S1,2\nT1,08:20:00,08:20:00,S2,3\n\
+T3,08:00:00,08:00:00,S3,5\nT3,08:14:00,08:15:00,S1,6\n",
+        );
+        let ix = build_index(&mut g, &[stop("S1", &[])]).unwrap();
+        assert_eq!(visit(&ix, "T1").departure_secs, 8 * 3600 + 307);
+        // Fully timed trips are unaffected.
+        assert_eq!(visit(&ix, "T3").departure_secs, 8 * 3600 + 15 * 60);
+        // Helper stop IDs read for distances don't stay in the string table.
+        let all: Vec<&str> = (0..ix.strings.len() as u32)
+            .map(|i| ix.strings.get(Str(i)))
+            .collect();
+        assert!(!all.contains(&"S3"), "{all:?}");
+    }
+
+    #[test]
+    fn untimed_stops_outside_the_timed_range_are_dropped() {
+        // GTFS requires a trip's first and last stops to be timed; a trip
+        // that breaks that rule can't be interpolated at its ends.
+        let mut g = feed();
+        g.0.insert(
+            "stop_times.txt",
+            b"trip_id,arrival_time,departure_time,stop_id,stop_sequence,shape_dist_traveled\n\
+T1,08:00:00,08:00:00,S3,1,0\nT1,08:10:00,08:10:00,S2,2,500\nT1,,,S1,3,900\n\
+T3,08:14:00,08:15:00,S1,6,0\n",
+        );
+        let ix = build_index(&mut g, &[stop("S1", &[])]).unwrap();
+        assert_eq!(trip_ids_at(&ix, "S1"), vec!["T3"]);
     }
 
     #[test]
