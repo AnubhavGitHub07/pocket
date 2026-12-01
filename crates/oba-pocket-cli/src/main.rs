@@ -120,7 +120,7 @@ fn fetch_realtime(config: &Config, index: &Index) -> Realtime {
     let feeds = [&config.feeds.trip_updates, &config.feeds.vehicle_positions];
     for src in feeds.into_iter().flatten() {
         let result = fetch::bytes(src, &config.feeds.headers).and_then(|buf| {
-            rt.decode_feed(&buf, |trip_id| index.trip_index(trip_id).is_some())
+            rt.decode_feed_for(&buf, index)
                 .with_context(|| format!("decoding {src}"))
         });
         if let Err(e) = result {

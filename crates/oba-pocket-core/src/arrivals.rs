@@ -9,6 +9,7 @@ use alloc::vec::Vec;
 
 use chrono::{Datelike, Duration, NaiveDate};
 
+use crate::Error;
 use crate::index::{Index, Service, StopTime};
 use crate::realtime::{
     Realtime, StopRelationship, StopTimeEvent, StopTimeUpdate, TripRelationship, TripUpdate,
@@ -200,6 +201,65 @@ pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Ve
     out
 }
 
+impl Realtime {
+    /// Decodes a GTFS-RT feed for `index`: keeps only trips that serve our
+    /// stops, and of each trip's stop time updates only the ones the arrivals
+    /// engine can read for our stops (see [`retain_relevant_updates`]).
+    pub fn decode_feed_for(&mut self, buf: &[u8], index: &Index) -> Result<(), Error> {
+        self.decode_feed_with(
+            buf,
+            |trip_id| index.trip_index(trip_id).is_some(),
+            |tu| retain_relevant_updates(tu, index),
+        )
+    }
+}
+
+/// Drops stop time updates that can't affect any of our stops' arrivals.
+///
+/// For each of the trip's visits to our stops the engine reads at most: the
+/// update for that visit, the latest earlier non-skipped update, and the
+/// first later non-skipped update. A feed typically lists every remaining
+/// stop of the trip, so this keeps ~3 of ~30.
+pub fn retain_relevant_updates(tu: &mut TripUpdate, index: &Index) {
+    let Some(trip) = index.trip_index(&tu.trip_id) else {
+        tu.stop_time_updates.clear();
+        tu.stop_time_updates.shrink_to_fit();
+        return;
+    };
+    let updates = &tu.stop_time_updates;
+    let usable = |u: &StopTimeUpdate| u.relationship != StopRelationship::Skipped;
+    let mut keep = alloc::vec![false; updates.len()];
+    for st in index.stop_times.iter().filter(|st| st.trip == trip) {
+        let seq = st.stop_sequence;
+        let stop_id = index.stops[usize::from(st.stop)].id.as_str();
+        let mut earlier: Option<(u32, usize)> = None;
+        let mut later: Option<(u32, usize)> = None;
+        for (i, u) in updates.iter().enumerate() {
+            match u.stop_sequence {
+                // Same matching rule as `apply_trip_update`.
+                Some(s) if s == seq => keep[i] = true,
+                None if u.stop_id.as_deref() == Some(stop_id) => keep[i] = true,
+                // Latest usable update before our stop.
+                Some(s) if s < seq && usable(u) && earlier.is_none_or(|(b, _)| s > b) => {
+                    earlier = Some((s, i));
+                }
+                // First usable update after it.
+                Some(s) if s > seq && usable(u) && later.is_none_or(|(b, _)| s < b) => {
+                    later = Some((s, i));
+                }
+                _ => {}
+            }
+        }
+        for (_, i) in earlier.into_iter().chain(later) {
+            keep[i] = true;
+        }
+    }
+    let mut flags = keep.iter();
+    tu.stop_time_updates
+        .retain(|_| *flags.next().expect("one flag per update"));
+    tu.stop_time_updates.shrink_to_fit();
+}
+
 /// True if `service` runs on `date`.
 fn is_active(service: &Service, date: NaiveDate) -> bool {
     if service.removed.contains(&date) {
@@ -363,7 +423,7 @@ fn event_delay(ev: Option<StopTimeEvent>, scheduled: i64) -> Option<i64> {
 mod tests {
     use super::*;
     use crate::index::build_index;
-    use crate::realtime::VehiclePosition;
+    use crate::realtime::{StopTimeUpdate, VehiclePosition};
     use crate::testutil::{feed, stop};
     use alloc::string::String;
     use alloc::vec;
@@ -707,6 +767,141 @@ mod tests {
         assert_eq!(t3.stops_away, Some(1));
         assert_eq!(t3.vehicle_id, Some("4326"));
         assert_eq!(find(&a, "T1").stops_away, None);
+    }
+
+    fn seqs(tu: &TripUpdate) -> Vec<Option<u32>> {
+        tu.stop_time_updates
+            .iter()
+            .map(|u| u.stop_sequence)
+            .collect()
+    }
+
+    #[test]
+    fn pruning_keeps_only_updates_the_engine_reads() {
+        let ix = index(); // T1 visits S1 at sequence 2 of 3.
+        let mut u = tu("T1", (1..=9).map(|s| stu(s, Some(60), None)).collect());
+        retain_relevant_updates(&mut u, &ix);
+        assert_eq!(seqs(&u), vec![Some(1), Some(2), Some(3)]);
+
+        // Skipped neighbours don't count; the next usable ones are kept.
+        let skipped = |seq| {
+            let mut x = stu(seq, None, None);
+            x.relationship = StopRelationship::Skipped;
+            x
+        };
+        let mut u = tu(
+            "T3",
+            vec![
+                stu(4, Some(60), None),
+                skipped(5),
+                skipped(7),
+                stu(8, Some(60), None),
+                stu(9, Some(60), None),
+            ],
+        );
+        retain_relevant_updates(&mut u, &ix); // T3 visits S1 at sequence 6.
+        assert_eq!(seqs(&u), vec![Some(4), Some(8)]);
+
+        // A skip at our own stop is what the engine needs to see.
+        let mut u = tu(
+            "T1",
+            vec![stu(1, Some(60), None), skipped(2), stu(3, Some(60), None)],
+        );
+        retain_relevant_updates(&mut u, &ix);
+        assert_eq!(seqs(&u), vec![Some(1), Some(2), Some(3)]);
+    }
+
+    #[test]
+    fn pruning_keeps_stop_id_only_updates_for_our_stops() {
+        let ix = index();
+        let by_id = |id: &str| StopTimeUpdate {
+            stop_sequence: None,
+            stop_id: Some(id.into()),
+            arrival: Some(StopTimeEvent {
+                delay: Some(30),
+                time: None,
+            }),
+            departure: None,
+            relationship: StopRelationship::Scheduled,
+        };
+        let mut u = tu("T1", vec![by_id("S3"), by_id("S1"), by_id("S2")]);
+        retain_relevant_updates(&mut u, &ix);
+        let ids: Vec<_> = u
+            .stop_time_updates
+            .iter()
+            .map(|u| u.stop_id.as_deref())
+            .collect();
+        assert_eq!(ids, vec![Some("S1")]);
+    }
+
+    #[test]
+    fn pruning_never_changes_arrivals() {
+        let ix = build_index(&mut feed(), &[stop("S1", &[]), stop("S2", &[])]).unwrap();
+        let mut skip = stu(3, None, None);
+        skip.relationship = StopRelationship::Skipped;
+        let mut no_data = stu(1, Some(60), None);
+        no_data.relationship = StopRelationship::NoData;
+        let mut with_trip_delay = tu("T3", vec![stu(7, Some(400), None)]);
+        with_trip_delay.delay = Some(-30);
+        let updates = vec![
+            tu(
+                "T1",
+                (1..=3)
+                    .map(|s| stu(s, Some(60 * s as i32), Some(MON + 8 * H + s as i64 * 7 * M)))
+                    .collect(),
+            ),
+            tu("T2", vec![no_data, stu(2, Some(-90), None)]),
+            with_trip_delay,
+            tu("T5", vec![stu(1, Some(120), None), skip]),
+        ];
+        let full = rt(updates.clone());
+        let mut pruned = rt(updates);
+        for u in &mut pruned.trip_updates {
+            retain_relevant_updates(u, &ix);
+        }
+        for stop_id in ["S1", "S2"] {
+            for minutes in (7 * 60..9 * 60).step_by(5).chain([24 * 60 + 55]) {
+                let q = Query::new(stop_id, MON + minutes * M);
+                assert_eq!(
+                    arrivals(&ix, &full, &q),
+                    arrivals(&ix, &pruned, &q),
+                    "{stop_id} at {minutes} min"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn decode_feed_for_prunes_while_decoding() {
+        use crate::testutil::rt as pb;
+        let ix = index();
+        let buf = pb::encode(
+            1,
+            vec![
+                pb::trip_update_entity(
+                    "a",
+                    pb::TripUpdate {
+                        trip: Some(pb::trip("T1", Some("20261130"))),
+                        stop_time_update: (1..=30)
+                            .map(|s| pb::stu(s, "X", Some(60), None))
+                            .collect(),
+                        ..Default::default()
+                    },
+                ),
+                pb::trip_update_entity(
+                    "b",
+                    pb::TripUpdate {
+                        trip: Some(pb::trip("not-ours", None)),
+                        ..Default::default()
+                    },
+                ),
+            ],
+        );
+        let mut r = Realtime::default();
+        r.decode_feed_for(&buf, &ix).unwrap();
+        assert_eq!(r.trip_updates.len(), 1);
+        assert_eq!(seqs(&r.trip_updates[0]), vec![Some(1), Some(2), Some(3)]);
+        assert!(r.trip_updates[0].stop_time_updates.capacity() <= 4);
     }
 
     #[test]
