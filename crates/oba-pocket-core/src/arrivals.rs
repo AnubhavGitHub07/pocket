@@ -450,9 +450,12 @@ fn find_rt<'r, T>(
                     _ => true,
                 }
         };
+        // Ties (now exactly between two instances) go to the earlier
+        // instance, so one record never applies to both.
+        let rank = |c: &Arrival<'_>| (dist(c), instance(c));
         fits(a)
             && !candidates.iter().any(|c| {
-                c.trip_id == a.trip_id && instance(c) != instance(a) && fits(c) && dist(c) < dist(a)
+                c.trip_id == a.trip_id && instance(c) != instance(a) && fits(c) && rank(c) < rank(a)
             })
     })
 }
@@ -1180,6 +1183,28 @@ mod tests {
         };
         assert_eq!(by_start(9 * 3600 + 20 * 60).deviation_secs(), None);
         assert_eq!(by_start(9 * 3600 + 40 * 60).deviation_secs(), Some(120));
+    }
+
+    #[test]
+    fn a_record_without_start_time_applies_to_one_instance_even_on_a_tie() {
+        let ix = freq_index(
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,09:00:00,10:00:00,1200,1\n",
+        );
+        let mut u = tu("T2", vec![stu(1, Some(120), None)]);
+        u.timestamp = Some(MON + 9 * H + 30 * M);
+        let r = rt(vec![u]);
+        // 09:30 is exactly between the 09:20 and 09:40 instances.
+        let q = Query {
+            minutes_before: 15,
+            ..Query::new("S1", MON + 9 * H + 30 * M)
+        };
+        let a = arrivals(&ix, &r, &q);
+        assert_eq!(sched_times(&a, "T2").len(), 2);
+        let predicted = a
+            .iter()
+            .filter(|x| x.trip_id == "T2" && x.deviation_secs().is_some())
+            .count();
+        assert_eq!(predicted, 1);
     }
 
     #[test]

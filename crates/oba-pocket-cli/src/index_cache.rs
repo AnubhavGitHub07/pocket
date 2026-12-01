@@ -72,7 +72,7 @@ fn fnv128(parts: &[&[u8]]) -> [u8; 16] {
 
 /// Identifies what an index is built from: the zip (by size and modification
 /// time, which change whenever it's re-downloaded or edited), the stops and
-/// routes, and this program's version (whose build rules may differ).
+/// routes, and the core's build rules.
 pub fn fingerprint(zip: &Path, filters: &[StopFilter]) -> Result<[u8; 16]> {
     let meta =
         std::fs::metadata(zip).with_context(|| format!("couldn't read {}", zip.display()))?;
@@ -89,7 +89,7 @@ pub fn fingerprint(zip: &Path, filters: &[StopFilter]) -> Result<[u8; 16]> {
         &meta.len().to_le_bytes(),
         &modified.to_le_bytes(),
         config.as_bytes(),
-        env!("CARGO_PKG_VERSION").as_bytes(),
+        &oba_pocket_core::index::BUILD_RULES_VERSION.to_le_bytes(),
     ]))
 }
 

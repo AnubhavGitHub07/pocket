@@ -160,25 +160,38 @@ pub fn compare(
         }
     }
     let inside = |t: i64| show.0 + threshold <= t && t <= show.1 - threshold;
-    let mut matched_keys: Vec<Key> = Vec::new();
-    for a in ours {
-        let key = (a.trip_id.to_string(), a.service_date);
-        // OneBusAway lists an exact_times frequency window once; our further
-        // instances of an already matched trip aren't mismatches.
-        if a.frequency.is_some() && matched_keys.contains(&key) {
+    let key_of = |a: &Arrival<'_>| (a.trip_id.to_string(), a.service_date);
+    // OneBusAway lists an exact_times frequency window once, and keeps one
+    // entry per (trip, date) for a trip that visits the stop twice. Of our
+    // entries for a trip it lists, compare the one closest to its time; the
+    // others aren't mismatches.
+    let mut best: BTreeMap<Key, usize> = BTreeMap::new();
+    for (i, a) in ours.iter().enumerate() {
+        let key = key_of(a);
+        let Some(o) = theirs.get(&key) else {
             continue;
+        };
+        let gap = |a: &Arrival<'_>| (a.effective_time() - o.time(a.kind)).abs();
+        match best.get_mut(&key) {
+            Some(j) if gap(a) < gap(&ours[*j]) => *j = i,
+            Some(_) => {}
+            None => {
+                best.insert(key, i);
+            }
         }
-        match theirs.remove(&key) {
-            Some(o) => {
+    }
+    for (i, a) in ours.iter().enumerate() {
+        let key = key_of(a);
+        match best.get(&key) {
+            Some(&j) if j == i => {
+                let o = theirs.remove(&key).expect("best keys come from theirs");
                 report.matched += 1;
-                if a.frequency.is_some() {
-                    matched_keys.push(key.clone());
-                }
                 let (mine, other) = (a.effective_time(), o.time(a.kind));
                 if (mine - other).abs() > threshold {
                     report.time_diffs.push((key, mine, other));
                 }
             }
+            Some(_) => {}
             None if inside(a.effective_time()) => report.only_ours.push((key, a.effective_time())),
             None => {}
         }

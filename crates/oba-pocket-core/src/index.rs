@@ -20,6 +20,11 @@ use crate::schedule::{self, PatternInterner, Patterns, ScheduledStop, TripSchedu
 use crate::time::{parse_gtfs_date, parse_gtfs_time};
 use crate::{ByteSource, Error};
 
+/// Bumped whenever [`build_index`] would build a different index from the
+/// same feed (new rules for interpolation, frequencies, and so on), so
+/// platforms that cache built indexes know to rebuild them.
+pub const BUILD_RULES_VERSION: u32 = 1;
+
 /// Supplies GTFS files by name (`"stops.txt"`). Each call opens the file from
 /// the beginning, so a file can be read more than once.
 pub trait GtfsSource {
