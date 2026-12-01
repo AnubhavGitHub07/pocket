@@ -93,6 +93,17 @@ impl Realtime {
     /// satisfies `wanted`. Call once per feed (trip updates, vehicle
     /// positions) to merge them.
     pub fn decode_feed(&mut self, buf: &[u8], wanted: impl Fn(&str) -> bool) -> Result<(), Error> {
+        self.decode_feed_with(buf, wanted, |_| {})
+    }
+
+    /// Like [`decode_feed`](Self::decode_feed), calling `refine` on each kept
+    /// trip update as soon as it is decoded (to prune it before the next one).
+    pub fn decode_feed_with(
+        &mut self,
+        buf: &[u8],
+        wanted: impl Fn(&str) -> bool,
+        refine: impl Fn(&mut TripUpdate),
+    ) -> Result<(), Error> {
         // The header may come after the entities on the wire, so find it first.
         let mut header_ts = None;
         let mut r = Pb::new(buf);
@@ -106,7 +117,7 @@ impl Realtime {
         let mut r = Pb::new(buf);
         while let Some((field, wire)) = r.key()? {
             match (field, wire) {
-                (2, LEN) => self.decode_entity(r.bytes()?, header_ts, &wanted)?,
+                (2, LEN) => self.decode_entity(r.bytes()?, header_ts, &wanted, &refine)?,
                 _ => r.skip(wire)?,
             }
         }
@@ -118,6 +129,7 @@ impl Realtime {
         buf: &[u8],
         header_ts: Option<i64>,
         wanted: &impl Fn(&str) -> bool,
+        refine: &impl Fn(&mut TripUpdate),
     ) -> Result<(), Error> {
         let mut r = Pb::new(buf);
         while let Some((field, wire)) = r.key()? {
@@ -127,6 +139,7 @@ impl Realtime {
                     if peek_trip_id(body)?.is_some_and(wanted) {
                         let mut tu = decode_trip_update(body)?;
                         tu.timestamp = tu.timestamp.or(header_ts);
+                        refine(&mut tu);
                         self.trip_updates.push(tu);
                     }
                 }

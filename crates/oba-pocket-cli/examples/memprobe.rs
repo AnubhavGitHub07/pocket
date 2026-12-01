@@ -134,9 +134,7 @@ fn main() {
             || std::fs::read(feed).expect("read feed"),
         );
         phase("  decode (filtered)", || {
-            realtime
-                .decode_feed(&buf, |t| index.trip_index(t).is_some())
-                .expect("decode feed")
+            realtime.decode_feed_for(&buf, &index).expect("decode feed")
         });
     }
     println!(
