@@ -1,0 +1,15 @@
+[package]
+name = "oba-pocket-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false }
+chrono-tz = { version = "0.10.4", default-features = false }
+csv-core = "0.1.13"
+
+[lints]
+workspace = true
