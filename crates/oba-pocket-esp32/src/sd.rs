@@ -6,34 +6,29 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use esp_idf_svc::fs::fatfs::Fatfs;
-use esp_idf_svc::hal::gpio::{AnyIOPin, Gpio2, Gpio14, Gpio15};
-use esp_idf_svc::hal::sd::mmc::{SDMMC1, SdMmcHostConfiguration, SdMmcHostDriver};
+use esp_idf_svc::hal::gpio::{AnyIOPin, OutputPin};
+use esp_idf_svc::hal::sd::spi::SdSpiHostDriver;
 use esp_idf_svc::hal::sd::{SdCardConfiguration, SdCardDriver};
+use esp_idf_svc::hal::spi::SpiDriver;
 use esp_idf_svc::io::vfs::MountedFatfs;
 use oba_pocket_core::{ByteSource, Error, IndexStore};
 
 pub const MOUNT: &str = "/sdcard";
 
-pub type Mounted = MountedFatfs<Fatfs<SdCardDriver<SdMmcHostDriver<'static>>>>;
+pub type Mounted<'d> = MountedFatfs<Fatfs<SdCardDriver<SdSpiHostDriver<'d, &'d SpiDriver<'d>>>>>;
 
-/// Mounts the board's built-in slot: SDMMC slot 1, 1-bit (CMD 15, CLK 14,
-/// D0 2). Keep the result alive; dropping it unmounts the card.
-pub fn mount(
-    slot: SDMMC1<'static>,
-    cmd: Gpio15<'static>,
-    clk: Gpio14<'static>,
-    d0: Gpio2<'static>,
-) -> Result<Mounted> {
-    let host = SdMmcHostDriver::new_slot1_1bit(
-        slot,
-        cmd,
-        clk,
-        d0,
-        None::<AnyIOPin>,
-        None::<AnyIOPin>,
-        &SdMmcHostConfiguration::new(),
+/// Mounts the card in the e-ink FeatherWing's slot, which shares the SPI bus
+/// with the display. Keep the result alive; dropping it unmounts the card.
+pub fn mount<'d>(bus: &'d SpiDriver<'d>, cs: impl OutputPin + 'd) -> Result<Mounted<'d>> {
+    let host = SdSpiHostDriver::new(
+        bus,
+        Some(cs),
+        AnyIOPin::none(),
+        AnyIOPin::none(),
+        AnyIOPin::none(),
+        None,
     )?;
-    let card = SdCardDriver::new_mmc(host, &SdCardConfiguration::new())?;
+    let card = SdCardDriver::new_spi(host, &SdCardConfiguration::new())?;
     Ok(MountedFatfs::mount(Fatfs::new_sdcard(0, card)?, MOUNT, 4)?)
 }
 

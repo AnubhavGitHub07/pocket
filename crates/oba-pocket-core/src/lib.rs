@@ -14,6 +14,8 @@ mod io;
 pub mod realtime;
 pub mod render;
 pub mod schedule;
+#[cfg(feature = "screen")]
+pub mod screen;
 pub mod store;
 #[cfg(test)]
 mod testutil;

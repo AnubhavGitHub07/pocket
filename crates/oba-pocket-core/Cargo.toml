@@ -13,6 +13,12 @@ chrono = { version = "0.4.45", default-features = false, features = ["alloc"] }
 chrono-tz = { version = "0.10.4", default-features = false }
 csv-core = "0.1.13"
 libm = "0.2.16"
+embedded-graphics-core = { version = "0.4.1", optional = true }
+u8g2-fonts = { version = "0.9.1", optional = true }
+
+[features]
+# The arrivals board on a 250x122 tricolor e-ink panel.
+screen = ["dep:embedded-graphics-core", "dep:u8g2-fonts"]
 
 [lints]
 workspace = true

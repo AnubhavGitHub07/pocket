@@ -23,7 +23,9 @@ cargo run --release -- --config pocket.toml
 cargo run --release -- --watch     # refresh real-time data every 30 s, the schedule hourly
 ```
 
-`--json` prints the same arrivals as JSON (unix-second times, OneBusAway-style field names) for scripts.
+`--json` prints the same arrivals as JSON (unix-second times, OneBusAway-style field names) for scripts. `oba-pocket screen board.png` draws the board the ESP32's e-ink display shows.
+
+A stop in `pocket.toml` can set `title = "3rd & Pike (southbound)"` to replace its GTFS name everywhere, e.g. to tell apart the stops on either side of a street.
 
 ### Checking parity with OneBusAway
 
@@ -41,6 +43,7 @@ The static GTFS zip is cached for 24 hours, and the schedule index built from it
 |---|---|
 | [`oba-pocket-core`](crates/oba-pocket-core) | `no_std` + `alloc`. Streaming GTFS CSV reader, filtered schedule index, GTFS-RT decoder, arrivals engine. No I/O; platforms supply bytes and the time. |
 | [`oba-pocket-cli`](crates/oba-pocket-cli) | The `oba-pocket` binary: config, HTTP + cache, reading GTFS from the zip, a text board. |
+| [`oba-pocket-esp32`](crates/oba-pocket-esp32) | Firmware for an ESP32 Feather V2 with a tricolor e-ink FeatherWing. Outside the workspace (Xtensa toolchain). |
 
 The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop`: OneBusAway's 5/35-minute window, service days anchored at noon minus 12 h (so DST works), trips past 24:00, `calendar_dates` exceptions, matching trip updates by (trip ID, start date), predictions at the stop or carried forward from an earlier stop, untimed stops interpolated by distance, `frequencies.txt` trips (exact instances matched by `start_time`; headway-based windows listed once, "every N min", like OneBusAway), canceled trips, skipped stops, `NO_DATA`, and stale-prediction cutoffs. It is checked against the production Puget Sound OneBusAway server by `oba-pocket parity`.
 
@@ -63,4 +66,4 @@ CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT te
 
 ## License
 
-Apache License 2.0, the same as the rest of OneBusAway. See [LICENSE](LICENSE).
+Apache License 2.0, the same as the rest of OneBusAway. See [LICENSE](LICENSE). The e-ink board's bitmap fonts are Adobe/DEC X11 fonts under their own permissive license, whose notice must ship with anything that includes them: see [NOTICE](NOTICE).

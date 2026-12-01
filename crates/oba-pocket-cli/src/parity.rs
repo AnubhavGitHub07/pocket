@@ -382,6 +382,7 @@ mod tests {
         StopFilter {
             stop_id: "575".into(),
             routes: vec![],
+            title: None,
         }
     }
 
@@ -406,6 +407,7 @@ mod tests {
         let only = StopFilter {
             stop_id: "575".into(),
             routes: vec!["102615".into()],
+            title: None,
         };
         let r = compare(&[], &list, "1", &only, Los_Angeles, (0, i64::MAX), 0);
         let trips: Vec<&str> = r.only_oba.iter().map(|(k, _)| k.0.as_str()).collect();

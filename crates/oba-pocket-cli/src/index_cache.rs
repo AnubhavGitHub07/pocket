@@ -86,6 +86,11 @@ pub fn fingerprint(zip: &Path, filters: &[StopFilter]) -> Result<[u8; 16]> {
     let mut config = String::new();
     for f in filters {
         config += &format!("{}\u{1f}{}\u{1e}", f.stop_id, f.routes.join("\u{1f}"));
+        // Only when set, so adding the field didn't invalidate caches.
+        // Hashed as the index uses it: trimmed, and ignored when blank.
+        if let Some(title) = f.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            config += &format!("\u{1d}{title}\u{1e}");
+        }
     }
     Ok(fnv128(&[
         &meta.len().to_le_bytes(),
@@ -166,6 +171,7 @@ pub mod tests {
         vec![StopFilter {
             stop_id: "1000".into(),
             routes: vec![],
+            title: None,
         }]
     }
 
@@ -197,6 +203,7 @@ pub mod tests {
         let other = vec![StopFilter {
             stop_id: "1001".into(),
             routes: vec![],
+            title: None,
         }];
         let (ix, _, how) = load_or_build(&zip, &other, &cache).unwrap();
         assert_eq!((how, ix.stops[0].id.as_str()), (Source::Built, "1001"));
@@ -211,6 +218,15 @@ pub mod tests {
         assert_eq!(
             (how, ix.stops[0].name.as_str()),
             (Source::Built, "Renamed Stop")
+        );
+
+        // A new title alone rebuilds too, so the exported index changes.
+        let mut titled = filters();
+        titled[0].title = Some("Northbound".into());
+        let (ix, _, how) = load_or_build(&zip, &titled, &cache).unwrap();
+        assert_eq!(
+            (how, ix.stops[0].name.as_str()),
+            (Source::Built, "Northbound")
         );
     }
 

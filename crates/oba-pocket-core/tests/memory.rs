@@ -117,6 +117,7 @@ fn filter(stop: &str, routes: &[&str]) -> StopFilter {
     StopFilter {
         stop_id: stop.into(),
         routes: routes.iter().map(|r| r.to_string()).collect(),
+        title: None,
     }
 }
 

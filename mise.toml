@@ -16,7 +16,7 @@ run = "cargo test --workspace --locked"
 
 [tasks.nostd]
 description = "Prove oba-pocket-core builds without std on a bare-metal target"
-run = "cargo build -p oba-pocket-core --target thumbv7em-none-eabihf --locked"
+run = "cargo build -p oba-pocket-core --features screen --target thumbv7em-none-eabihf --locked"
 
 [tasks.deny]
 description = "Check dependency licenses, bans, and sources"

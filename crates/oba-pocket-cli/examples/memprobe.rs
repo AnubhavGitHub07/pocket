@@ -89,6 +89,7 @@ fn main() {
             let (id, routes) = s.split_once(':').unwrap_or((s, ""));
             StopFilter {
                 stop_id: id.into(),
+                title: None,
                 routes: routes
                     .split(',')
                     .filter(|r| !r.is_empty())

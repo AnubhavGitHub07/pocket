@@ -43,6 +43,9 @@ pub struct StopFilter {
     pub stop_id: String,
     /// GTFS `route_id`s to keep. Empty means every route at the stop.
     pub routes: Vec<String>,
+    /// Shown instead of the GTFS `stop_name`, e.g. to tell apart the stops on
+    /// either side of a street.
+    pub title: Option<String>,
 }
 
 impl StopFilter {
@@ -685,7 +688,12 @@ fn read_stops<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result<Vec<
         .map(|(f, name)| match name {
             Some(name) => Ok(Stop {
                 id: f.stop_id.clone(),
-                name,
+                name: f
+                    .title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map_or(name, String::from),
             }),
             None => Err(Error::UnknownStop(f.stop_id.clone())),
         })
@@ -1420,6 +1428,13 @@ mod tests {
                 name: "1st Ave & Pike St".into()
             }]
         );
+    }
+
+    #[test]
+    fn a_title_replaces_the_stop_name() {
+        let mut s1 = stop("S1", &[]);
+        s1.title = Some("Pike (southbound)".into());
+        assert_eq!(build(&[s1]).stops[0].name, "Pike (southbound)");
     }
 
     #[test]
