@@ -19,16 +19,17 @@
 //! ```
 //!
 //! Loading checks the checksum and every cross-reference, so a truncated or
-//! corrupt file is an error, never a panic or a wrong board.
+//! corrupt file is an error, never a panic or a wrong board. It decodes as
+//! it reads, so the file is never held in memory whole.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use chrono::NaiveDate;
 
-use crate::Error;
 use crate::index::{Frequency, Index, Route, Service, Stop, StopTime, Str, Strings, Trip};
 use crate::schedule::{Patterns, TripSchedule};
+use crate::{ByteSource, Error};
 
 /// First four bytes of every saved index.
 pub const MAGIC: [u8; 4] = *b"OBAX";
@@ -52,12 +53,14 @@ pub struct IndexHeader {
 /// copy: write to a temporary location (and flush it to storage), then
 /// atomically replace the live copy, e.g. with a rename.
 pub trait IndexStore {
+    /// Reads the live copy.
+    type Reader: ByteSource;
     /// Writes `bytes` to a temporary location, durably.
     fn write_temp(&mut self, bytes: &[u8]) -> Result<(), Error>;
     /// Atomically makes the last [`write_temp`](Self::write_temp) the live copy.
     fn commit(&mut self) -> Result<(), Error>;
-    /// The live copy, or `None` if nothing has been saved.
-    fn load(&mut self) -> Result<Option<Vec<u8>>, Error>;
+    /// Opens the live copy for reading, or `None` if nothing has been saved.
+    fn open(&mut self) -> Result<Option<Self::Reader>, Error>;
 }
 
 /// Saves `index` to `store`: written to temp, then committed.
@@ -77,7 +80,10 @@ pub fn save_index(
 /// replaced.
 pub fn install_index(store: &mut impl IndexStore, bytes: &[u8]) -> Result<bool, Error> {
     let header = read_header(bytes)?;
-    let current = store.load()?.and_then(|live| read_header(&live).ok());
+    let current = match store.open()? {
+        Some(live) => verify(live).ok(),
+        None => None,
+    };
     if current == Some(header) {
         return Ok(false);
     }
@@ -98,28 +104,28 @@ pub fn load_index_if(
     store: &mut impl IndexStore,
     wanted: impl FnOnce(&IndexHeader) -> bool,
 ) -> Result<Option<(Index, IndexHeader)>, Error> {
-    let Some(bytes) = store.load()? else {
+    let Some(live) = store.open()? else {
         return Ok(None);
     };
-    if !wanted(&read_header(&bytes)?) {
+    let r = Reader::open(live)?;
+    if !wanted(&r.header) {
         return Ok(None);
     }
-    Index::from_bytes(&bytes).map(Some)
+    r.decode().map(Some)
 }
 
 /// Bytes of the header before the checksum.
 const CHECKED_HEADER_LEN: usize = HEADER_LEN - 8;
 
 /// FNV-1a, 64-bit, over the header fields and the payload: small and good
-/// enough to catch corruption.
-fn checksum(header: &[u8], payload: &[u8]) -> u64 {
-    header
+/// enough to catch corruption. Continues the hash `h` over `bytes`.
+fn fnv(h: u64, bytes: &[u8]) -> u64 {
+    bytes
         .iter()
-        .chain(payload)
-        .fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        })
+        .fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
+
+const FNV_INIT: u64 = 0xcbf2_9ce4_8422_2325;
 
 fn corrupt(what: &'static str) -> Error {
     Error::InvalidIndex(what)
@@ -201,7 +207,7 @@ impl Index {
         out.extend_from_slice(&header.feed_hash);
         out.extend_from_slice(&header.built_at.to_le_bytes());
         out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-        let sum = checksum(&out, &payload);
+        let sum = fnv(fnv(FNV_INIT, &out), &payload);
         out.extend_from_slice(&sum.to_le_bytes());
         out.extend_from_slice(&payload);
         out
@@ -209,14 +215,25 @@ impl Index {
 
     /// Reads an index saved by [`to_bytes`](Self::to_bytes).
     pub fn from_bytes(buf: &[u8]) -> Result<(Index, IndexHeader), Error> {
-        let header = read_header(buf)?;
-        let mut r = Reader(&buf[HEADER_LEN..]);
-        let tz_name = r.str()?;
+        Self::read_from(buf)
+    }
+
+    /// Reads an index saved by [`to_bytes`](Self::to_bytes) from `src`,
+    /// decoding as it goes.
+    pub fn read_from(src: impl ByteSource) -> Result<(Index, IndexHeader), Error> {
+        Reader::open(src)?.decode()
+    }
+}
+
+impl<S: ByteSource> Reader<S> {
+    fn decode(mut self) -> Result<(Index, IndexHeader), Error> {
+        let r = &mut self;
+        let tz_name = r.string()?;
         let timezone = tz_name
             .parse()
-            .map_err(|_| Error::UnknownTimezone(String::from(tz_name)))?;
+            .map_err(|_| Error::UnknownTimezone(tz_name.clone()))?;
 
-        let bytes = String::from(r.str()?);
+        let bytes = r.string()?;
         let ends = r.u32s()?;
         let strings = Strings::from_raw_parts(bytes, ends).ok_or(corrupt("string table"))?;
         let string = |s: u32| {
@@ -282,7 +299,7 @@ impl Index {
                 pattern: r.u32()?,
             })
         })?;
-        let bytes = r.bytes()?.to_vec();
+        let bytes = r.bytes()?;
         let ends = r.u32s()?;
         let patterns = Patterns::from_raw_parts(bytes, ends).ok_or(corrupt("pattern table"))?;
         let frequencies = r.list(|r| {
@@ -297,9 +314,7 @@ impl Index {
                 (f.trip as usize) < trips.len() && f.headway_secs > 0 && f.start_secs <= f.end_secs;
             ok.then_some(f).ok_or(corrupt("frequency"))
         })?;
-        if !r.0.is_empty() {
-            return Err(corrupt("trailing bytes"));
-        }
+        let header = self.finish()?;
         let schedules_ok = trip_schedules.len() == trips.len()
             && trip_schedules
                 .iter()
@@ -337,33 +352,33 @@ impl Index {
 /// Checks the header and checksum of a saved index and returns the header,
 /// without decoding the rest.
 pub fn read_header(buf: &[u8]) -> Result<IndexHeader, Error> {
-    if buf.len() < HEADER_LEN {
-        return Err(corrupt("truncated header"));
+    verify(buf)
+}
+
+/// Like [`read_header`], reading from `src` without holding it in memory.
+pub fn verify(src: impl ByteSource) -> Result<IndexHeader, Error> {
+    let mut r = Reader::open(src)?;
+    let mut chunk = [0; 256];
+    while r.left > 0 {
+        let n = r.left.min(chunk.len());
+        r.fill(&mut chunk[..n])?;
     }
-    if buf[0..4] != MAGIC {
-        return Err(corrupt("not an OBAX index"));
+    r.finish()
+}
+
+/// Fills `out` from `src`; running out first is a truncated index.
+fn read_exact(
+    src: &mut impl ByteSource,
+    mut out: &mut [u8],
+    what: &'static str,
+) -> Result<(), Error> {
+    while !out.is_empty() {
+        match src.read(out)? {
+            0 => return Err(corrupt(what)),
+            n => out = &mut out[n..],
+        }
     }
-    let u32_at = |i: usize| u32::from_le_bytes(buf[i..i + 4].try_into().expect("4 bytes"));
-    let version = u16::from_le_bytes([buf[4], buf[5]]);
-    if version != FORMAT_VERSION {
-        return Err(Error::IndexVersion(version));
-    }
-    let mut feed_hash = [0; 16];
-    feed_hash.copy_from_slice(&buf[8..24]);
-    let built_at = u32_at(24);
-    let payload_len = u32_at(28) as usize;
-    let sum = u64::from_le_bytes(buf[32..40].try_into().expect("8 bytes"));
-    let payload = &buf[HEADER_LEN..];
-    if payload.len() != payload_len {
-        return Err(corrupt("truncated payload"));
-    }
-    if checksum(&buf[..CHECKED_HEADER_LEN], payload) != sum {
-        return Err(corrupt("checksum mismatch"));
-    }
-    Ok(IndexHeader {
-        feed_hash,
-        built_at,
-    })
+    Ok(())
 }
 
 struct Writer(Vec<u8>);
@@ -419,44 +434,98 @@ impl Writer {
     }
 }
 
-struct Reader<'a>(&'a [u8]);
+/// Decodes a saved index as it reads it, hashing as it goes.
+struct Reader<S> {
+    src: S,
+    header: IndexHeader,
+    /// Payload bytes not yet read.
+    left: usize,
+    /// The checksum so far, and what the header says it should be.
+    sum: u64,
+    expected: u64,
+}
 
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
-        if self.0.len() < n {
+impl<S: ByteSource> Reader<S> {
+    /// Reads and checks the header.
+    fn open(mut src: S) -> Result<Self, Error> {
+        let mut head = [0; HEADER_LEN];
+        read_exact(&mut src, &mut head, "truncated header")?;
+        if head[0..4] != MAGIC {
+            return Err(corrupt("not an OBAX index"));
+        }
+        let u32_at = |i: usize| u32::from_le_bytes(head[i..i + 4].try_into().expect("4 bytes"));
+        let version = u16::from_le_bytes([head[4], head[5]]);
+        if version != FORMAT_VERSION {
+            return Err(Error::IndexVersion(version));
+        }
+        let mut feed_hash = [0; 16];
+        feed_hash.copy_from_slice(&head[8..24]);
+        Ok(Reader {
+            src,
+            header: IndexHeader {
+                feed_hash,
+                built_at: u32_at(24),
+            },
+            left: u32_at(28) as usize,
+            sum: fnv(FNV_INIT, &head[..CHECKED_HEADER_LEN]),
+            expected: u64::from_le_bytes(head[32..40].try_into().expect("8 bytes")),
+        })
+    }
+
+    /// Checks that the payload was read exactly and matches its checksum.
+    fn finish(mut self) -> Result<IndexHeader, Error> {
+        if self.left != 0 {
+            return Err(corrupt("trailing bytes"));
+        }
+        if self.src.read(&mut [0])? != 0 {
+            return Err(corrupt("bytes after the payload"));
+        }
+        if self.sum != self.expected {
+            return Err(corrupt("checksum mismatch"));
+        }
+        Ok(self.header)
+    }
+
+    fn fill(&mut self, out: &mut [u8]) -> Result<(), Error> {
+        if out.len() > self.left {
             return Err(corrupt("truncated payload"));
         }
-        let (head, tail) = self.0.split_at(n);
-        self.0 = tail;
-        Ok(head)
+        read_exact(&mut self.src, out, "truncated payload")?;
+        self.sum = fnv(self.sum, out);
+        self.left -= out.len();
+        Ok(())
+    }
+    fn arr<const N: usize>(&mut self) -> Result<[u8; N], Error> {
+        let mut b = [0; N];
+        self.fill(&mut b)?;
+        Ok(b)
     }
     fn u8(&mut self) -> Result<u8, Error> {
-        Ok(self.take(1)?[0])
+        Ok(self.arr::<1>()?[0])
     }
     fn u16(&mut self) -> Result<u16, Error> {
-        Ok(u16::from_le_bytes(self.take(2)?.try_into().expect("2")))
+        self.arr().map(u16::from_le_bytes)
     }
     fn u32(&mut self) -> Result<u32, Error> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("4")))
+        self.arr().map(u32::from_le_bytes)
     }
     /// A count, checked against the bytes left (each item takes at least
     /// `min_item` bytes) so a corrupt count can't trigger a huge allocation.
     fn count(&mut self, min_item: usize) -> Result<usize, Error> {
         let n = self.u32()? as usize;
-        if n.saturating_mul(min_item) > self.0.len() {
+        if n.saturating_mul(min_item) > self.left {
             return Err(corrupt("truncated payload"));
         }
         Ok(n)
     }
-    fn bytes(&mut self) -> Result<&'a [u8], Error> {
+    fn bytes(&mut self) -> Result<Vec<u8>, Error> {
         let n = self.count(1)?;
-        self.take(n)
-    }
-    fn str(&mut self) -> Result<&'a str, Error> {
-        core::str::from_utf8(self.bytes()?).map_err(|_| corrupt("string is not UTF-8"))
+        let mut v = alloc::vec![0; n];
+        self.fill(&mut v)?;
+        Ok(v)
     }
     fn string(&mut self) -> Result<String, Error> {
-        self.str().map(String::from)
+        String::from_utf8(self.bytes()?).map_err(|_| corrupt("string is not UTF-8"))
     }
     fn opt_string(&mut self) -> Result<Option<String>, Error> {
         match self.u8()? {
@@ -467,10 +536,14 @@ impl<'a> Reader<'a> {
     }
     fn u32s(&mut self) -> Result<Vec<u32>, Error> {
         let n = self.count(4)?;
-        (0..n).map(|_| self.u32()).collect()
+        let mut v = Vec::with_capacity(n);
+        for _ in 0..n {
+            v.push(self.u32()?);
+        }
+        Ok(v)
     }
     fn date(&mut self) -> Result<NaiveDate, Error> {
-        let days = i32::from_le_bytes(self.take(4)?.try_into().expect("4"));
+        let days = i32::from_le_bytes(self.arr()?);
         NaiveDate::from_num_days_from_ce_opt(days).ok_or(corrupt("date"))
     }
     fn opt_date(&mut self) -> Result<Option<NaiveDate>, Error> {
@@ -482,7 +555,11 @@ impl<'a> Reader<'a> {
     }
     fn dates(&mut self) -> Result<Vec<NaiveDate>, Error> {
         let n = self.count(4)?;
-        (0..n).map(|_| self.date()).collect()
+        let mut v = Vec::with_capacity(n);
+        for _ in 0..n {
+            v.push(self.date()?);
+        }
+        Ok(v)
     }
     fn list<T>(
         &mut self,
@@ -596,6 +673,8 @@ mod tests {
         temp: Option<Vec<u8>>,
         live: Option<Vec<u8>>,
         fail_writes: bool,
+        /// Bytes read from the live copy so far.
+        read: alloc::rc::Rc<core::cell::Cell<usize>>,
     }
 
     impl IndexStore for MemStore {
@@ -614,8 +693,30 @@ mod tests {
             );
             Ok(())
         }
-        fn load(&mut self) -> Result<Option<Vec<u8>>, Error> {
-            Ok(self.live.clone())
+        type Reader = Counted;
+        fn open(&mut self) -> Result<Option<Counted>, Error> {
+            Ok(self.live.clone().map(|bytes| Counted {
+                bytes,
+                pos: 0,
+                read: self.read.clone(),
+            }))
+        }
+    }
+
+    /// Reads a copy of the live bytes and tallies how many were read.
+    struct Counted {
+        bytes: Vec<u8>,
+        pos: usize,
+        read: alloc::rc::Rc<core::cell::Cell<usize>>,
+    }
+
+    impl ByteSource for Counted {
+        fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
+            let n = buf.len().min(self.bytes.len() - self.pos).min(7);
+            buf[..n].copy_from_slice(&self.bytes[self.pos..self.pos + n]);
+            self.pos += n;
+            self.read.set(self.read.get() + n);
+            Ok(n)
         }
     }
 
@@ -674,5 +775,24 @@ mod tests {
         *bad.last_mut().unwrap() ^= 1;
         assert!(install_index(&mut store, &bad).is_err());
         assert_eq!(store.live.as_deref(), Some(&bytes[..]));
+    }
+
+    #[test]
+    fn decodes_from_a_source_that_trickles() {
+        let ix = index();
+        let bytes = ix.to_bytes(HEADER);
+        let (back, header) = Index::read_from(crate::testutil::Trickle(&bytes)).unwrap();
+        assert_eq!((back, header), (ix, HEADER));
+        for n in [0, HEADER_LEN - 1, HEADER_LEN, bytes.len() - 1] {
+            assert!(Index::read_from(crate::testutil::Trickle(&bytes[..n])).is_err());
+        }
+    }
+
+    #[test]
+    fn a_stale_index_costs_only_its_header() {
+        let mut store = MemStore::default();
+        save_index(&mut store, &index(), HEADER).unwrap();
+        assert_eq!(load_index_if(&mut store, |_| false).unwrap(), None);
+        assert_eq!(store.read.get(), HEADER_LEN);
     }
 }
