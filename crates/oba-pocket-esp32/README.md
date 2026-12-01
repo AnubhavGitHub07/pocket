@@ -48,6 +48,11 @@ redraws only when the board changes, and at most every 3 minutes
 (`MIN_REFRESH`). Clock times, unlike countdowns, stay right between
 refreshes. The serial port still gets the full text board every 30 s.
 
+The fonts are X11 bitmap Helvetica (via U8g2), whose license requires its
+copyright and permission notice to ship with the firmware: see
+[NOTICE](../../NOTICE). Adding a font means checking its license there and in
+`deny.toml`.
+
 To preview the board on a desktop, `oba-pocket screen board.png` (from the
 repo root) draws it from live data with the same code, scaled up 3×.
 `FLIP_DISPLAY` in `src/main.rs` turns the image 180° for an upside-down

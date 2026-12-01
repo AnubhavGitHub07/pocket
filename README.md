@@ -66,4 +66,4 @@ CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT te
 
 ## License
 
-Apache License 2.0, the same as the rest of OneBusAway. See [LICENSE](LICENSE).
+Apache License 2.0, the same as the rest of OneBusAway. See [LICENSE](LICENSE). The e-ink board's bitmap fonts are Adobe/DEC X11 fonts under their own permissive license, whose notice must ship with anything that includes them: see [NOTICE](NOTICE).

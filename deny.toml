@@ -27,7 +27,20 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "option-ext" },
     # Mozilla's root certificate data, bundled by ureq (CLI only).
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+    # The X11 Adobe/DEC bitmap fonts the e-ink board draws with. Permissive,
+    # but the copyright and permission notice must ship: see NOTICE.
+    { allow = ["HPND-sell-variant"], crate = "u8g2-fonts" },
 ]
+
+# u8g2-fonts has only a `license-file`, which says the crate's code is
+# "MIT OR Apache-2.0" and its fonts are under U8g2's per-font licenses. The
+# fonts we use (helvB08, helvB10, helvR08, helvR10) are U8g2's "X11 Fonts
+# COUR, HELV, …" group: the Adobe/DEC notice, an HPND-sell-variant license.
+# Using another font family means checking its license and updating this.
+[[licenses.clarify]]
+crate = "u8g2-fonts"
+expression = "(MIT OR Apache-2.0) AND HPND-sell-variant"
+license-files = [{ path = "LICENSE", hash = 0xdce28c5d }]
 
 [bans]
 wildcards = "deny"
