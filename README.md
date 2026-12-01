@@ -23,6 +23,16 @@ cargo run --release -- --config pocket.toml
 cargo run --release -- --watch     # refresh real-time data every 30 s, the schedule hourly
 ```
 
+`--json` prints the same arrivals as JSON (unix-second times, OneBusAway-style field names) for scripts.
+
+### Checking parity with OneBusAway
+
+```sh
+cargo run --release -- parity --agency-id 1   # King County Metro on api.pugetsound.onebusaway.org
+```
+
+`parity` fetches the real-time feeds, asks a OneBusAway server's `arrivals-and-departures-for-stop` for each configured stop at the same time and window, and diffs the two lists by trip and service date: trips only one side lists, and predicted times more than `--threshold-secs` (60) apart. It exits non-zero above `--max-mismatch-percent` (10). `--server` and `--key` (or `$OBA_API_KEY`) pick the server; the default is Puget Sound with the public `TEST` key. A scheduled GitHub Actions workflow runs it every six hours.
+
 The static GTFS zip is cached for 24 hours, and the schedule index built from it is cached next to it in the `OBAX` binary format (rebuilt only when the zip or your stops change) (`--refresh` forces a download; `--cache-dir` moves the cache). Stop and route IDs are raw GTFS IDs: OneBusAway's `1_431` is `stop_id = "431"`.
 
 ## Layout
@@ -32,7 +42,7 @@ The static GTFS zip is cached for 24 hours, and the schedule index built from it
 | [`oba-pocket-core`](crates/oba-pocket-core) | `no_std` + `alloc`. Streaming GTFS CSV reader, filtered schedule index, GTFS-RT decoder, arrivals engine. No I/O; platforms supply bytes and the time. |
 | [`oba-pocket-cli`](crates/oba-pocket-cli) | The `oba-pocket` binary: config, HTTP + cache, reading GTFS from the zip, a text board. |
 
-The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop`: OneBusAway's 5/35-minute window, service days anchored at noon minus 12 h (so DST works), trips past 24:00, `calendar_dates` exceptions, matching trip updates by (trip ID, start date), predictions at the stop or carried forward from an earlier stop, untimed stops interpolated by distance, `frequencies.txt` trips (exact instances matched by `start_time`; headway-based windows listed once, "every N min", like OneBusAway), canceled trips, skipped stops, `NO_DATA`, and stale-prediction cutoffs. It has been checked by hand against the production Puget Sound OneBusAway server.
+The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop`: OneBusAway's 5/35-minute window, service days anchored at noon minus 12 h (so DST works), trips past 24:00, `calendar_dates` exceptions, matching trip updates by (trip ID, start date), predictions at the stop or carried forward from an earlier stop, untimed stops interpolated by distance, `frequencies.txt` trips (exact instances matched by `start_time`; headway-based windows listed once, "every N min", like OneBusAway), canceled trips, skipped stops, `NO_DATA`, and stale-prediction cutoffs. It is checked against the production Puget Sound OneBusAway server by `oba-pocket parity`.
 
 ## Development
 

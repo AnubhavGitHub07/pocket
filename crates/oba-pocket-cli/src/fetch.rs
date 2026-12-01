@@ -43,6 +43,14 @@ fn get(url: &str, headers: &BTreeMap<String, String>) -> Result<impl Read + use<
     Ok(res.into_body().into_reader())
 }
 
+/// GETs `url` and parses the body as JSON. Errors don't repeat the URL,
+/// which may hold an API key.
+pub fn json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
+    let res = agent().get(url).call().context("request failed")?;
+    let body = std::io::BufReader::new(res.into_body().into_reader());
+    serde_json::from_reader(body).context("unexpected response")
+}
+
 /// A reader over the body of a URL or local file, so it can be decoded as it
 /// arrives instead of buffered whole.
 pub fn open(src: &str, headers: &BTreeMap<String, String>) -> Result<Box<dyn Read>> {

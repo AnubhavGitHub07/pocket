@@ -5,6 +5,8 @@ mod config;
 mod fetch;
 mod gtfs_zip;
 mod index_cache;
+mod json;
+mod parity;
 mod render;
 mod schedule;
 
@@ -13,8 +15,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use clap::Parser;
-use oba_pocket_core::{Index, Query, Realtime, StopFilter, arrivals};
+use clap::{Parser, Subcommand};
+use oba_pocket_core::{Arrival, Index, Query, Realtime, StopFilter, arrivals};
 
 use crate::config::Config;
 use crate::schedule::Schedule;
@@ -37,6 +39,18 @@ struct Cli {
     /// Pretend it is this unix time (for testing and comparisons).
     #[arg(long, value_name = "UNIX_TIME", hide = true)]
     now: Option<i64>,
+    /// Print arrivals as JSON instead of a board.
+    #[arg(long)]
+    json: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Compare arrivals with a OneBusAway server's, and fail above a
+    /// mismatch rate.
+    Parity(parity::ParityArgs),
 }
 
 fn main() {
@@ -68,7 +82,7 @@ fn run(cli: Cli) -> Result<()> {
         static_gtfs: config.feeds.static_gtfs.clone(),
         headers: config.feeds.headers.clone(),
         cache_dir,
-        filters,
+        filters: filters.clone(),
     };
     let mut schedule = Schedule::open(source, cli.refresh, SystemTime::now())?;
     if started.elapsed() > Duration::from_secs(2) {
@@ -76,6 +90,15 @@ fn run(cli: Cli) -> Result<()> {
             "Loaded the schedule in {:.1}s",
             started.elapsed().as_secs_f64()
         );
+    }
+
+    let window = (config.window.minutes_before, config.window.minutes_after);
+    if let Some(Command::Parity(args)) = &cli.command {
+        let index = &schedule.index;
+        let now = cli.now.unwrap_or_else(unix_now);
+        let realtime = fetch_realtime(&config, index);
+        let per_stop = stop_arrivals(index, &realtime, now, window);
+        return parity::run(args, index, &filters, &per_stop, now, window);
     }
 
     let mut previous = Realtime::default();
@@ -93,29 +116,21 @@ fn run(cli: Cli) -> Result<()> {
         // Like OneBusAway, keep predicting a trip for a few minutes after it
         // drops out of the feed.
         realtime.merge_previous(std::mem::take(&mut previous), now);
+        let per_stop = stop_arrivals(index, &realtime, now, window);
         let mut out = String::new();
-        if cli.watch.is_some() {
-            out.push_str("\x1b[2J\x1b[H");
-        }
-        for (i, stop) in index.stops.iter().enumerate() {
-            if i > 0 {
-                out.push('\n');
+        if cli.json {
+            out = serde_json::to_string(&json::board(index, &per_stop, now))?;
+            out.push('\n');
+        } else {
+            if cli.watch.is_some() {
+                out.push_str("\x1b[2J\x1b[H");
             }
-            let query = Query {
-                stop_id: &stop.id,
-                now,
-                minutes_before: config.window.minutes_before,
-                minutes_after: config.window.minutes_after,
-            };
-            let list = arrivals(index, &realtime, &query);
-            out += &render::board(
-                &stop.name,
-                &stop.id,
-                &list,
-                now,
-                index.timezone,
-                query.minutes_after,
-            );
+            for (i, (stop, list)) in index.stops.iter().zip(&per_stop).enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+                out += &render::board(&stop.name, &stop.id, list, now, index.timezone, window.1);
+            }
         }
         print!("{out}");
         std::io::stdout().flush()?;
@@ -126,6 +141,28 @@ fn run(cli: Cli) -> Result<()> {
             None => return Ok(()),
         }
     }
+}
+
+/// Arrivals at each of the index's stops, in order.
+fn stop_arrivals<'a>(
+    index: &'a Index,
+    realtime: &'a Realtime,
+    now: i64,
+    (minutes_before, minutes_after): (u32, u32),
+) -> Vec<Vec<Arrival<'a>>> {
+    index
+        .stops
+        .iter()
+        .map(|stop| {
+            let query = Query {
+                stop_id: &stop.id,
+                now,
+                minutes_before,
+                minutes_after,
+            };
+            arrivals(index, realtime, &query)
+        })
+        .collect()
 }
 
 /// Fetches and decodes the configured real-time feeds. Failures are reported
