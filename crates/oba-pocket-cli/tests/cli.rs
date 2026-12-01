@@ -303,3 +303,28 @@ fn parity_reports_differences_and_fails_above_the_limit() {
         ));
     server.join().unwrap();
 }
+
+#[test]
+fn parity_treats_an_empty_api_key_as_unset() {
+    // GitHub Actions expands a missing secret to an empty string.
+    let s = setup(STOP_1000, Some(&fixtures().join("tripupdates.pb")));
+    let (url, server) = serve(vec![oba_response(&[])]);
+    Command::cargo_bin("oba-pocket")
+        .unwrap()
+        .env("OBA_API_KEY", "")
+        .args(["--config", s.config.to_str().unwrap(), "--now", NOW])
+        .args(["--cache-dir", s.dir.path().join("cache").to_str().unwrap()])
+        .args([
+            "parity",
+            "--server",
+            &url,
+            "--agency-id",
+            "1",
+            "--max-mismatch-percent",
+            "100",
+        ])
+        .assert()
+        .success();
+    let requests = server.join().unwrap();
+    assert!(requests[0].contains("key=TEST&"), "{requests:?}");
+}

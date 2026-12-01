@@ -160,11 +160,20 @@ pub fn compare(
         }
     }
     let inside = |t: i64| show.0 + threshold <= t && t <= show.1 - threshold;
+    let mut matched_keys: Vec<Key> = Vec::new();
     for a in ours {
         let key = (a.trip_id.to_string(), a.service_date);
+        // OneBusAway lists an exact_times frequency window once; our further
+        // instances of an already matched trip aren't mismatches.
+        if a.frequency.is_some() && matched_keys.contains(&key) {
+            continue;
+        }
         match theirs.remove(&key) {
             Some(o) => {
                 report.matched += 1;
+                if a.frequency.is_some() {
+                    matched_keys.push(key.clone());
+                }
                 let (mine, other) = (a.effective_time(), o.time(a.kind));
                 if (mine - other).abs() > threshold {
                     report.time_diffs.push((key, mine, other));
@@ -204,7 +213,8 @@ fn fetch_oba(
     let key = args
         .key
         .clone()
-        .or_else(|| std::env::var("OBA_API_KEY").ok())
+        .filter(|k| !k.is_empty())
+        .or_else(|| std::env::var("OBA_API_KEY").ok().filter(|k| !k.is_empty()))
         .unwrap_or_else(|| "TEST".into());
     let path = format!(
         "{}/api/where/arrivals-and-departures-for-stop/{}_{}.json",

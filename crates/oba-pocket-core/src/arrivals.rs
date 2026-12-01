@@ -405,7 +405,7 @@ fn headway_estimate<'a>(
         day_start + i64::from(f.start_secs),
         day_start + i64::from(f.end_secs),
     );
-    if to < *window.start() || *window.end() < from {
+    if to < from || to < *window.start() || *window.end() < from {
         return None;
     }
     let dep = (now + i64::from(f.headway_secs) / 2).clamp(from, to);

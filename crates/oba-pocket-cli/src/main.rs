@@ -172,12 +172,20 @@ fn fetch_realtime(config: &Config, index: &Index) -> Realtime {
     let feeds = [&config.feeds.trip_updates, &config.feeds.vehicle_positions];
     for src in feeds.into_iter().flatten() {
         // Decode while downloading: the body is never held in memory whole.
+        // Decode into a scratch snapshot so a feed that fails partway (a
+        // dropped connection, a corrupt entity) contributes nothing rather
+        // than a partial set of trips.
+        let mut feed = Realtime::default();
         let result = fetch::open(src, &config.feeds.headers).and_then(|body| {
-            rt.decode_feed_for(gtfs_zip::ReadSource(body), index)
+            feed.decode_feed_for(gtfs_zip::ReadSource(body), index)
                 .with_context(|| format!("decoding {src}"))
         });
-        if let Err(e) = result {
-            eprintln!("warning: no real-time data, showing schedule: {e:#}");
+        match result {
+            Ok(()) => {
+                rt.trip_updates.extend(feed.trip_updates);
+                rt.vehicles.extend(feed.vehicles);
+            }
+            Err(e) => eprintln!("warning: no real-time data, showing schedule: {e:#}"),
         }
     }
     rt

@@ -277,7 +277,8 @@ impl Index {
                 headway_secs: r.u32()?,
                 exact_times: r.u8()? != 0,
             };
-            let ok = (f.trip as usize) < trips.len() && f.headway_secs > 0;
+            let ok =
+                (f.trip as usize) < trips.len() && f.headway_secs > 0 && f.start_secs <= f.end_secs;
             ok.then_some(f).ok_or(corrupt("frequency"))
         })?;
         if !r.0.is_empty() {
@@ -549,6 +550,10 @@ mod tests {
         );
         let mut ix = index();
         ix.trip_schedules[0].pattern = 999;
+        assert!(Index::from_bytes(&ix.to_bytes(HEADER)).is_err());
+        // A window ending before it starts would panic the arrivals engine.
+        let mut ix = index();
+        ix.frequencies[0].end_secs = ix.frequencies[0].start_secs - 1;
         assert!(Index::from_bytes(&ix.to_bytes(HEADER)).is_err());
     }
 

@@ -945,6 +945,7 @@ fn read_trip_schedules<G: GtfsSource>(
     };
     let mut done = alloc::vec![false; trips.len()];
     let mut scattered: Vec<usize> = Vec::new();
+    let mut is_scattered = alloc::vec![false; trips.len()];
     let mut rows: Vec<Row> = Vec::new();
     let mut current: Option<usize> = None;
     for_each_kept_row(src, trips, strings, |i, row| {
@@ -958,7 +959,8 @@ fn read_trip_schedules<G: GtfsSource>(
                 }
                 done[c] = true;
             }
-            if done[i] && !scattered.contains(&i) {
+            if done[i] && !is_scattered[i] {
+                is_scattered[i] = true;
                 scattered.push(i);
             }
             current = Some(i);
@@ -1203,10 +1205,15 @@ fn read_frequencies<G: GtfsSource>(
             .ok()
             .filter(|&h| h > 0)
             .ok_or(invalid(F, line, "headway_secs"))?;
+        let start_secs = time(start_col, "start_time")?;
+        let end_secs = time(end_col, "end_time")?;
+        if end_secs < start_secs {
+            return Err(invalid(F, line, "end_time"));
+        }
         out.push(Frequency {
             trip: id.0,
-            start_secs: time(start_col, "start_time")?,
-            end_secs: time(end_col, "end_time")?,
+            start_secs,
+            end_secs,
             headway_secs,
             exact_times: field(&rec, exact_col) == "1",
         });
@@ -1663,6 +1670,23 @@ T2,09:00:00,10:00:00,1200,1\nT9,06:00:00,07:00:00,600,0\nT3,06:00:00,07:00:00,60
         assert!(ix.frequencies_for(ix.trip_index("T1").unwrap()).is_empty());
         // Frequency trips run past their template: up to 10:00 + 0 at S1.
         assert_eq!(ix.max_secs(), 25 * 3600 + 5 * 60);
+    }
+
+    #[test]
+    fn a_frequency_window_that_ends_before_it_starts_is_an_error() {
+        let mut g = feed();
+        g.0.insert(
+            "frequencies.txt",
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,10:00:00,09:00:00,600,0\n",
+        );
+        assert_eq!(
+            build_index(&mut g, &[stop("S1", &[])]).unwrap_err(),
+            Error::InvalidField {
+                file: "frequencies.txt",
+                line: 2,
+                column: "end_time"
+            }
+        );
     }
 
     #[test]
