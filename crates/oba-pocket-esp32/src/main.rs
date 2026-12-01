@@ -76,8 +76,12 @@ fn main() -> Result<()> {
     let card = sd::mount(p.sdmmc1, p.pins.gpio15, p.pins.gpio14, p.pins.gpio2)
         .context("mounting the SD card")?;
     let mut store = sd::SdStore::new(format!("{}/pocket/index.obax", sd::MOUNT));
-    if install_index(&mut store, INDEX)? {
-        info!("Installed the schedule index on the SD card");
+    // A card that can't take the new copy (full, read-only) still has the
+    // last good one to load.
+    match install_index(&mut store, INDEX) {
+        Ok(true) => info!("Installed the schedule index on the SD card"),
+        Ok(false) => {}
+        Err(e) => warn!("couldn't install the schedule index on the SD card: {e}"),
     }
     heap("card mounted");
     let (index, header) = load_index(&mut store)?.context("no index on the SD card")?;
@@ -115,8 +119,10 @@ fn main() -> Result<()> {
         if let Err(e) = net::ensure_connected(&mut wifi) {
             warn!("Wi-Fi: {e:#}");
         }
-        let now = unix_now();
         let mut realtime = net::fetch_realtime(&config.feeds, &index);
+        // After the download, which can take ~20 s, so the board's countdowns
+        // are measured from when it's printed.
+        let now = unix_now();
         if let Some(previous) = &mut previous {
             realtime.merge_previous(std::mem::take(previous), now);
         }

@@ -86,7 +86,7 @@ The core takes bytes in and returns arrivals. Each platform supplies its environ
 
 ```rust
 trait ByteSource  { fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error>; }
-trait IndexStore  { fn write_temp(..); fn commit(..); fn load(..) -> Vec<u8>; }
+trait IndexStore  { fn write_temp(..); fn commit(..); fn open(..) -> Option<impl ByteSource>; }
 trait Clock       { fn now_unix(&self) -> i64; }
 ```
 

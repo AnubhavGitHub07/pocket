@@ -9,7 +9,7 @@ CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 # Long file names on the SD card (FAT defaults to 8.3).
 CONFIG_FATFS_LFN_HEAP=y
 
-# Memory: the classic ESP32 has no PSRAM here, so trim buffers sized for
+# Memory: a classic ESP32 may have no PSRAM, so trim buffers sized for
 # throughput. A 30 s poll of two small feeds needs little.
 # Wi-Fi: fewer static receive buffers (1.6 KB each; default 10).
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4

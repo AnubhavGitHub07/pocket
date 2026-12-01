@@ -9,7 +9,7 @@ use esp_idf_svc::http::Method;
 use esp_idf_svc::http::client::{Configuration as HttpConfig, EspHttpConnection};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sntp::{EspSntp, SyncStatus};
-use esp_idf_svc::wifi::{BlockingWifi, ClientConfiguration, Configuration, EspWifi};
+use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 use log::{info, warn};
 use oba_pocket_core::{ByteSource, Error, Index, Realtime};
 
@@ -38,6 +38,12 @@ pub fn wifi(
             .as_str()
             .try_into()
             .map_err(|_| anyhow::anyhow!("Wi-Fi password is too long"))?,
+        // The default (WPA2) rejects open networks, which have no password.
+        auth_method: if cfg.password.is_empty() {
+            AuthMethod::None
+        } else {
+            AuthMethod::WPA2Personal
+        },
         ..Default::default()
     }))?;
     wifi.start()?;
