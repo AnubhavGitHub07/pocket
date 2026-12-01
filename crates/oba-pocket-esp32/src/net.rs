@@ -95,14 +95,22 @@ impl ByteSource for Body<'_> {
             .map_err(|e| Error::Source(format!("download: {e}")))?;
         // ESP-IDF reports a connection closed partway as a clean end. Cut
         // between two entities, the feed would still decode, missing trips.
-        // SAFETY: a read-only query of the live client's state.
-        if n == 0
-            && !buf.is_empty()
-            && !unsafe {
-                esp_idf_svc::sys::esp_http_client_is_complete_data_received(self.0.handle())
+        // Only a chunked body or one with a Content-Length can be checked;
+        // a body that ends at connection close has no known end.
+        if n == 0 && !buf.is_empty() {
+            use esp_idf_svc::sys::*;
+            let h = self.0.handle();
+            // SAFETY: read-only queries of the live client's state.
+            let (known_end, complete) = unsafe {
+                (
+                    esp_http_client_is_chunked_response(h)
+                        || esp_http_client_get_content_length(h) >= 0,
+                    esp_http_client_is_complete_data_received(h),
+                )
+            };
+            if known_end && !complete {
+                return Err(Error::Source("download: connection closed early".into()));
             }
-        {
-            return Err(Error::Source("download: connection closed early".into()));
         }
         Ok(n)
     }

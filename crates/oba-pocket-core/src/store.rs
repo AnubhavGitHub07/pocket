@@ -80,7 +80,12 @@ pub fn save_index(
 /// replaced.
 pub fn install_index(store: &mut impl IndexStore, bytes: &[u8]) -> Result<bool, Error> {
     let header = read_header(bytes)?;
-    let current = store.open()?.and_then(|live| read_header(live).ok());
+    // A live copy that can't even be opened is no better than a corrupt one.
+    let current = store
+        .open()
+        .ok()
+        .flatten()
+        .and_then(|live| read_header(live).ok());
     if current == Some(header) {
         return Ok(false);
     }
@@ -677,6 +682,7 @@ mod tests {
         temp: Option<Vec<u8>>,
         live: Option<Vec<u8>>,
         fail_writes: bool,
+        fail_open: bool,
         /// Bytes read from the live copy so far.
         read: alloc::rc::Rc<core::cell::Cell<usize>>,
     }
@@ -699,6 +705,9 @@ mod tests {
         }
         type Reader = Counted;
         fn open(&mut self) -> Result<Option<Counted>, Error> {
+            if self.fail_open {
+                return Err(Error::Source("can't open".into()));
+            }
             Ok(self.live.clone().map(|bytes| Counted {
                 bytes,
                 pos: 0,
@@ -798,5 +807,16 @@ mod tests {
         save_index(&mut store, &index(), HEADER).unwrap();
         assert_eq!(load_index_if(&mut store, |_| false).unwrap(), None);
         assert_eq!(store.read.get(), HEADER_LEN);
+    }
+
+    #[test]
+    fn install_writes_when_the_live_copy_cannot_be_opened() {
+        let bytes = index().to_bytes(HEADER);
+        let mut store = MemStore {
+            fail_open: true,
+            ..Default::default()
+        };
+        assert!(install_index(&mut store, &bytes).unwrap());
+        assert_eq!(store.live.as_deref(), Some(&bytes[..]));
     }
 }

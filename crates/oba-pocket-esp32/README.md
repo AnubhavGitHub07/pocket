@@ -32,7 +32,7 @@ compiles ESP-IDF v5.5.5, which takes several minutes.
    compiled in and git-ignored.
 3. `mise run flash` builds, flashes, and opens the serial monitor.
 
-On first boot (and after reflashing with a newer index), the device installs
+On first boot (and after reflashing with a different index), the device installs
 the index on the SD card at `/sdcard/pocket/index.obax`, then loads it from
 there, decoding as it reads. Building the index on the device from the GTFS
 zip is milestone 4.

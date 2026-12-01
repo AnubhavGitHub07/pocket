@@ -64,7 +64,8 @@ fn unix_now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Mounts the SD card, installs the built-in index on it if it's newer, and
+/// Mounts the SD card, installs the built-in index on it if the card's copy
+/// differs (older or newer: the firmware's index wins) or is corrupt, and
 /// loads the index from it. The card is unmounted on return: nothing else
 /// reads it until the next schedule update, so its driver's memory goes to
 /// Wi-Fi and TLS.
