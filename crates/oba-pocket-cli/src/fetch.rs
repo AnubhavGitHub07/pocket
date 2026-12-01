@@ -182,7 +182,18 @@ pub fn static_zip(
             req = req.header("If-Modified-Since", modified);
         }
     }
-    let res = req.call().with_context(|| format!("GET {src} failed"))?;
+    let res = match req.call() {
+        Ok(res) => res,
+        // Offline or the server is down: a stale schedule beats none. The
+        // metadata is left alone, so the next run checks again.
+        Err(e) if exists && !refresh => {
+            eprintln!(
+                "warning: couldn't check {src} for a new schedule, using the cached copy: {e}"
+            );
+            return Ok(path);
+        }
+        Err(e) => return Err(e).with_context(|| format!("GET {src} failed")),
+    };
     if res.status() == 304 {
         CacheMeta {
             checked_at: Some(unix_secs(now)),
@@ -211,6 +222,13 @@ pub fn static_zip(
     std::io::copy(&mut res.into_body().into_reader(), &mut out)
         .with_context(|| format!("downloading {src}"))?;
     out.sync_all()?;
+    drop(out);
+    // An error page served as 200, or a truncated body, must not replace a
+    // good cached zip.
+    if let Err(e) = crate::gtfs_zip::ZipGtfs::open(&tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("{src} didn't return a GTFS zip"));
+    }
     std::fs::rename(&tmp, &path)?;
     fresh_meta.write(&path)?;
     Ok(path)
@@ -281,7 +299,7 @@ mod tests {
 
     /// A one-thread HTTP server that answers each connection with the next
     /// canned response and records the request heads it received.
-    fn serve(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    fn serve(responses: Vec<Vec<u8>>) -> (String, std::thread::JoinHandle<Vec<String>>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/gtfs.zip", listener.local_addr().unwrap());
@@ -300,18 +318,43 @@ mod tests {
                     head += &line.to_ascii_lowercase();
                 }
                 requests.push(head);
-                stream.write_all(response.as_bytes()).unwrap();
+                stream.write_all(&response).unwrap();
             }
             requests
         });
         (url, handle)
     }
 
-    fn ok(body: &str, etag: &str) -> String {
-        format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: {etag}\r\nConnection: close\r\n\r\n{body}",
+    /// A zip holding one file, `version.txt`, with `version` in it.
+    fn zip_of(version: &str) -> Vec<u8> {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("version.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(version.as_bytes()).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    /// The `version.txt` of the zip at `path`.
+    fn version_of(path: &Path) -> String {
+        let mut archive = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+        let mut out = String::new();
+        archive
+            .by_name("version.txt")
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
+        out
+    }
+
+    fn ok(body: &[u8], etag: &str) -> Vec<u8> {
+        let mut out = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: {etag}\r\nConnection: close\r\n\r\n",
             body.len()
         )
+        .into_bytes();
+        out.extend_from_slice(body);
+        out
     }
 
     const NOT_MODIFIED: &str = "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n";
@@ -319,12 +362,12 @@ mod tests {
     #[test]
     fn stale_downloads_are_revalidated_with_a_conditional_get() {
         let dir = tempfile::tempdir().unwrap();
-        let (url, server) = serve(vec![ok("zip v1", "\"v1\""), NOT_MODIFIED.into()]);
+        let (url, server) = serve(vec![ok(&zip_of("v1"), "\"v1\""), NOT_MODIFIED.into()]);
         let h = BTreeMap::new();
         let t0 = SystemTime::now();
 
         let path = static_zip(&url, &h, dir.path(), false, t0).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "zip v1");
+        assert_eq!(version_of(&path), "v1");
         let mtime = std::fs::metadata(&path).unwrap().modified().unwrap();
 
         // Fresh: no request at all.
@@ -346,7 +389,7 @@ mod tests {
             "{}",
             requests[1]
         );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "zip v1");
+        assert_eq!(version_of(&path), "v1");
         // The zip itself is untouched, so its index stays cached.
         assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), mtime);
     }
@@ -354,13 +397,49 @@ mod tests {
     #[test]
     fn a_changed_bundle_is_downloaded_again() {
         let dir = tempfile::tempdir().unwrap();
-        let (url, server) = serve(vec![ok("zip v1", "\"v1\""), ok("zip v2", "\"v2\"")]);
+        let (url, server) = serve(vec![
+            ok(&zip_of("v1"), "\"v1\""),
+            ok(&zip_of("v2"), "\"v2\""),
+        ]);
         let h = BTreeMap::new();
         let t0 = SystemTime::now();
         static_zip(&url, &h, dir.path(), false, t0).unwrap();
         let path = static_zip(&url, &h, dir.path(), false, t0 + STATIC_MAX_AGE).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "zip v2");
+        assert_eq!(version_of(&path), "v2");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn an_error_page_never_replaces_the_cached_zip() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, server) = serve(vec![
+            ok(&zip_of("v1"), "\"v1\""),
+            ok(b"<html>503</html>", "\"oops\""),
+        ]);
+        let h = BTreeMap::new();
+        let t0 = SystemTime::now();
+        let path = static_zip(&url, &h, dir.path(), false, t0).unwrap();
+        assert!(static_zip(&url, &h, dir.path(), false, t0 + STATIC_MAX_AGE).is_err());
+        assert_eq!(version_of(&path), "v1");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn a_stale_copy_is_used_when_the_server_is_unreachable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, server) = serve(vec![ok(&zip_of("v1"), "\"v1\"")]);
+        let h = BTreeMap::new();
+        let t0 = SystemTime::now();
+        let path = static_zip(&url, &h, dir.path(), false, t0).unwrap();
+        server.join().unwrap();
+        // The server is gone now.
+        let later = t0 + STATIC_MAX_AGE;
+        assert_eq!(
+            static_zip(&url, &h, dir.path(), false, later).unwrap(),
+            path
+        );
+        // An explicit refresh still fails loudly.
+        assert!(static_zip(&url, &h, dir.path(), true, later).is_err());
     }
 
     #[test]

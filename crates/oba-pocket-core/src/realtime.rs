@@ -139,7 +139,11 @@ fn carry_forward<T>(
     let carried: Vec<T> = prev
         .into_iter()
         .filter(|t| {
-            let recent = key(t).3.is_some_and(|ts| now - ts <= CARRY_FORWARD_SECS);
+            // Both ways: a timestamp from the future (a clock behind the
+            // feed's) mustn't keep a record alive indefinitely.
+            let recent = key(t)
+                .3
+                .is_some_and(|ts| (now - ts).abs() <= CARRY_FORWARD_SECS);
             recent
                 && have
                     .binary_search_by(|&i| instance(&key, &current[i]).cmp(&instance(&key, t)))
@@ -182,6 +186,35 @@ impl Realtime {
         refine: impl Fn(&mut TripUpdate),
     ) -> Result<(), Error> {
         let (first_tu, first_vp) = (self.trip_updates.len(), self.vehicles.len());
+        // A feed that fails partway contributes nothing, not a partial set
+        // of trips.
+        let header_ts = match self.decode_stream(src, &wanted, &refine) {
+            Ok(ts) => ts,
+            Err(e) => {
+                self.trip_updates.truncate(first_tu);
+                self.vehicles.truncate(first_vp);
+                return Err(e);
+            }
+        };
+        if let Some(ts) = header_ts {
+            for tu in &mut self.trip_updates[first_tu..] {
+                tu.timestamp.get_or_insert(ts);
+            }
+            for vp in &mut self.vehicles[first_vp..] {
+                vp.timestamp.get_or_insert(ts);
+            }
+        }
+        Ok(())
+    }
+
+    /// Decodes the feed's entities onto `self` and returns the header's
+    /// timestamp.
+    fn decode_stream(
+        &mut self,
+        src: impl ByteSource,
+        wanted: &impl Fn(&str) -> bool,
+        refine: &impl Fn(&mut TripUpdate),
+    ) -> Result<Option<i64>, Error> {
         let mut header_ts = None;
         let mut r = StreamPb::new(src);
         let mut entity = Vec::new();
@@ -194,21 +227,13 @@ impl Realtime {
                 }
                 (2, LEN) => {
                     if r.message(&mut entity)? {
-                        self.decode_entity(&entity, header_ts, &wanted, &refine)?;
+                        self.decode_entity(&entity, header_ts, wanted, refine)?;
                     }
                 }
                 _ => r.skip(wire)?,
             }
         }
-        if let Some(ts) = header_ts {
-            for tu in &mut self.trip_updates[first_tu..] {
-                tu.timestamp.get_or_insert(ts);
-            }
-            for vp in &mut self.vehicles[first_vp..] {
-                vp.timestamp.get_or_insert(ts);
-            }
-        }
-        Ok(())
+        Ok(header_ts)
     }
 
     fn decode_entity(
@@ -1080,6 +1105,32 @@ mod tests {
         );
         let vehicles: Vec<_> = fresh.vehicles.iter().map(|v| v.trip_id.as_str()).collect();
         assert_eq!(vehicles, vec!["E1"]);
+    }
+
+    #[test]
+    fn a_feed_that_fails_partway_adds_nothing() {
+        let buf = rt::encode(555, sample_entities());
+        let mut r = Realtime::default();
+        assert!(
+            r.decode_feed(&buf[..buf.len() - 1], |t| t.starts_with('T'))
+                .is_err()
+        );
+        assert_eq!(r, Realtime::default());
+    }
+
+    #[test]
+    fn merge_previous_does_not_keep_future_records_forever() {
+        // A clock far behind the feed's: the record isn't "recent".
+        let now = 10_000;
+        let mut fresh = Realtime::default();
+        fresh.merge_previous(
+            Realtime {
+                trip_updates: vec![tu_at("E1", date(2026, 11, 30), Some(now + 3600))],
+                vehicles: vec![],
+            },
+            now,
+        );
+        assert!(fresh.trip_updates.is_empty());
     }
 
     #[test]

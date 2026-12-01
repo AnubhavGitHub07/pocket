@@ -291,6 +291,16 @@ impl Index {
         if !schedules_ok {
             return Err(corrupt("trip schedules"));
         }
+        // Lookups binary-search these tables; out of order, they would give
+        // wrong answers or panic on a reversed slice.
+        let sorted = trips
+            .windows(2)
+            .all(|w| strings.get(w[0].id) < strings.get(w[1].id))
+            && stop_times.windows(2).all(|w| w[0].stop <= w[1].stop)
+            && frequencies.windows(2).all(|w| w[0].trip <= w[1].trip);
+        if !sorted {
+            return Err(corrupt("table order"));
+        }
 
         let index = Index {
             timezone,
@@ -555,6 +565,13 @@ mod tests {
         let mut ix = index();
         ix.frequencies[0].end_secs = ix.frequencies[0].start_secs - 1;
         assert!(Index::from_bytes(&ix.to_bytes(HEADER)).is_err());
+        // Out-of-order tables would make lookups panic or miss.
+        let mut ix = index();
+        ix.stop_times.reverse();
+        assert_eq!(
+            Index::from_bytes(&ix.to_bytes(HEADER)).unwrap_err(),
+            Error::InvalidIndex("table order")
+        );
     }
 
     /// Temp and live slots in memory; can be told to fail writes.
