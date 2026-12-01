@@ -394,6 +394,10 @@ fn expand_exact<'a>(
 /// The single entry OneBusAway lists for an `exact_times = 0` window that
 /// overlaps `window`: half a headway from now, clamped to the window's
 /// start and end (`ArrivalAndDepartureServiceImpl.getScheduledTime`).
+///
+/// Like OneBusAway, the clamp uses the trip-level window (times at the first
+/// stop) even at downstream stops, without adding the running time to this
+/// stop. That looks like an OneBusAway quirk, but parity comes first.
 fn headway_estimate<'a>(
     a: &Arrival<'a>,
     f: &Frequency,
@@ -1198,6 +1202,29 @@ mod tests {
         assert_eq!(sched_times(&a, "T2"), vec![MON + 9 * H]);
         // Long after it closes, nothing.
         assert!(sched_times(&at(&ix, &r, MON + 11 * H), "T2").is_empty());
+    }
+
+    #[test]
+    fn headway_windows_use_the_trip_level_window_at_every_stop_like_oba() {
+        // T2 reaches S2 ten minutes after leaving S1. OneBusAway still clamps
+        // the estimate to the 09:00-10:00 window there (getScheduledTime uses
+        // the trip's FrequencyEntry, not a per-stop one).
+        let mut g = feed();
+        g.0.insert(
+            "frequencies.txt",
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,09:00:00,10:00:00,600,0\n",
+        );
+        let ix = build_index(&mut g, &[stop("S2", &[])]).unwrap();
+        let r = Realtime::default();
+        let q = |now| arrivals(&ix, &r, &Query::new("S2", now));
+        assert_eq!(
+            sched_times(&q(MON + 9 * H + 58 * M), "T2"),
+            vec![MON + 10 * H]
+        );
+        assert_eq!(
+            sched_times(&q(MON + 8 * H + 50 * M), "T2"),
+            vec![MON + 9 * H]
+        );
     }
 
     #[test]

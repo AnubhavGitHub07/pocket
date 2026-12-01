@@ -378,14 +378,13 @@ impl Index {
             .iter()
             .map(|st| {
                 let t = st.arrival_secs.max(st.departure_secs);
-                if self.frequencies.is_empty() {
+                let freqs = self.frequencies_for(st.trip);
+                if freqs.is_empty() {
                     return t;
                 }
+                // Only frequency trips pay for decoding their schedule.
                 let offset = t.saturating_sub(self.trip_start_secs(st.trip).unwrap_or(t));
-                self.frequencies_for(st.trip)
-                    .iter()
-                    .map(|f| f.end_secs + offset)
-                    .fold(t, u32::max)
+                freqs.iter().map(|f| f.end_secs + offset).fold(t, u32::max)
             })
             .max()
             .unwrap_or(0)

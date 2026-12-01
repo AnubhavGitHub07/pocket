@@ -149,8 +149,9 @@ fn carry_forward<T>(
     current.extend(carried);
 }
 
-/// Largest feed entity the streaming decoder will buffer. Real entities are a
-/// few KB; anything near this is a corrupt length prefix, not data.
+/// Largest feed entity the streaming decoder will buffer. Real trip updates
+/// and vehicle positions are a few KB; bigger entities (a huge alert, say)
+/// are skipped without being read into memory.
 pub const MAX_ENTITY_BYTES: usize = 256 * 1024;
 
 impl Realtime {
@@ -187,12 +188,14 @@ impl Realtime {
         while let Some((field, wire)) = r.key()? {
             match (field, wire) {
                 (1, LEN) => {
-                    r.message(&mut entity)?;
-                    header_ts = decode_header(&entity)?;
+                    if r.message(&mut entity)? {
+                        header_ts = decode_header(&entity)?;
+                    }
                 }
                 (2, LEN) => {
-                    r.message(&mut entity)?;
-                    self.decode_entity(&entity, header_ts, &wanted, &refine)?;
+                    if r.message(&mut entity)? {
+                        self.decode_entity(&entity, header_ts, &wanted, &refine)?;
+                    }
                 }
                 _ => r.skip(wire)?,
             }
@@ -305,10 +308,13 @@ impl<S: ByteSource> StreamPb<S> {
     }
 
     /// Reads a length-delimited field into `out`, replacing its contents.
-    fn message(&mut self, out: &mut Vec<u8>) -> Result<(), Error> {
+    /// A field longer than [`MAX_ENTITY_BYTES`] is skipped instead, returning
+    /// `false`; a corrupt length still fails once the input runs out.
+    fn message(&mut self, out: &mut Vec<u8>) -> Result<bool, Error> {
         let mut n = self.len_prefix()?;
         if n > MAX_ENTITY_BYTES {
-            return Err(Error::Protobuf("entity too large"));
+            self.discard(n as u64)?;
+            return Ok(false);
         }
         out.clear();
         out.reserve(n);
@@ -321,7 +327,7 @@ impl<S: ByteSource> StreamPb<S> {
             self.pos += take;
             n -= take;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Discards `n` bytes without buffering them.
@@ -998,8 +1004,23 @@ mod tests {
         let mut r = Realtime::default();
         assert_eq!(
             r.decode_feed(&junk[..], |_| true),
-            Err(Error::Protobuf("entity too large"))
+            Err(Error::Protobuf("truncated field"))
         );
+    }
+
+    #[test]
+    fn an_oversized_entity_is_skipped_not_fatal() {
+        let mut entities = sample_entities();
+        entities.insert(
+            1,
+            rt::FeedEntity {
+                id: "huge alert".into(),
+                alert: Some(vec![1; MAX_ENTITY_BYTES + 1]),
+                ..Default::default()
+            },
+        );
+        let r = decode(&rt::encode(555, entities));
+        assert_eq!(r, decode(&rt::encode(555, sample_entities())));
     }
 
     fn tu_at(trip: &str, start_date: Option<NaiveDate>, timestamp: Option<i64>) -> TripUpdate {

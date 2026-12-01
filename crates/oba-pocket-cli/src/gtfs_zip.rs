@@ -15,7 +15,13 @@ pub struct ReadSource<R>(pub R);
 
 impl<R: Read> ByteSource for ReadSource<R> {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
-        self.0.read(buf).map_err(|e| Error::Source(e.to_string()))
+        // Retry interrupted reads, as `read_to_end` and `io::copy` do.
+        loop {
+            match self.0.read(buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                r => return r.map_err(|e| Error::Source(e.to_string())),
+            }
+        }
     }
 }
 
