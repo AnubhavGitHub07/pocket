@@ -108,6 +108,17 @@ pub fn load_index_if(
     if !wanted(&r.header) {
         return Ok(None);
     }
+    // Check the checksum (which covers the payload length and every count)
+    // before decoding, so a corrupt count can't size a huge allocation; then
+    // decode from a second read.
+    let header = r.verify()?;
+    let live = store
+        .open()?
+        .ok_or(corrupt("index vanished while loading"))?;
+    let r = Reader::open(live)?;
+    if r.header != header {
+        return Err(corrupt("index changed while loading"));
+    }
     r.decode().map(Some)
 }
 
@@ -211,13 +222,18 @@ impl Index {
     }
 
     /// Reads an index saved by [`to_bytes`](Self::to_bytes).
+    /// The checksum is checked before decoding, so a corrupt count can't
+    /// size a huge allocation.
     pub fn from_bytes(buf: &[u8]) -> Result<(Index, IndexHeader), Error> {
+        read_header(buf)?;
         Self::read_from(buf)
     }
 
     /// Reads an index saved by [`to_bytes`](Self::to_bytes) from `src`,
-    /// decoding as it goes.
-    pub fn read_from(src: impl ByteSource) -> Result<(Index, IndexHeader), Error> {
+    /// decoding as it goes. The checksum is only checked at the end, so
+    /// callers must verify it first (as [`load_index_if`] does) when `src`
+    /// may be corrupt.
+    fn read_from(src: impl ByteSource) -> Result<(Index, IndexHeader), Error> {
         Reader::open(src)?.decode()
     }
 }
@@ -349,13 +365,7 @@ impl<S: ByteSource> Reader<S> {
 /// Checks the header and checksum of a saved index and returns the header,
 /// without decoding the rest or holding it in memory.
 pub fn read_header(src: impl ByteSource) -> Result<IndexHeader, Error> {
-    let mut r = Reader::open(src)?;
-    let mut chunk = [0; 256];
-    while r.left > 0 {
-        let n = r.left.min(chunk.len());
-        r.fill(&mut chunk[..n])?;
-    }
-    r.finish()
+    Reader::open(src)?.verify()
 }
 
 /// Fills `out` from `src`; running out first is a truncated index.
@@ -462,6 +472,16 @@ impl<S: ByteSource> Reader<S> {
             sum: fnv(FNV_INIT, &head[..CHECKED_HEADER_LEN]),
             expected: u64::from_le_bytes(head[32..40].try_into().expect("8 bytes")),
         })
+    }
+
+    /// Reads the rest of the payload without decoding it and checks it.
+    fn verify(mut self) -> Result<IndexHeader, Error> {
+        let mut chunk = [0; 256];
+        while self.left > 0 {
+            let n = self.left.min(chunk.len());
+            self.fill(&mut chunk[..n])?;
+        }
+        self.finish()
     }
 
     /// Checks that the payload was read exactly and matches its checksum.

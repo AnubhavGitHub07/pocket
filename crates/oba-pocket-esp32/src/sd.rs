@@ -42,7 +42,9 @@ pub fn mount(
 /// FAT can't rename over an existing file, so a commit deletes the live copy
 /// and then renames the temp file. A power cut between the two leaves only
 /// the temp file, which was fully written and synced, so [`open`] finishes
-/// the commit.
+/// the commit. (A power cut during the very first write can also leave a
+/// lone, torn temp file; [`open`] promotes it too, and loading then rejects
+/// it as corrupt, so `install_index` replaces it.)
 ///
 /// [`open`]: IndexStore::open
 #[derive(Debug)]
