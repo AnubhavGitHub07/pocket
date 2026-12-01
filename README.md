@@ -31,7 +31,7 @@ cargo run --release -- --watch     # refresh real-time data every 30 s, the sche
 cargo run --release -- parity --agency-id 1   # King County Metro on api.pugetsound.onebusaway.org
 ```
 
-`parity` fetches the real-time feeds, asks a OneBusAway server's `arrivals-and-departures-for-stop` for each configured stop at the same time and window, and diffs the two lists by trip and service date: trips only one side lists, and predicted times more than `--threshold-secs` (60) apart. It exits non-zero above `--max-mismatch-percent` (10). `--server` and `--key` (or `$OBA_API_KEY`) pick the server; the default is Puget Sound with the public `TEST` key. A scheduled GitHub Actions workflow runs it every six hours.
+`parity` fetches the real-time feeds, asks a OneBusAway server's `arrivals-and-departures-for-stop` for each configured stop at the same time and window, and diffs the two lists by trip and service date: trips only one side lists, and predicted times more than `--threshold-secs` (60) apart. It exits non-zero above `--max-mismatch-percent` (10). `--server` and `--key` (or `$OBA_API_KEY`) pick the server; the default is Puget Sound with the public `TEST` key.
 
 The static GTFS zip is cached for 24 hours, and the schedule index built from it is cached next to it in the `OBAX` binary format (rebuilt only when the zip or your stops change) (`--refresh` forces a download; `--cache-dir` moves the cache). Stop and route IDs are raw GTFS IDs: OneBusAway's `1_431` is `stop_id = "431"`.
 
