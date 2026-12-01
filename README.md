@@ -1,8 +1,8 @@
 # OneBusAway Pocket
 
-A standalone version of OneBusAway that can run on ESP32 microcontrollers, mobile phones, or desktop computers without a OneBusAway server. Perfect for anyone who wants to know when their bus or train is coming, without all of the hassle.
+A standalone version of OneBusAway that can run on ESP32 microcontrollers, mobile phones, or desktop computers without a OneBusAway server. Perfect for anyone who wants to know when their bus or train is coming, without the hassle of managing a server.
 
-It reads an agency's public GTFS and GTFS-Realtime feeds directly and shows a OneBusAway-style arrivals board for the stops you care about. See [the vision](docs/oba-pocket-vision.md) and [the ESP32 design](docs/esp32-arrivals-design.md).
+It reads an agency's public GTFS and GTFS-RT feeds directly and shows a OneBusAway-style arrivals board for the stops you care about. See [the vision](docs/oba-pocket-vision.md) and [the ESP32 design](docs/esp32-arrivals-design.md).
 
 ```text
 $ oba-pocket --config pocket.toml
