@@ -17,7 +17,7 @@ pub mod schedule;
 mod testutil;
 pub mod time;
 
-pub use arrivals::{Arrival, ArrivalStatus, Query, TimeKind, arrivals};
+pub use arrivals::{Arrival, ArrivalFrequency, ArrivalStatus, Query, TimeKind, arrivals};
 pub use error::Error;
 pub use index::{GtfsSource, Index, StopFilter, build_index};
 pub use io::ByteSource;

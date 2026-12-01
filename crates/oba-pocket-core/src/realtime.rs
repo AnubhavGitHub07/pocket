@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 use chrono::NaiveDate;
 
-use crate::time::parse_gtfs_date;
+use crate::time::{parse_gtfs_date, parse_gtfs_time};
 use crate::{ByteSource, Error};
 
 /// `TripDescriptor.schedule_relationship`.
@@ -61,6 +61,9 @@ pub struct StopTimeUpdate {
 pub struct TripUpdate {
     pub trip_id: String,
     pub start_date: Option<NaiveDate>,
+    /// `start_time` in seconds since the start of the service day: which
+    /// instance of a frequency-based trip this is.
+    pub start_time: Option<u32>,
     pub relationship: TripRelationship,
     pub vehicle_id: Option<String>,
     /// The update's own timestamp, else the feed header's.
@@ -74,6 +77,8 @@ pub struct TripUpdate {
 pub struct VehiclePosition {
     pub trip_id: String,
     pub start_date: Option<NaiveDate>,
+    /// `start_time` in seconds since the start of the service day.
+    pub start_time: Option<u32>,
     pub vehicle_id: Option<String>,
     pub current_stop_sequence: Option<u32>,
     pub stop_id: Option<String>,
@@ -433,6 +438,7 @@ fn peek_trip_id(buf: &[u8]) -> Result<Option<&str>, Error> {
 struct TripDescriptor {
     trip_id: String,
     start_date: Option<NaiveDate>,
+    start_time: Option<u32>,
     relationship: TripRelationship,
 }
 
@@ -444,6 +450,10 @@ fn decode_trip_descriptor(buf: &[u8]) -> Result<TripDescriptor, Error> {
             1 => {
                 expect(wire, LEN)?;
                 t.trip_id = r.string()?;
+            }
+            2 => {
+                expect(wire, LEN)?;
+                t.start_time = parse_gtfs_time(r.str()?);
             }
             3 => {
                 expect(wire, LEN)?;
@@ -550,6 +560,7 @@ fn decode_trip_update(buf: &[u8]) -> Result<TripUpdate, Error> {
                 let t = decode_trip_descriptor(r.bytes()?)?;
                 tu.trip_id = t.trip_id;
                 tu.start_date = t.start_date;
+                tu.start_time = t.start_time;
                 tu.relationship = t.relationship;
             }
             2 => {
@@ -585,6 +596,7 @@ fn decode_vehicle(buf: &[u8]) -> Result<VehiclePosition, Error> {
                 let t = decode_trip_descriptor(r.bytes()?)?;
                 vp.trip_id = t.trip_id;
                 vp.start_date = t.start_date;
+                vp.start_time = t.start_time;
             }
             3 => {
                 expect(wire, VARINT)?;
@@ -651,6 +663,7 @@ mod tests {
             vec![TripUpdate {
                 trip_id: "T1".into(),
                 start_date: date(2026, 11, 30),
+                start_time: None,
                 relationship: TripRelationship::Scheduled,
                 vehicle_id: Some("4326".into()),
                 timestamp: Some(1_796_099_860),
@@ -716,6 +729,34 @@ mod tests {
         let r = decode(&buf);
         assert_eq!(r.trip_updates.len(), 1);
         assert_eq!(r.trip_updates[0].trip_id, "T2");
+    }
+
+    #[test]
+    fn decodes_trip_start_times() {
+        let mut t = rt::trip("T1", Some("20261130"));
+        t.start_time = Some("25:20:00".into());
+        let buf = rt::encode(
+            1,
+            vec![
+                rt::trip_update_entity(
+                    "a",
+                    rt::TripUpdate {
+                        trip: Some(t.clone()),
+                        ..Default::default()
+                    },
+                ),
+                rt::vehicle_entity(
+                    "v",
+                    rt::VehiclePosition {
+                        trip: Some(t),
+                        ..Default::default()
+                    },
+                ),
+            ],
+        );
+        let r = decode(&buf);
+        assert_eq!(r.trip_updates[0].start_time, Some(25 * 3600 + 20 * 60));
+        assert_eq!(r.vehicles[0].start_time, Some(25 * 3600 + 20 * 60));
     }
 
     #[test]
@@ -797,6 +838,7 @@ mod tests {
             vec![VehiclePosition {
                 trip_id: "T1".into(),
                 start_date: date(2026, 11, 30),
+                start_time: None,
                 vehicle_id: Some("4326".into()),
                 current_stop_sequence: Some(17),
                 stop_id: Some("S1".into()),

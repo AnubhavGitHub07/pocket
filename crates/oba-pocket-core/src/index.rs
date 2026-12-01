@@ -233,6 +233,23 @@ impl StopTime {
     }
 }
 
+/// A `frequencies.txt` window of a kept trip. The trip's stop times are a
+/// template: each instance shifts them so the first stop departs at the
+/// instance's start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frequency {
+    /// Index into [`Index::trips`].
+    pub trip: u32,
+    /// Seconds since the start of the service day; instances start in
+    /// `start_secs..end_secs`.
+    pub start_secs: u32,
+    pub end_secs: u32,
+    pub headway_secs: u32,
+    /// `exact_times = 1`: instances run exactly every headway. Otherwise the
+    /// service is headway-based and individual times are estimates.
+    pub exact_times: bool,
+}
+
 /// Marks a visit whose times are still to be interpolated while building.
 /// Never set in a finished index.
 const UNTIMED: u8 = 1 << 7;
@@ -256,6 +273,8 @@ pub struct Index {
     pub trip_schedules: Vec<TripSchedule>,
     /// Running-time patterns shared by [`trip_schedules`](Self::trip_schedules).
     pub patterns: Patterns,
+    /// Sorted by trip, then start time.
+    pub frequencies: Vec<Frequency>,
 }
 
 impl Index {
@@ -318,11 +337,32 @@ impl Index {
             .map(|s| (s.arrival_secs, s.departure_secs))
     }
 
-    /// Largest scheduled time of day in the index, in seconds.
+    /// The frequency windows of trip `trip`; empty for a scheduled trip.
+    pub fn frequencies_for(&self, trip: u32) -> &[Frequency] {
+        let start = self.frequencies.partition_point(|f| f.trip < trip);
+        let end = self.frequencies.partition_point(|f| f.trip <= trip);
+        &self.frequencies[start..end]
+    }
+
+    /// Departure of trip `trip` from its first stop, the anchor of its
+    /// frequency instances.
+    pub fn trip_start_secs(&self, trip: u32) -> Option<u32> {
+        self.trip_stops(trip).next().map(|s| s.departure_secs)
+    }
+
+    /// Largest scheduled time of day in the index, in seconds, including
+    /// frequency instances.
     pub fn max_secs(&self) -> u32 {
         self.stop_times
             .iter()
-            .map(|st| st.arrival_secs.max(st.departure_secs))
+            .map(|st| {
+                let t = st.arrival_secs.max(st.departure_secs);
+                let offset = t.saturating_sub(self.trip_start_secs(st.trip).unwrap_or(t));
+                self.frequencies_for(st.trip)
+                    .iter()
+                    .map(|f| f.end_secs + offset)
+                    .fold(t, u32::max)
+            })
             .max()
             .unwrap_or(0)
     }
@@ -483,6 +523,8 @@ pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result
     drop(used);
     patterns.shrink_to_fit();
 
+    let mut frequencies = read_frequencies(src, &trips, &strings)?;
+
     let route_ids = sorted_unique(trips.iter().map(|t| t.route));
     let service_ids = sorted_unique(trips.iter().map(|t| t.service));
     let mut routes = read_routes(src, &route_ids, &strings)?;
@@ -533,6 +575,14 @@ pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result
         })
         .collect();
     let trip_schedules: Vec<TripSchedule> = trips.iter().map(|t| t.schedule).collect();
+    // `frequencies` still holds trip_id `Str`s (from before the remap) in
+    // `trip`; point them at the final trip order.
+    for f in &mut frequencies {
+        let id = Str(f.trip);
+        f.trip = trips.iter().position(|t| t.id == id).expect("kept trip") as u32;
+    }
+    frequencies.sort_unstable_by_key(|f| (f.trip, f.start_secs));
+    frequencies.shrink_to_fit();
     drop(trips);
     for r in &mut rows {
         r.stop_headsign = remap(r.stop_headsign);
@@ -552,6 +602,7 @@ pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result
         stop_times: rows,
         trip_schedules,
         patterns,
+        frequencies,
     })
 }
 
@@ -1096,6 +1147,51 @@ fn finish_trip(
     (shape, needs_coords)
 }
 
+/// `frequencies.txt` rows of kept trips (`trips` sorted by `id`). Until the
+/// trips' final order is known, `trip` holds the trip_id's interned `Str`.
+fn read_frequencies<G: GtfsSource>(
+    src: &mut G,
+    trips: &[TmpTrip],
+    strings: &Interner,
+) -> Result<Vec<Frequency>, Error> {
+    const F: &str = "frequencies.txt";
+    let Some(mut csv) = open_csv(src, F, false)? else {
+        return Ok(Vec::new());
+    };
+    let trip_col = csv.require("trip_id")?;
+    let start_col = csv.require("start_time")?;
+    let end_col = csv.require("end_time")?;
+    let headway_col = csv.require("headway_secs")?;
+    let exact_col = csv.column("exact_times");
+    let mut out = Vec::new();
+    let mut rec = Record::default();
+    while csv.next_record(&mut rec)? {
+        let Some(id) = strings.find(rec.get(trip_col).trim()) else {
+            continue;
+        };
+        if trips.binary_search_by_key(&id, |t| t.id).is_err() {
+            continue;
+        }
+        let line = csv.line();
+        let time = |col, name| parse_gtfs_time(rec.get(col)).ok_or(invalid(F, line, name));
+        let headway_secs: u32 = rec
+            .get(headway_col)
+            .trim()
+            .parse()
+            .ok()
+            .filter(|&h| h > 0)
+            .ok_or(invalid(F, line, "headway_secs"))?;
+        out.push(Frequency {
+            trip: id.0,
+            start_secs: time(start_col, "start_time")?,
+            end_secs: time(end_col, "end_time")?,
+            headway_secs,
+            exact_times: field(&rec, exact_col) == "1",
+        });
+    }
+    Ok(out)
+}
+
 /// Routes for `wanted` (sorted interned IDs), in the same order.
 fn read_routes<G: GtfsSource>(
     src: &mut G,
@@ -1520,6 +1616,36 @@ T3,08:14:00,08:15:00,S1,6,0\n",
         );
         let ix = build_index(&mut g, &[stop("S1", &[])]).unwrap();
         assert_eq!(trip_ids_at(&ix, "S1"), vec!["T3"]);
+    }
+
+    const FREQUENCIES: &[u8] = b"trip_id,start_time,end_time,headway_secs,exact_times\n\
+T2,09:00:00,10:00:00,1200,1\nT9,06:00:00,07:00:00,600,0\nT3,06:00:00,07:00:00,600,0\n";
+
+    #[test]
+    fn reads_frequencies_of_kept_trips() {
+        let mut g = feed();
+        g.0.insert("frequencies.txt", FREQUENCIES);
+        let ix = build_index(&mut g, &[stop("S1", &["R1"])]).unwrap();
+        let t2 = ix.trip_index("T2").unwrap();
+        assert_eq!(
+            ix.frequencies,
+            vec![Frequency {
+                trip: t2,
+                start_secs: 9 * 3600,
+                end_secs: 10 * 3600,
+                headway_secs: 1200,
+                exact_times: true,
+            }]
+        );
+        assert_eq!(ix.frequencies_for(t2).len(), 1);
+        assert!(ix.frequencies_for(ix.trip_index("T1").unwrap()).is_empty());
+        // Frequency trips run past their template: up to 10:00 + 0 at S1.
+        assert_eq!(ix.max_secs(), 25 * 3600 + 5 * 60);
+    }
+
+    #[test]
+    fn frequencies_txt_is_optional() {
+        assert!(build(&[stop("S1", &[])]).frequencies.is_empty());
     }
 
     #[test]
