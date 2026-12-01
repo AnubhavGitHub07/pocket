@@ -42,7 +42,7 @@ pub struct StopFilter {
 
 /// Handle to a string in an index's [`Strings`] table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Str(u32);
+pub struct Str(pub(crate) u32);
 
 /// Append-only table of strings, stored back to back in one buffer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -73,6 +73,20 @@ impl Strings {
     /// Heap bytes held, for memory accounting.
     pub fn heap_bytes(&self) -> usize {
         self.bytes.capacity() + self.ends.capacity() * core::mem::size_of::<u32>()
+    }
+
+    /// The raw table: all strings back to back, and each one's end offset.
+    pub fn raw_parts(&self) -> (&str, &[u32]) {
+        (&self.bytes, &self.ends)
+    }
+
+    /// Rebuilds a table from [`raw_parts`](Self::raw_parts), or `None` if the
+    /// offsets don't split `bytes` into whole UTF-8 strings.
+    pub fn from_raw_parts(bytes: String, ends: Vec<u32>) -> Option<Self> {
+        let monotonic = ends.windows(2).all(|w| w[0] <= w[1]);
+        let fits = ends.last().is_none_or(|&e| e as usize == bytes.len());
+        let boundaries = ends.iter().all(|&e| bytes.is_char_boundary(e as usize));
+        (monotonic && fits && boundaries).then_some(Strings { bytes, ends })
     }
 
     fn push(&mut self, s: &str) -> Str {
@@ -255,7 +269,7 @@ pub struct Frequency {
 const UNTIMED: u8 = 1 << 7;
 
 /// The filtered schedule for the configured stops.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Index {
     pub timezone: Tz,
     /// Trip IDs and headsigns.

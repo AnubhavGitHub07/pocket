@@ -23,7 +23,7 @@ cargo run --release -- --config pocket.toml
 cargo run --release -- --watch     # refresh real-time data every 30 s
 ```
 
-The static GTFS zip is cached for 24 hours (`--refresh` forces a download; `--cache-dir` moves the cache). Stop and route IDs are raw GTFS IDs: OneBusAway's `1_431` is `stop_id = "431"`.
+The static GTFS zip is cached for 24 hours, and the schedule index built from it is cached next to it in the `OBAX` binary format (rebuilt only when the zip or your stops change) (`--refresh` forces a download; `--cache-dir` moves the cache). Stop and route IDs are raw GTFS IDs: OneBusAway's `1_431` is `stop_id = "431"`.
 
 ## Layout
 
@@ -48,7 +48,7 @@ CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT te
 ## MVP limitations
 
 - `ADDED`/`NEW` trips aren't in the static schedule, so they're ignored.
-- No service alerts yet, and no binary index format yet. The CLI rebuilds the index from the zip on each start, which takes about 1 s for King County Metro.
+- No service alerts yet.
 - A single run (without `--watch`) only sees the current feed. With `--watch`, like OneBusAway, a trip that drops out of the feed keeps its last prediction for 5 minutes.
 
 ## License

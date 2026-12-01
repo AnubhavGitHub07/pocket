@@ -4,6 +4,7 @@
 mod config;
 mod fetch;
 mod gtfs_zip;
+mod index_cache;
 mod render;
 
 use std::io::Write;
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use oba_pocket_core::{Index, Query, Realtime, StopFilter, arrivals, build_index};
+use oba_pocket_core::{Index, Query, Realtime, StopFilter, arrivals};
 
 use crate::config::Config;
 
@@ -67,8 +68,8 @@ fn run(cli: Cli) -> Result<()> {
         })
         .collect();
     let started = Instant::now();
-    let index = build_index(&mut gtfs_zip::ZipGtfs::open(&zip)?, &filters)
-        .with_context(|| format!("couldn't build schedule from {}", zip.display()))?;
+    let index_path = index_cache::index_path(&cache_dir, &config.feeds.static_gtfs);
+    let (index, _, _) = index_cache::load_or_build(&zip, &filters, &index_path)?;
     if started.elapsed() > Duration::from_secs(2) {
         eprintln!(
             "Built schedule index in {:.1}s",

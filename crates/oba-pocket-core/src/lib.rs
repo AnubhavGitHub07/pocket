@@ -13,6 +13,7 @@ pub mod index;
 mod io;
 pub mod realtime;
 pub mod schedule;
+pub mod store;
 #[cfg(test)]
 mod testutil;
 pub mod time;
@@ -22,3 +23,4 @@ pub use error::Error;
 pub use index::{GtfsSource, Index, StopFilter, build_index};
 pub use io::ByteSource;
 pub use realtime::Realtime;
+pub use store::{IndexHeader, IndexStore, load_index, save_index};
