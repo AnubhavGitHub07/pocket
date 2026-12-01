@@ -189,7 +189,7 @@ pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Ve
         if let Some(tu) = find_rt(&rt.trip_updates, &candidates, i, now, |t| {
             (&t.trip_id, t.start_date)
         }) {
-            apply_trip_update(&mut a, tu, now);
+            apply_trip_update(index, &mut a, tu, now);
         }
         // 3. Keep what falls in the display window.
         if (show_from..=show_to).contains(&a.effective_time()) {
@@ -352,7 +352,7 @@ fn find_rt<'r, T>(
     })
 }
 
-fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
+fn apply_trip_update<'a>(index: &Index, a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
     if a.vehicle_id.is_none() {
         a.vehicle_id = tu.vehicle_id.as_deref();
     }
@@ -375,8 +375,8 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
             StopRelationship::Skipped => a.status = ArrivalStatus::Skipped,
             StopRelationship::NoData => {}
             _ => {
-                let arr = event_delay(u.arrival, a.scheduled_arrival);
-                let dep = event_delay(u.departure, a.scheduled_departure);
+                let arr = event_delay(u.arrival, Some(a.scheduled_arrival));
+                let dep = event_delay(u.departure, Some(a.scheduled_departure));
                 if let Some(arr) = arr.or(dep) {
                     a.predicted_arrival = Some(a.scheduled_arrival + arr);
                 }
@@ -390,14 +390,15 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
 
     // Propagate from the latest earlier stop. A NO_DATA update there means we
     // know nothing; a SKIPPED one carries no delay, so look further back.
-    // Absolute times at other stops can't become a delay without that stop's
-    // schedule, which the index doesn't keep, so only `delay` fields count.
+    // Like OneBusAway, an update's deviation prefers its departure, and an
+    // absolute time is measured against that stop's own schedule.
+    let schedule_of = scheduled_elsewhere(index, a);
     let delay_of = |u: &StopTimeUpdate| match u.relationship {
         StopRelationship::NoData => None,
-        _ => u
-            .departure
-            .and_then(|e| e.delay)
-            .or_else(|| u.arrival.and_then(|e| e.delay)),
+        _ => {
+            let (arr, dep) = u.stop_sequence.and_then(&schedule_of).unzip();
+            event_delay(u.departure, dep).or_else(|| event_delay(u.arrival, arr))
+        }
     };
     let delay = match r.earlier {
         Some(i) => delay_of(&updates[i]),
@@ -406,18 +407,42 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
         // first remaining update) to them, after any trip-level delay.
         None => tu
             .delay
+            .map(i64::from)
             .or_else(|| r.later.and_then(|i| delay_of(&updates[i]))),
     };
     if let Some(delay) = delay {
-        a.predicted_arrival = Some(a.scheduled_arrival + i64::from(delay));
-        a.predicted_departure = Some(a.scheduled_departure + i64::from(delay));
+        a.predicted_arrival = Some(a.scheduled_arrival + delay);
+        a.predicted_departure = Some(a.scheduled_departure + delay);
     }
 }
 
-/// The delay an event implies: its absolute time minus `scheduled`, else its delay.
-fn event_delay(ev: Option<StopTimeEvent>, scheduled: i64) -> Option<i64> {
+/// Absolute scheduled (arrival, departure) of `a`'s trip instance at another
+/// stop_sequence, from the trip's whole schedule.
+fn scheduled_elsewhere<'i>(
+    index: &'i Index,
+    a: &Arrival<'_>,
+) -> impl Fn(u32) -> Option<(i64, i64)> + use<'i> {
+    // The instance's offset from the stored schedule: the service day start
+    // (and, for frequency trips, the instance's shift).
+    let trip = index.trip_index(a.trip_id);
+    let base = trip
+        .and_then(|t| index.scheduled_at(t, a.stop_sequence))
+        .map(|(_, dep)| a.scheduled_departure - i64::from(dep));
+    move |seq| {
+        let (arr, dep) = index.scheduled_at(trip?, seq)?;
+        let base = base?;
+        Some((base + i64::from(arr), base + i64::from(dep)))
+    }
+}
+
+/// The delay an event implies: its absolute time minus `scheduled` (when
+/// known), else its delay.
+fn event_delay(ev: Option<StopTimeEvent>, scheduled: Option<i64>) -> Option<i64> {
     let ev = ev?;
-    ev.time.map(|t| t - scheduled).or(ev.delay.map(i64::from))
+    ev.time
+        .zip(scheduled)
+        .map(|(t, s)| t - s)
+        .or(ev.delay.map(i64::from))
 }
 
 #[cfg(test)]
@@ -617,6 +642,77 @@ mod tests {
         let r = rt(vec![tu("T1", vec![stu(1, Some(300), None)])]);
         let a = at(&ix, &r, MON + 8 * H);
         assert_eq!(find(&a, "T1").deviation_secs(), Some(300));
+    }
+
+    fn time_only(seq: u32, arrival: Option<i64>, departure: Option<i64>) -> StopTimeUpdate {
+        let ev = |time: Option<i64>| {
+            time.map(|t| StopTimeEvent {
+                delay: None,
+                time: Some(t),
+            })
+        };
+        StopTimeUpdate {
+            arrival: ev(arrival),
+            departure: ev(departure),
+            ..stu(seq, None, None)
+        }
+    }
+
+    #[test]
+    fn time_only_updates_at_an_earlier_stop_carry_forward() {
+        // Many agencies send absolute times without delays. T1 was due at S3
+        // (sequence 1) at 08:00 and is predicted there at 08:03.
+        let ix = index();
+        let r = rt(vec![tu(
+            "T1",
+            vec![time_only(1, None, Some(MON + 8 * H + 3 * M))],
+        )]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(180));
+        assert_eq!(
+            find(&a, "T1").predicted_departure,
+            Some(MON + 8 * H + 13 * M)
+        );
+    }
+
+    #[test]
+    fn time_only_updates_prefer_the_departure_like_oba() {
+        // T3 at sequence 6 is scheduled 08:14 arrive, 08:15 depart. Our stop
+        // is S2 (sequence 7): the departure deviation from S1 carries forward.
+        let ix = build_index(&mut feed(), &[stop("S2", &[])]).unwrap();
+        let r = rt(vec![tu(
+            "T3",
+            vec![time_only(
+                6,
+                Some(MON + 8 * H + 16 * M),
+                Some(MON + 8 * H + 17 * M),
+            )],
+        )]);
+        let a = arrivals(&ix, &r, &Query::new("S2", MON + 8 * H + 10 * M));
+        assert_eq!(find(&a, "T3").deviation_secs(), Some(120));
+        // With only an arrival, it is measured against the scheduled arrival.
+        let r = rt(vec![tu(
+            "T3",
+            vec![time_only(6, Some(MON + 8 * H + 16 * M), None)],
+        )]);
+        let a = arrivals(&ix, &r, &Query::new("S2", MON + 8 * H + 10 * M));
+        assert_eq!(find(&a, "T3").deviation_secs(), Some(120));
+    }
+
+    #[test]
+    fn time_only_later_updates_apply_when_nothing_earlier_exists() {
+        let ix = index();
+        // T1's sequence 3 (S2) is scheduled 08:20 and predicted 08:24.
+        let r = rt(vec![tu(
+            "T1",
+            vec![time_only(
+                3,
+                Some(MON + 8 * H + 24 * M),
+                Some(MON + 8 * H + 24 * M),
+            )],
+        )]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(240));
     }
 
     #[test]

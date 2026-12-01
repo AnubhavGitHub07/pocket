@@ -48,7 +48,6 @@ CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT te
 ## MVP limitations
 
 - Stop times without times (which need interpolation) are skipped, and so are `frequencies.txt` trips.
-- An update for a different stop that gives only an absolute time, with no delay, can't be carried to our stop. The index only keeps our stop's schedule.
 - `ADDED`/`NEW` trips aren't in the static schedule, so they're ignored.
 - No service alerts yet, and no binary index format yet. The CLI rebuilds the index from the zip on each start, which takes about 1 s for King County Metro.
 - OneBusAway keeps a vehicle's last known deviation across polls. A single run only sees the current feed.

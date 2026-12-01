@@ -12,6 +12,7 @@ mod error;
 pub mod index;
 mod io;
 pub mod realtime;
+pub mod schedule;
 #[cfg(test)]
 mod testutil;
 pub mod time;

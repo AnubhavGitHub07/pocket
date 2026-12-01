@@ -119,9 +119,11 @@ fn main() {
         build_index(&mut gtfs, &filters).expect("build index")
     });
     println!(
-        "  {} visits, {} trips, {} routes, {} services, {} strings",
+        "  {} visits, {} trips ({} schedule patterns, {} B), {} routes, {} services, {} strings",
         index.stop_times.len(),
         index.trips.len(),
+        index.patterns.len(),
+        index.patterns.heap_bytes(),
         index.routes.len(),
         index.services.len(),
         index.strings.len()

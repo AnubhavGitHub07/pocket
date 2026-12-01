@@ -96,7 +96,8 @@ fn feed(matching: usize, filler: usize) -> MemFeed {
                 (true, 6) => "S2".to_string(),
                 _ => format!("X{}", (t * 7 + s) % 200),
             };
-            let secs = start + s * 90;
+            // Running times vary by time of day, as real schedules do.
+            let secs = start + s * (80 + (t % 7) * 5);
             let hms = format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
             writeln!(
                 stop_times,
