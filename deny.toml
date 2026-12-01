@@ -1,0 +1,39 @@
+# Dependency checks run by `cargo deny check` (`mise run deny`).
+# https://embarkstudios.github.io/cargo-deny/checks/cfg.html
+
+[graph]
+# The CLI's tier-1 hosts, plus the bare-metal target the core must build for.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "thumbv7em-none-eabihf",
+]
+
+[licenses]
+# Everything must be compatible with shipping OBA Pocket under Apache-2.0.
+confidence-threshold = 0.93
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+exceptions = [
+    # File-level copyleft: fine to link unmodified (via `dirs`, CLI only).
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    # Mozilla's root certificate data, bundled by ureq (CLI only).
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+]
+
+[bans]
+wildcards = "deny"
+# Path dependencies inside the workspace carry a version, so they aren't wildcards.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

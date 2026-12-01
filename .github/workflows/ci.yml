@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        task: [fmt, lint, test, nostd]
+        task: [fmt, lint, test, nostd, deny]
         include:
           - os: macos-latest
             task: test

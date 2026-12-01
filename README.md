@@ -40,6 +40,7 @@ The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop
 mise run ci     # everything CI runs: fmt, clippy -D warnings, tests, no_std build
 mise run test
 mise run nostd  # builds the core for thumbv7em-none-eabihf to keep it std-free
+mise run deny   # cargo-deny: dependency licenses must be Apache-2.0 compatible
 ```
 
 CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT test fixture in `crates/oba-pocket-cli/tests/fixtures` is committed as a binary; `regenerate.sh` rebuilds it from the textproto (needs `protoc`).
@@ -51,3 +52,7 @@ CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT te
 - `ADDED`/`NEW` trips aren't in the static schedule, so they're ignored.
 - No service alerts yet, and no binary index format yet. The CLI rebuilds the index from the zip on each start, which takes about 1 s for King County Metro.
 - OneBusAway keeps a vehicle's last known deviation across polls. A single run only sees the current feed.
+
+## License
+
+Apache License 2.0, the same as the rest of OneBusAway. See [LICENSE](LICENSE).
