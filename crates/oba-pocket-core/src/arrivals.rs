@@ -17,11 +17,12 @@ use crate::realtime::{
 use crate::time::{local_date, service_day_start};
 use crate::{ByteSource, Error};
 
-/// Extra time before the display window to consider, so a very late bus
-/// scheduled long ago still shows up.
-pub const BEFORE_PADDING_SECS: i64 = 60 * 60;
+/// Extra time before the display window to consider, so a late bus scheduled
+/// before the window still shows up. OneBusAway's `runningLateWindow`.
+pub const BEFORE_PADDING_SECS: i64 = 30 * 60;
 /// Extra time after the display window to consider, for early-running buses.
-pub const AFTER_PADDING_SECS: i64 = 30 * 60;
+/// OneBusAway's `runningEarlyWindow`.
+pub const AFTER_PADDING_SECS: i64 = 10 * 60;
 /// Predictions older than this are ignored.
 pub const STALE_PREDICTION_SECS: i64 = 15 * 60;
 
@@ -868,12 +869,43 @@ mod tests {
     #[test]
     fn an_early_bus_enters_the_window_and_a_late_one_leaves_it() {
         let ix = index();
+        // At 08:20 the window is 08:15–08:55. T2 (09:00) runs 10 minutes
+        // early, into it; T3 (08:15) runs 45 minutes late, out of it.
+        let now = MON + 8 * H + 20 * M;
+        let fresh = |mut u: TripUpdate| {
+            u.timestamp = Some(now);
+            u
+        };
         let r = rt(vec![
-            tu("T2", vec![stu(1, Some(-30 * 60), None)]),
-            tu("T3", vec![stu(6, Some(30 * 60), None)]),
+            fresh(tu("T2", vec![stu(1, Some(-10 * 60), None)])),
+            fresh(tu("T3", vec![stu(6, Some(45 * 60), None)])),
         ]);
+        let a = at(&ix, &r, now);
+        assert_eq!(ids(&a), vec!["T2"]);
+    }
+
+    #[test]
+    fn like_oba_a_trip_scheduled_over_30_minutes_before_the_window_is_not_considered() {
+        let ix = index();
+        // At 08:55 the window starts at 08:50, and OneBusAway looks back 30
+        // minutes more, to 08:20. T1 (08:10) is 45 minutes late, due now,
+        // but OneBusAway never considers it.
+        let mut u = tu("T1", vec![stu(2, Some(45 * 60), None)]);
+        u.timestamp = Some(MON + 8 * H + 54 * M);
+        let r = rt(vec![u]);
+        let a = at(&ix, &r, MON + 8 * H + 55 * M);
+        assert!(!ids(&a).contains(&"T1"), "{:?}", ids(&a));
+    }
+
+    #[test]
+    fn like_oba_a_trip_scheduled_over_10_minutes_after_the_window_is_not_considered() {
+        let ix = index();
+        // At 08:00 the window ends at 08:35, and OneBusAway looks ahead 10
+        // minutes more, to 08:45. T2 (09:00) is 30 minutes early, due at
+        // 08:30, but OneBusAway never considers it.
+        let r = rt(vec![tu("T2", vec![stu(1, Some(-30 * 60), None)])]);
         let a = at(&ix, &r, MON + 8 * H);
-        assert_eq!(ids(&a), vec!["T1", "T2"]);
+        assert!(!ids(&a).contains(&"T2"), "{:?}", ids(&a));
     }
 
     #[test]
