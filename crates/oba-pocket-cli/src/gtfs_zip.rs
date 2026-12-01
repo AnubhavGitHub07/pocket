@@ -25,6 +25,15 @@ impl<R: Read> ByteSource for ReadSource<R> {
     }
 }
 
+/// Files `build_index` can't do without.
+pub const REQUIRED_FILES: [&str; 5] = [
+    "agency.txt",
+    "stops.txt",
+    "routes.txt",
+    "trips.txt",
+    "stop_times.txt",
+];
+
 /// A GTFS zip on disk. Files may sit at the root or inside one folder.
 #[derive(Debug)]
 pub struct ZipGtfs {
@@ -37,6 +46,11 @@ impl ZipGtfs {
         let archive = ZipArchive::new(BufReader::new(file))
             .with_context(|| format!("{} is not a valid zip file", path.display()))?;
         Ok(ZipGtfs { archive })
+    }
+
+    /// True if the zip holds `file`, at the root or inside one folder.
+    pub fn contains(&self, file: &str) -> bool {
+        self.entry_index(file).is_some()
     }
 
     fn entry_index(&self, file: &str) -> Option<usize> {

@@ -207,8 +207,8 @@ pub fn decode(pattern: &[u8], start_secs: u32) -> impl Iterator<Item = Scheduled
             return None;
         }
         seq = seq.wrapping_add(u32::try_from(get_varint(&mut buf)?).ok()?);
-        let arr = dep + unzigzag(get_varint(&mut buf)?);
-        dep = arr + unzigzag(get_varint(&mut buf)?);
+        let arr = dep.checked_add(unzigzag(get_varint(&mut buf)?))?;
+        dep = arr.checked_add(unzigzag(get_varint(&mut buf)?))?;
         Some(ScheduledStop {
             stop_sequence: seq,
             arrival_secs: u32::try_from(arr).ok()?,

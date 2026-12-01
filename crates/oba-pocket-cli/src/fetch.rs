@@ -199,7 +199,8 @@ pub fn static_zip(
             checked_at: Some(unix_secs(now)),
             ..meta
         }
-        .write(&path)?;
+        .write(&path)
+        .unwrap_or_else(|e| eprintln!("warning: {e:#}"));
         return Ok(path);
     }
     let header = |name: &str| {
@@ -225,12 +226,26 @@ pub fn static_zip(
     drop(out);
     // An error page served as 200, or a truncated body, must not replace a
     // good cached zip.
-    if let Err(e) = crate::gtfs_zip::ZipGtfs::open(&tmp) {
+    // A zip missing the files the index needs can't be built either, and
+    // once cached it would count as fresh for a whole day.
+    let checked =
+        crate::gtfs_zip::ZipGtfs::open(&tmp).and_then(|zip| match crate::gtfs_zip::REQUIRED_FILES
+            .iter()
+            .find(|f| !zip.contains(f))
+        {
+            Some(f) => anyhow::bail!("{f} is missing"),
+            None => Ok(()),
+        });
+    if let Err(e) = checked {
         let _ = std::fs::remove_file(&tmp);
         return Err(e).with_context(|| format!("{src} didn't return a GTFS zip"));
     }
     std::fs::rename(&tmp, &path)?;
-    fresh_meta.write(&path)?;
+    // The new zip is in place; failing to record its validators only costs
+    // a full download next time.
+    if let Err(e) = fresh_meta.write(&path) {
+        eprintln!("warning: {e:#}");
+    }
     Ok(path)
 }
 
@@ -325,14 +340,34 @@ mod tests {
         (url, handle)
     }
 
-    /// A zip holding one file, `version.txt`, with `version` in it.
+    /// A zip holding `version.txt`, with `version` in it, and empty copies
+    /// of the GTFS files a download must contain.
     fn zip_of(version: &str) -> Vec<u8> {
         use std::io::Write;
+        let opts = zip::write::SimpleFileOptions::default();
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        zip.start_file("version.txt", zip::write::SimpleFileOptions::default())
-            .unwrap();
+        zip.start_file("version.txt", opts).unwrap();
         zip.write_all(version.as_bytes()).unwrap();
+        for f in crate::gtfs_zip::REQUIRED_FILES {
+            zip.start_file(f, opts).unwrap();
+        }
         zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_zip_without_gtfs_files_never_replaces_the_cached_zip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bare = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        bare.start_file("readme.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let bare = bare.finish().unwrap().into_inner();
+        let (url, server) = serve(vec![ok(&zip_of("v1"), "\"v1\""), ok(&bare, "\"v2\"")]);
+        let h = BTreeMap::new();
+        let t0 = SystemTime::now();
+        let path = static_zip(&url, &h, dir.path(), false, t0).unwrap();
+        assert!(static_zip(&url, &h, dir.path(), false, t0 + STATIC_MAX_AGE).is_err());
+        assert_eq!(version_of(&path), "v1");
+        server.join().unwrap();
     }
 
     /// The `version.txt` of the zip at `path`.

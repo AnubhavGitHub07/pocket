@@ -389,7 +389,10 @@ impl Index {
                 }
                 // Only frequency trips pay for decoding their schedule.
                 let offset = t.saturating_sub(self.trip_start_secs(st.trip).unwrap_or(t));
-                freqs.iter().map(|f| f.end_secs + offset).fold(t, u32::max)
+                freqs
+                    .iter()
+                    .map(|f| f.end_secs.saturating_add(offset))
+                    .fold(t, u32::max)
             })
             .max()
             .unwrap_or(0)
@@ -1126,7 +1129,15 @@ fn finish_trip(
         (None, Some(d)) => Some((d, d)),
         (None, None) => None,
     };
-    let has_untimed = rows.iter().any(|r| times(r).is_none());
+    // Only untimed stops between two timed ones can be interpolated; ones
+    // outside that range are dropped, so they mustn't trigger the extra
+    // passes that read stop coordinates.
+    let first_timed = rows.iter().position(|r| times(r).is_some());
+    let last_timed = rows.iter().rposition(|r| times(r).is_some());
+    let has_untimed = match (first_timed, last_timed) {
+        (Some(f), Some(l)) => rows[f..=l].iter().any(|r| times(r).is_none()),
+        _ => false,
+    };
     let dists = if has_untimed {
         distances(rows, coords)
     } else {
