@@ -12,13 +12,14 @@ mod sd;
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::gpio::{Gpio2, Gpio14, Gpio15};
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::hal::sd::mmc::SDMMC1;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use log::{info, warn};
+use oba_pocket_core::store::read_header;
 use oba_pocket_core::{Index, IndexHeader, Realtime, arrivals, install_index, load_index, render};
 
 use crate::config::Config;
@@ -77,11 +78,15 @@ fn load_from_card(
 ) -> Result<(Index, IndexHeader)> {
     let _card = sd::mount(slot, cmd, clk, d0).context("mounting the SD card")?;
     let mut store = sd::SdStore::new(format!("{}/pocket/index.obax", sd::MOUNT));
-    // A card that can't take the new copy (full, read-only) still has the
-    // last good one to load.
     match install_index(&mut store, INDEX) {
         Ok(true) => info!("Installed the schedule index on the SD card"),
         Ok(false) => {}
+        // A card that can't take the new copy (full, read-only) holds a
+        // different schedule (older, or for other stops): the firmware's
+        // wins. Only a bad built-in index leaves the card's copy to load.
+        Err(e) if read_header(INDEX).is_ok() => {
+            bail!("couldn't install the schedule index on the SD card: {e}")
+        }
         Err(e) => warn!("couldn't install the schedule index on the SD card: {e}"),
     }
     heap("card mounted");

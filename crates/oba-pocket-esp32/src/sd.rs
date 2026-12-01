@@ -90,7 +90,9 @@ impl IndexStore for SdStore {
     type Reader = FileSource;
 
     fn open(&mut self) -> Result<Option<FileSource>, Error> {
-        if !self.path.exists() && self.temp().exists() {
+        // `try_exists`, not `exists`: a failed stat of the live copy must not
+        // look like a missing one, or a commit would delete it.
+        if matches!(self.path.try_exists(), Ok(false)) && self.temp().exists() {
             self.commit()?;
         }
         match File::open(&self.path) {
