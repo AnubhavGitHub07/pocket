@@ -46,7 +46,7 @@ The mobile apps' stop UI and the **`arrivals-and-departures-for-stop`** endpoint
 | PSRAM | Optional but strongly preferred (4–8 MB), used for large buffers and RT decoding |
 | Flash | 4 MB (firmware, config, small state) |
 | Storage | microSD card (e.g., 32 GB), SDMMC mode preferred over SPI for throughput |
-| Display | TBD (small TFT, e-ink, or LED matrix) |
+| Display | Built: Adafruit's 2.13" tricolor e-ink FeatherWing (250×122, SSD1680), on the SPI bus it shares with the microSD card. See §10.1 |
 | Network | Wi-Fi |
 
 Storage capacity is not a constraint with the SD card. The constraints are RAM and processing time.
@@ -329,6 +329,19 @@ Tasks (ESP-IDF FreeRTOS threads from std Rust):
 
 Shared state between tasks is small (index in RAM, latest RT snapshot), so a `Mutex`/`Arc` swap per update is fine.
 
+The firmware so far runs this as one loop: poll, compute arrivals, print the text board to serial, and redraw the display when due.
+
+### 10.1 The e-ink display (milestone 3)
+
+The first display is Adafruit's 2.13" HD tricolor eInk FeatherWing on an ESP32 Feather V2. E-ink changes the display rules above:
+
+- **A refresh is slow and visible.** A tricolor refresh takes ~15 s and flashes the panel. So the device shows **clock times** (`2:07`) instead of minutes away, which stay correct between refreshes. It redraws only when the board's content changes, and at most every 3 minutes.
+- **Color carries the status.** Bold means a real-time prediction, regular means the schedule. Red means 2+ minutes late, canceled, or skipped. `~` marks a headway estimate. Early buses aren't flagged; the time already reflects it.
+- **Departed buses are dropped** from the board, since a clock time already past is useless on a screen that may not redraw for minutes.
+- **Space is shared.** The rows that fit under the stop title bars are dealt out to the stops in turn. A stop with nothing coming gets a "No buses in the next N min" line when there's room.
+- **Same drawing everywhere.** `oba-pocket-core`'s `screen` feature (no_std; embedded-graphics + u8g2 bitmap fonts) draws the frame straight into the SSD1680's two RAM planes. The firmware sends those bytes; `oba-pocket screen out.png` renders the same frame on a desktop for previews.
+- **Stop titles.** Stops on opposite sides of a street often share a GTFS name, so a stop's config can set a `title`, which replaces the name in the index.
+
 ---
 
 ## 11. Performance expectations
@@ -372,7 +385,7 @@ These are estimates to validate early with a real King County Metro bundle.
 
 1. **`oba-pocket-core` + `oba-pocket-cli` on a laptop:** streaming GTFS indexer + arrivals engine + RT matching, validated against a live OBA server for a Seattle stop. Build the core as no_std + alloc from day one.
 2. **Port to ESP32 std mode:** SD card, Wi-Fi, SNTP, index load, RT polling; print arrivals to serial.
-3. **Display:** render the arrivals list.
+3. **Display:** render the arrivals list. *Done for the tricolor e-ink FeatherWing (§10.1).*
 4. **On-device static rebuild:** download/unzip/index a full King County Metro bundle on the device; measure time.
 5. **Polish:** captive portal, OTA, error states, enclosure.
 6. **Parity harness:** automated comparison against OBA across several stops and times of day.

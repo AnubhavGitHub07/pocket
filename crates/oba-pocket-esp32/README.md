@@ -1,19 +1,57 @@
 # oba-pocket-esp32
 
-OneBusAway Pocket on an ESP32: arrivals for your stops, printed to the serial
-port every 30 seconds, straight from the agency's GTFS-RT feeds. This is
-milestone 2 of the [ESP32 design doc](../../docs/esp32-arrivals-design.md):
-SD card, Wi-Fi, SNTP, index load, and real-time polling. A display comes next.
+OneBusAway Pocket on an ESP32: arrivals for your stops on a tricolor e-ink
+display, straight from the agency's GTFS-RT feeds. This is milestones 2 and 3
+of the [ESP32 design doc](../../docs/esp32-arrivals-design.md): SD card,
+Wi-Fi, SNTP, index load, real-time polling, and the display.
 
 It runs on ESP-IDF (std) and builds with Espressif's Xtensa Rust fork, so it
 sits outside the Cargo workspace.
 
 ## Hardware
 
-Tested on a classic ESP32 (ESP32-D0WD-V3, 4 MB flash, 8 MB PSRAM, of which
-the classic ESP32 maps 4 MB) with a built-in microSD slot wired for SDMMC
-slot 1 (CMD 15, CLK 14, D0 2), used in 1-bit mode. The `sdprobe` binary finds the wiring on other boards: it tries
-the common SDMMC and SPI pin sets and reports which one mounts a card.
+- [Adafruit ESP32 Feather V2](https://www.adafruit.com/product/5400)
+  (ESP32-PICO-V3-02, 8 MB flash, 2 MB PSRAM)
+- [Adafruit 2.13" HD tricolor eInk FeatherWing](https://www.adafruit.com/product/4814)
+  (250×122, SSD1680, black/white/red), with a microSD card in its slot
+
+The Feather plugs straight into the wing, so there's no wiring. Everything
+shares the Feather's SPI bus (SCK 5, MOSI 19, MISO 21):
+
+| Wing part | Feather pin |
+|---|---|
+| E-ink CS | GPIO 15 |
+| E-ink DC | GPIO 33 |
+| microSD CS | GPIO 14 |
+| SRAM CS (unused, held high) | GPIO 32 |
+
+The wing ties the panel's reset to the Feather's and leaves BUSY on an
+unconnected pad. So the driver (`src/epd.rs`) resets the controller with a
+command and waits a fixed ~15 s per refresh instead of polling BUSY. Note the
+panel's RAM offset is 0, not Adafruit_EPD's 1, which draws everything 8 px
+low on this panel.
+
+The `sdprobe` binary helps on other boards: it tries the common SDMMC and SPI
+pin sets and reports which one mounts a card.
+
+## The display
+
+The panel shows each stop's name (or its `title` from `pocket.toml`) and
+stop ID in a black bar, then its next buses: route, headsign, and clock time.
+The available rows are shared out among the stops. Times are bold when they
+come from real-time data and red when the bus is 2 or more minutes late,
+canceled, or skipping the stop. A `~` marks a headway estimate. The footer
+says "OneBusAway Pocket" and when the board was drawn.
+
+A tricolor refresh takes about 15 s and flashes the screen, so the firmware
+redraws only when the board changes, and at most every 3 minutes
+(`MIN_REFRESH`). Clock times, unlike countdowns, stay right between
+refreshes. The serial port still gets the full text board every 30 s.
+
+To preview the board on a desktop, `oba-pocket screen board.png` (from the
+repo root) draws it from live data with the same code, scaled up 3×.
+`FLIP_DISPLAY` in `src/main.rs` turns the image 180° for an upside-down
+mount.
 
 ## Setup
 
@@ -40,8 +78,12 @@ zip is milestone 4.
 ## Memory
 
 PSRAM is enabled when present (`CONFIG_SPIRAM_IGNORE_NOTFOUND` lets boards
-without it boot too). Measured with King County Metro and two downtown stops
-(1,384 trips):
+without it boot too). On the Feather V2 (2 MB PSRAM) with two West Seattle
+stops (535 trips), free heap stays above 2.1 MB through a poll and a refresh;
+the e-ink frame is 8 KB.
+
+Measured earlier on a classic ESP32 board (4 MB PSRAM mapped) with King County
+Metro and two downtown stops (1,384 trips):
 
 | Stage | Internal RAM only | With PSRAM |
 |---|---|---|
