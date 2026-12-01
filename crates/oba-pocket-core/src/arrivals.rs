@@ -162,7 +162,7 @@ pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Ve
         let day_start = service_day_start(date, index.timezone);
         for st in index.stop_times_for(stop) {
             let trip = &index.trips[st.trip as usize];
-            if !is_active(&index.services[trip.service as usize], date) {
+            if !is_active(&index.services[usize::from(trip.service)], date) {
                 continue;
             }
             let a = scheduled(index, st, date, day_start);
@@ -221,20 +221,20 @@ fn scheduled<'a>(
     day_start: i64,
 ) -> Arrival<'a> {
     let trip = &index.trips[st.trip as usize];
-    let route = &index.routes[trip.route as usize];
+    let route = &index.routes[usize::from(trip.route)];
     let kind = if st.has(StopTime::LAST_STOP) || st.has(StopTime::NO_PICKUP) {
         TimeKind::Arrival
     } else {
         TimeKind::Departure
     };
     Arrival {
-        stop_id: &index.stops[st.stop as usize].id,
-        trip_id: &trip.id,
+        stop_id: &index.stops[usize::from(st.stop)].id,
+        trip_id: index.str(trip.id),
         route_id: &route.id,
         route_name: route.display_name(),
         route_color: route.color.as_deref(),
         route_text_color: route.text_color.as_deref(),
-        headsign: st.stop_headsign.as_deref().unwrap_or(&trip.headsign),
+        headsign: index.headsign(st),
         service_date: date,
         stop_sequence: st.stop_sequence,
         scheduled_arrival: day_start + i64::from(st.arrival_secs),

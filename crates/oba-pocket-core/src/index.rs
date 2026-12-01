@@ -4,8 +4,11 @@
 //! (stop, routes) pairs are kept. `stop_times.txt` is read twice: once to
 //! find the trips serving our stops, and once to learn each of those trips'
 //! first and last stop_sequence.
+//!
+//! The index is compact because it has to fit an ESP32: per-visit and
+//! per-trip records are small fixed-size structs, and their strings live once
+//! in a shared [`Strings`] table referenced by 4-byte [`Str`] handles.
 
-use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -34,6 +37,116 @@ pub struct StopFilter {
     pub stop_id: String,
     /// GTFS `route_id`s to keep. Empty means every route at the stop.
     pub routes: Vec<String>,
+}
+
+/// Handle to a string in an index's [`Strings`] table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Str(u32);
+
+/// Append-only table of strings, stored back to back in one buffer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Strings {
+    bytes: String,
+    /// End offset of each string in `bytes`; string `i` starts where `i - 1` ends.
+    ends: Vec<u32>,
+}
+
+impl Strings {
+    /// The string behind `s`.
+    pub fn get(&self, s: Str) -> &str {
+        let i = s.0 as usize;
+        let start = if i == 0 { 0 } else { self.ends[i - 1] as usize };
+        &self.bytes[start..self.ends[i] as usize]
+    }
+
+    /// Number of strings.
+    pub fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    /// True when the table holds no strings.
+    pub fn is_empty(&self) -> bool {
+        self.ends.is_empty()
+    }
+
+    /// Heap bytes held, for memory accounting.
+    pub fn heap_bytes(&self) -> usize {
+        self.bytes.capacity() + self.ends.capacity() * core::mem::size_of::<u32>()
+    }
+
+    fn push(&mut self, s: &str) -> Str {
+        self.bytes.push_str(s);
+        self.ends.push(self.bytes.len() as u32);
+        Str(self.ends.len() as u32 - 1)
+    }
+
+    fn shrink_to_fit(&mut self) {
+        self.bytes.shrink_to_fit();
+        self.ends.shrink_to_fit();
+    }
+
+    /// Removes strings whose `keep` entry is false, compacting in place, and
+    /// returns a function mapping old handles of kept strings to new ones.
+    fn retain(&mut self, keep: &[bool]) -> impl Fn(Str) -> Str + use<> {
+        let mut bytes = core::mem::take(&mut self.bytes).into_bytes();
+        let mut new_ids = alloc::vec![u32::MAX; self.ends.len()];
+        let (mut write, mut start, mut kept) = (0usize, 0usize, 0usize);
+        for i in 0..self.ends.len() {
+            let end = self.ends[i] as usize;
+            if keep[i] {
+                bytes.copy_within(start..end, write);
+                write += end - start;
+                self.ends[kept] = write as u32;
+                new_ids[i] = kept as u32;
+                kept += 1;
+            }
+            start = end;
+        }
+        bytes.truncate(write);
+        self.ends.truncate(kept);
+        // Whole strings were moved, so the buffer is still valid UTF-8.
+        self.bytes = String::from_utf8(bytes).expect("whole strings moved");
+        move |s: Str| {
+            let id = new_ids[s.0 as usize];
+            debug_assert_ne!(id, u32::MAX, "string was not kept");
+            Str(id)
+        }
+    }
+}
+
+/// Deduplicating builder for [`Strings`]. The lookup index costs 4 bytes per
+/// string and is dropped when building finishes.
+#[derive(Debug, Default)]
+struct Interner {
+    strings: Strings,
+    /// String ids sorted by content, for binary search.
+    sorted: Vec<u32>,
+}
+
+impl Interner {
+    fn search(&self, s: &str) -> Result<usize, usize> {
+        self.sorted
+            .binary_search_by(|&id| self.strings.get(Str(id)).cmp(s))
+    }
+
+    fn find(&self, s: &str) -> Option<Str> {
+        self.search(s).ok().map(|i| Str(self.sorted[i]))
+    }
+
+    fn intern(&mut self, s: &str) -> Str {
+        match self.search(s) {
+            Ok(i) => Str(self.sorted[i]),
+            Err(i) => {
+                let id = self.strings.push(s);
+                self.sorted.insert(i, id.0);
+                id
+            }
+        }
+    }
+
+    fn get(&self, s: Str) -> &str {
+        self.strings.get(s)
+    }
 }
 
 /// A configured stop.
@@ -77,32 +190,33 @@ pub struct Service {
     pub removed: Vec<NaiveDate>,
 }
 
-/// A trip serving one of our stops.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A trip serving one of our stops. 16 bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Trip {
-    pub id: String,
+    /// GTFS `trip_id`.
+    pub id: Str,
+    /// `trip_headsign` (may be empty).
+    pub headsign: Str,
     /// Index into [`Index::routes`].
-    pub route: u32,
+    pub route: u16,
     /// Index into [`Index::services`].
-    pub service: u32,
-    pub headsign: String,
+    pub service: u16,
     pub direction_id: Option<u8>,
-    pub block_id: Option<String>,
 }
 
-/// One scheduled visit of a trip to one of our stops.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One scheduled visit of a trip to one of our stops. 24 bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StopTime {
-    /// Index into [`Index::stops`].
-    pub stop: u32,
     /// Index into [`Index::trips`].
     pub trip: u32,
-    /// `stop_headsign`, when it overrides the trip's headsign.
-    pub stop_headsign: Option<String>,
+    /// `stop_headsign`; empty means use the trip's headsign.
+    pub stop_headsign: Str,
     /// Seconds since the start of the service day (may exceed 86 400).
     pub arrival_secs: u32,
     pub departure_secs: u32,
     pub stop_sequence: u32,
+    /// Index into [`Index::stops`].
+    pub stop: u16,
     pub flags: u8,
 }
 
@@ -122,15 +236,38 @@ impl StopTime {
 #[derive(Debug, Clone)]
 pub struct Index {
     pub timezone: Tz,
+    /// Trip IDs and headsigns.
+    pub strings: Strings,
     pub stops: Vec<Stop>,
+    /// Sorted by route ID.
     pub routes: Vec<Route>,
+    /// Sorted by service ID.
     pub services: Vec<Service>,
+    /// Sorted by trip ID.
     pub trips: Vec<Trip>,
     /// Sorted by stop, then departure time.
     pub stop_times: Vec<StopTime>,
 }
 
 impl Index {
+    /// The string behind `s`.
+    pub fn str(&self, s: Str) -> &str {
+        self.strings.get(s)
+    }
+
+    /// GTFS `trip_id` of trip `trip`.
+    pub fn trip_id(&self, trip: u32) -> &str {
+        self.str(self.trips[trip as usize].id)
+    }
+
+    /// Rider-facing headsign of a visit: `stop_headsign`, else `trip_headsign`.
+    pub fn headsign(&self, st: &StopTime) -> &str {
+        match self.str(st.stop_headsign) {
+            "" => self.str(self.trips[st.trip as usize].headsign),
+            s => s,
+        }
+    }
+
     /// Index into [`stops`](Self::stops) of the stop with `stop_id`.
     pub fn stop_index(&self, stop_id: &str) -> Option<u32> {
         self.stops
@@ -141,15 +278,19 @@ impl Index {
 
     /// Stop times for one stop, sorted by departure time.
     pub fn stop_times_for(&self, stop: u32) -> &[StopTime] {
-        let start = self.stop_times.partition_point(|st| st.stop < stop);
-        let end = self.stop_times.partition_point(|st| st.stop <= stop);
+        let start = self
+            .stop_times
+            .partition_point(|st| u32::from(st.stop) < stop);
+        let end = self
+            .stop_times
+            .partition_point(|st| u32::from(st.stop) <= stop);
         &self.stop_times[start..end]
     }
 
     /// The trip with GTFS `trip_id`, if it serves one of our stops.
     pub fn trip_index(&self, trip_id: &str) -> Option<u32> {
         self.trips
-            .binary_search_by(|t| t.id.as_str().cmp(trip_id))
+            .binary_search_by(|t| self.str(t.id).cmp(trip_id))
             .ok()
             .map(|i| i as u32)
     }
@@ -186,114 +327,170 @@ fn open_csv<'a, G: GtfsSource>(
     }
 }
 
-/// A stop_times row at one of our stops, before trips are resolved.
-struct RawStopTime {
-    stop: u32,
-    trip_id: String,
-    stop_headsign: Option<String>,
-    arrival_secs: u32,
-    departure_secs: u32,
-    stop_sequence: u32,
-    flags: u8,
+/// A trip while building: IDs are still interned strings.
+#[derive(Debug, Clone, Copy)]
+struct TmpTrip {
+    id: Str,
+    route: Str,
+    service: Str,
+    headsign: Str,
+    direction_id: Option<u8>,
 }
 
-struct RawTrip {
-    route_id: String,
-    service_id: String,
-    headsign: String,
-    direction_id: Option<u8>,
-    block_id: Option<String>,
+/// Pushes onto `v`, growing capacity by 25% instead of doubling. Doubling
+/// briefly holds up to 3x the data while reallocating and can leave half the
+/// buffer unused; on a microcontroller that difference decides what fits.
+fn push_frugal<T>(v: &mut Vec<T>, item: T) {
+    if v.len() == v.capacity() {
+        v.reserve_exact((v.capacity() / 4).max(16));
+    }
+    v.push(item);
+}
+
+/// Sorted, deduplicated copy of `items`.
+fn sorted_unique<T: Ord + Copy>(items: impl Iterator<Item = T>) -> Vec<T> {
+    let mut v: Vec<T> = items.collect();
+    v.sort_unstable();
+    v.dedup();
+    v.shrink_to_fit();
+    v
 }
 
 /// Builds an [`Index`] for `filters` by streaming `src`.
 pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result<Index, Error> {
+    if filters.len() > usize::from(u16::MAX) {
+        return Err(Error::TooLarge("configured stops"));
+    }
     let timezone = read_timezone(src)?;
     let stops = read_stops(src, filters)?;
-    let raw = read_stop_times_at_stops(src, &stops)?;
+    let mut strings = Interner::default();
 
-    let wanted: BTreeSet<&str> = raw.iter().map(|r| r.trip_id.as_str()).collect();
-    let raw_trips = read_trips(src, &wanted)?;
+    // When a stop only wants some routes, learn which trips belong to those
+    // routes first, so other routes' visits are never held in memory.
+    let route_of = read_trips_of_filtered_routes(src, filters, &mut strings)?;
 
-    // Apply route filters; drop rows whose trip isn't in trips.txt.
-    let raw: Vec<RawStopTime> = raw
-        .into_iter()
-        .filter(|r| {
-            raw_trips.get(&r.trip_id).is_some_and(|t| {
-                let routes = &filters[r.stop as usize].routes;
-                routes.is_empty() || routes.contains(&t.route_id)
-            })
+    // Rows at our stops. Until trips are resolved, `trip` holds the trip_id's
+    // interned `Str`.
+    let mut rows = read_stop_times_at_stops(src, &stops, filters, &route_of, &mut strings)?;
+    drop(route_of);
+
+    let wanted = sorted_unique(rows.iter().map(|r| Str(r.trip)));
+    let mut trips = read_trips(src, &wanted, &mut strings)?;
+    drop(wanted);
+    trips.sort_unstable_by_key(|t| t.id);
+
+    // Apply route filters in place; drop rows whose trip isn't in trips.txt.
+    let tmp_trip = |trips: &[TmpTrip], id: Str| trips.binary_search_by_key(&id, |t| t.id).ok();
+    rows.retain(|r| {
+        tmp_trip(&trips, Str(r.trip)).is_some_and(|i| {
+            let routes = &filters[usize::from(r.stop)].routes;
+            routes.is_empty() || routes.iter().any(|id| id == strings.get(trips[i].route))
         })
-        .collect();
+    });
+    let kept = sorted_unique(rows.iter().map(|r| Str(r.trip)));
+    trips.retain(|t| kept.binary_search(&t.id).is_ok());
+    drop(kept);
+    trips.shrink_to_fit();
 
-    let kept: BTreeSet<&str> = raw.iter().map(|r| r.trip_id.as_str()).collect();
-    let extents = read_trip_extents(src, &kept)?;
+    // First and last stop of each kept trip.
+    let extents = read_trip_extents(src, &trips, &strings)?;
+    for r in &mut rows {
+        let i = tmp_trip(&trips, Str(r.trip)).expect("kept trip");
+        let (min, max) = extents[i];
+        if r.stop_sequence == min {
+            r.flags |= StopTime::FIRST_STOP;
+        }
+        if r.stop_sequence == max {
+            r.flags |= StopTime::LAST_STOP;
+        }
+    }
+    drop(extents);
 
-    let route_ids: BTreeSet<&str> = kept
+    let route_ids = sorted_unique(trips.iter().map(|t| t.route));
+    let service_ids = sorted_unique(trips.iter().map(|t| t.service));
+    let mut routes = read_routes(src, &route_ids, &strings)?;
+    let mut services = read_services(src, &service_ids, &strings)?;
+    // Sort by ID text so lookups and output are stable, and remember where
+    // each interned ID ended up.
+    let route_pos = position_by_text(&mut routes, &route_ids, |r| &r.id);
+    let service_pos = position_by_text(&mut services, &service_ids, |s| &s.id);
+    if routes.len() > usize::from(u16::MAX) || services.len() > usize::from(u16::MAX) {
+        return Err(Error::TooLarge("routes or services"));
+    }
+
+    // No more lookups by text from here on.
+    let mut strings = strings.strings;
+
+    // Trips in trip_id order (sorted in place), and rows pointing at them.
+    trips.sort_unstable_by(|a, b| strings.get(a.id).cmp(strings.get(b.id)));
+    for r in &mut rows {
+        let id = strings.get(Str(r.trip));
+        let i = trips
+            .binary_search_by(|t| strings.get(t.id).cmp(id))
+            .expect("kept trip");
+        r.trip = i as u32;
+    }
+
+    // Keep only strings the index refers to: trip IDs and headsigns.
+    let mut keep = alloc::vec![false; strings.len()];
+    for t in &trips {
+        keep[t.id.0 as usize] = true;
+        keep[t.headsign.0 as usize] = true;
+    }
+    for r in &rows {
+        keep[r.stop_headsign.0 as usize] = true;
+    }
+    let remap = strings.retain(&keep);
+    drop(keep);
+    let final_trips: Vec<Trip> = trips
         .iter()
-        .map(|t| raw_trips[*t].route_id.as_str())
-        .collect();
-    let service_ids: BTreeSet<&str> = kept
-        .iter()
-        .map(|t| raw_trips[*t].service_id.as_str())
-        .collect();
-    let routes = read_routes(src, &route_ids)?;
-    let services = read_services(src, &service_ids)?;
-
-    let pos = |list: &[&str], id: &str| list.binary_search(&id).map(|i| i as u32);
-    let route_list: Vec<&str> = routes.iter().map(|r| r.id.as_str()).collect();
-    let service_list: Vec<&str> = services.iter().map(|s| s.id.as_str()).collect();
-    let trip_list: Vec<&str> = kept.iter().copied().collect();
-
-    let trips = trip_list
-        .iter()
-        .map(|id| {
-            let t = &raw_trips[*id];
-            Ok(Trip {
-                id: String::from(*id),
-                route: pos(&route_list, &t.route_id)
-                    .map_err(|_| invalid("trips.txt", 0, "route_id"))?,
-                service: pos(&service_list, &t.service_id)
-                    .map_err(|_| invalid("trips.txt", 0, "service_id"))?,
-                headsign: t.headsign.clone(),
+        .map(|t| {
+            let lookup = |ids: &[Str], id: Str| ids.binary_search(&id).expect("known id");
+            Trip {
+                id: remap(t.id),
+                headsign: remap(t.headsign),
+                route: route_pos[lookup(&route_ids, t.route)],
+                service: service_pos[lookup(&service_ids, t.service)],
                 direction_id: t.direction_id,
-                block_id: t.block_id.clone(),
-            })
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-
-    let mut stop_times: Vec<StopTime> = raw
-        .iter()
-        .map(|r| {
-            let mut flags = r.flags;
-            if let Some(&(min, max)) = extents.get(r.trip_id.as_str()) {
-                if r.stop_sequence == min {
-                    flags |= StopTime::FIRST_STOP;
-                }
-                if r.stop_sequence == max {
-                    flags |= StopTime::LAST_STOP;
-                }
-            }
-            StopTime {
-                stop: r.stop,
-                trip: pos(&trip_list, &r.trip_id).unwrap_or(0),
-                stop_headsign: r.stop_headsign.clone(),
-                arrival_secs: r.arrival_secs,
-                departure_secs: r.departure_secs,
-                stop_sequence: r.stop_sequence,
-                flags,
             }
         })
         .collect();
-    stop_times.sort_by_key(|st| (st.stop, st.departure_secs, st.trip));
+    drop(trips);
+    for r in &mut rows {
+        r.stop_headsign = remap(r.stop_headsign);
+    }
+
+    rows.sort_unstable_by_key(|st| (st.stop, st.departure_secs, st.trip));
+    rows.shrink_to_fit();
+    strings.shrink_to_fit();
 
     Ok(Index {
         timezone,
+        strings,
         stops,
         routes,
         services,
-        trips,
-        stop_times,
+        trips: final_trips,
+        stop_times: rows,
     })
+}
+
+/// Sorts `items` (one per entry of `ids`, in the same order) by their ID text
+/// and returns, for each entry of `ids`, its position after sorting.
+fn position_by_text<T>(items: &mut Vec<T>, ids: &[Str], id_of: impl Fn(&T) -> &String) -> Vec<u16> {
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| id_of(&items[a]).cmp(id_of(&items[b])));
+    let mut pos = alloc::vec![0u16; ids.len()];
+    for (new, &old) in order.iter().enumerate() {
+        pos[old] = new as u16;
+    }
+    let mut slots: Vec<Option<T>> = items.drain(..).map(Some).collect();
+    items.extend(
+        order
+            .iter()
+            .map(|&i| slots[i].take().expect("each item once")),
+    );
+    pos
 }
 
 fn read_timezone<G: GtfsSource>(src: &mut G) -> Result<Tz, Error> {
@@ -335,10 +532,46 @@ fn read_stops<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result<Vec<
         .collect()
 }
 
+/// `(trip_id, route_id)` for every trip of a route some stop is filtered to,
+/// sorted by trip. Empty when no stop has a route filter.
+fn read_trips_of_filtered_routes<G: GtfsSource>(
+    src: &mut G,
+    filters: &[StopFilter],
+    strings: &mut Interner,
+) -> Result<Vec<(Str, Str)>, Error> {
+    let mut routes: Vec<&str> = filters
+        .iter()
+        .flat_map(|f| f.routes.iter().map(String::as_str))
+        .collect();
+    if routes.is_empty() {
+        return Ok(Vec::new());
+    }
+    routes.sort_unstable();
+    routes.dedup();
+    let mut csv = open_csv(src, "trips.txt", true)?.expect("required");
+    let trip_col = csv.require("trip_id")?;
+    let route_col = csv.require("route_id")?;
+    let mut out = Vec::new();
+    let mut rec = Record::default();
+    while csv.next_record(&mut rec)? {
+        let route = rec.get(route_col).trim();
+        if routes.binary_search(&route).is_ok() {
+            let trip = strings.intern(rec.get(trip_col).trim());
+            let route = strings.intern(route);
+            push_frugal(&mut out, (trip, route));
+        }
+    }
+    out.sort_unstable();
+    Ok(out)
+}
+
 fn read_stop_times_at_stops<G: GtfsSource>(
     src: &mut G,
     stops: &[Stop],
-) -> Result<Vec<RawStopTime>, Error> {
+    filters: &[StopFilter],
+    route_of: &[(Str, Str)],
+    strings: &mut Interner,
+) -> Result<Vec<StopTime>, Error> {
     const F: &str = "stop_times.txt";
     let mut csv = open_csv(src, F, true)?.expect("required");
     let trip_col = csv.require("trip_id")?;
@@ -357,6 +590,19 @@ fn read_stop_times_at_stops<G: GtfsSource>(
         let Some(stop) = stops.iter().position(|s| s.id == stop_id) else {
             continue;
         };
+        let trip_id = rec.get(trip_col).trim();
+        let routes = &filters[stop].routes;
+        if !routes.is_empty() {
+            // Look up before interning, so other routes' trips cost nothing.
+            let allowed = strings.find(trip_id).is_some_and(|trip| {
+                route_of
+                    .binary_search_by_key(&trip, |&(t, _)| t)
+                    .is_ok_and(|i| routes.iter().any(|r| r == strings.get(route_of[i].1)))
+            });
+            if !allowed {
+                continue;
+            }
+        }
         let line = csv.line();
         let parse_time = |col: usize, name: &'static str| {
             let s = rec.get(col).trim();
@@ -387,66 +633,74 @@ fn read_stop_times_at_stops<G: GtfsSource>(
         if field(&rec, drop_col) == "1" {
             flags |= StopTime::NO_DROP_OFF;
         }
-        let headsign = field(&rec, headsign_col);
-        out.push(RawStopTime {
-            stop: stop as u32,
-            trip_id: String::from(rec.get(trip_col).trim()),
-            stop_headsign: (!headsign.is_empty()).then(|| String::from(headsign)),
-            arrival_secs,
-            departure_secs,
-            stop_sequence,
-            flags,
-        });
-    }
-    Ok(out)
-}
-
-fn read_trips<G: GtfsSource>(
-    src: &mut G,
-    wanted: &BTreeSet<&str>,
-) -> Result<BTreeMap<String, RawTrip>, Error> {
-    let mut csv = open_csv(src, "trips.txt", true)?.expect("required");
-    let trip_col = csv.require("trip_id")?;
-    let route_col = csv.require("route_id")?;
-    let service_col = csv.require("service_id")?;
-    let headsign_col = csv.column("trip_headsign");
-    let dir_col = csv.column("direction_id");
-    let block_col = csv.column("block_id");
-    let mut out = BTreeMap::new();
-    let mut rec = Record::default();
-    while csv.next_record(&mut rec)? {
-        let id = rec.get(trip_col).trim();
-        if !wanted.contains(id) {
-            continue;
-        }
-        let block = field(&rec, block_col);
-        out.insert(
-            String::from(id),
-            RawTrip {
-                route_id: String::from(rec.get(route_col).trim()),
-                service_id: String::from(rec.get(service_col).trim()),
-                headsign: String::from(field(&rec, headsign_col)),
-                direction_id: field(&rec, dir_col).parse().ok(),
-                block_id: (!block.is_empty()).then(|| String::from(block)),
+        push_frugal(
+            &mut out,
+            StopTime {
+                trip: strings.intern(trip_id).0,
+                stop_headsign: strings.intern(field(&rec, headsign_col)),
+                arrival_secs,
+                departure_secs,
+                stop_sequence,
+                stop: stop as u16,
+                flags,
             },
         );
     }
     Ok(out)
 }
 
-/// Min and max stop_sequence of each wanted trip, across all of its stops.
-fn read_trip_extents<'w, G: GtfsSource>(
+fn read_trips<G: GtfsSource>(
     src: &mut G,
-    wanted: &BTreeSet<&'w str>,
-) -> Result<BTreeMap<&'w str, (u32, u32)>, Error> {
+    wanted: &[Str],
+    strings: &mut Interner,
+) -> Result<Vec<TmpTrip>, Error> {
+    let mut csv = open_csv(src, "trips.txt", true)?.expect("required");
+    let trip_col = csv.require("trip_id")?;
+    let route_col = csv.require("route_id")?;
+    let service_col = csv.require("service_id")?;
+    let headsign_col = csv.column("trip_headsign");
+    let dir_col = csv.column("direction_id");
+    let mut out = Vec::new();
+    let mut rec = Record::default();
+    while csv.next_record(&mut rec)? {
+        let Some(id) = strings.find(rec.get(trip_col).trim()) else {
+            continue;
+        };
+        if wanted.binary_search(&id).is_err() {
+            continue;
+        }
+        push_frugal(
+            &mut out,
+            TmpTrip {
+                id,
+                route: strings.intern(rec.get(route_col).trim()),
+                service: strings.intern(rec.get(service_col).trim()),
+                headsign: strings.intern(field(&rec, headsign_col)),
+                direction_id: field(&rec, dir_col).parse().ok(),
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// Min and max stop_sequence of each trip (parallel to `trips`, which is
+/// sorted by `id`), across all of its stops.
+fn read_trip_extents<G: GtfsSource>(
+    src: &mut G,
+    trips: &[TmpTrip],
+    strings: &Interner,
+) -> Result<Vec<(u32, u32)>, Error> {
     const F: &str = "stop_times.txt";
     let mut csv = open_csv(src, F, true)?.expect("required");
     let trip_col = csv.require("trip_id")?;
     let seq_col = csv.require("stop_sequence")?;
-    let mut out: BTreeMap<&'w str, (u32, u32)> = BTreeMap::new();
+    let mut out = alloc::vec![(u32::MAX, 0u32); trips.len()];
     let mut rec = Record::default();
     while csv.next_record(&mut rec)? {
-        let Some(&trip) = wanted.get(rec.get(trip_col).trim()) else {
+        let Some(id) = strings.find(rec.get(trip_col).trim()) else {
+            continue;
+        };
+        let Ok(i) = trips.binary_search_by_key(&id, |t| t.id) else {
             continue;
         };
         let seq: u32 = rec
@@ -454,14 +708,18 @@ fn read_trip_extents<'w, G: GtfsSource>(
             .trim()
             .parse()
             .map_err(|_| invalid(F, csv.line(), "stop_sequence"))?;
-        let e = out.entry(trip).or_insert((seq, seq));
-        e.0 = e.0.min(seq);
-        e.1 = e.1.max(seq);
+        out[i].0 = out[i].0.min(seq);
+        out[i].1 = out[i].1.max(seq);
     }
     Ok(out)
 }
 
-fn read_routes<G: GtfsSource>(src: &mut G, wanted: &BTreeSet<&str>) -> Result<Vec<Route>, Error> {
+/// Routes for `wanted` (sorted interned IDs), in the same order.
+fn read_routes<G: GtfsSource>(
+    src: &mut G,
+    wanted: &[Str],
+    strings: &Interner,
+) -> Result<Vec<Route>, Error> {
     let mut csv = open_csv(src, "routes.txt", true)?.expect("required");
     let id_col = csv.require("route_id")?;
     let short_col = csv.column("route_short_name");
@@ -470,33 +728,42 @@ fn read_routes<G: GtfsSource>(src: &mut G, wanted: &BTreeSet<&str>) -> Result<Ve
     let color_col = csv.column("route_color");
     let text_col = csv.column("route_text_color");
     let opt = |s: &str| (!s.is_empty()).then(|| String::from(s));
-    let mut out = BTreeMap::new();
+    let mut out: Vec<Option<Route>> = alloc::vec![None; wanted.len()];
     let mut rec = Record::default();
     while csv.next_record(&mut rec)? {
         let id = rec.get(id_col).trim();
-        if !wanted.contains(id) {
+        let Some(i) = strings.find(id).and_then(|s| wanted.binary_search(&s).ok()) else {
             continue;
-        }
-        out.insert(
-            String::from(id),
-            Route {
-                id: String::from(id),
-                short_name: String::from(field(&rec, short_col)),
-                long_name: String::from(field(&rec, long_col)),
-                route_type: field(&rec, type_col).parse().unwrap_or(3),
-                color: opt(field(&rec, color_col)),
-                text_color: opt(field(&rec, text_col)),
-            },
-        );
+        };
+        out[i] = Some(Route {
+            id: String::from(id),
+            short_name: String::from(field(&rec, short_col)),
+            long_name: String::from(field(&rec, long_col)),
+            route_type: field(&rec, type_col).parse().unwrap_or(3),
+            color: opt(field(&rec, color_col)),
+            text_color: opt(field(&rec, text_col)),
+        });
     }
-    Ok(out.into_values().collect())
+    out.into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or(invalid("trips.txt", 0, "route_id"))
 }
 
+/// Services for `wanted` (sorted interned IDs), in the same order. A service
+/// that appears in neither calendar file never runs.
 fn read_services<G: GtfsSource>(
     src: &mut G,
-    wanted: &BTreeSet<&str>,
+    wanted: &[Str],
+    strings: &Interner,
 ) -> Result<Vec<Service>, Error> {
-    let mut out: BTreeMap<String, Service> = BTreeMap::new();
+    let mut out: Vec<Service> = wanted
+        .iter()
+        .map(|&s| Service {
+            id: String::from(strings.get(s)),
+            ..Default::default()
+        })
+        .collect();
+    let slot = |id: &str| strings.find(id).and_then(|s| wanted.binary_search(&s).ok());
     let mut found_any = false;
     let mut rec = Record::default();
 
@@ -513,31 +780,27 @@ fn read_services<G: GtfsSource>(
             "sunday",
         ];
         let id_col = csv.require("service_id")?;
-        let day_cols = DAYS
-            .iter()
-            .map(|d| csv.require(d))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut day_cols = [0usize; 7];
+        for (col, day) in day_cols.iter_mut().zip(DAYS) {
+            *col = csv.require(day)?;
+        }
         let start_col = csv.require("start_date")?;
         let end_col = csv.require("end_date")?;
         while csv.next_record(&mut rec)? {
-            let id = rec.get(id_col).trim();
-            if !wanted.contains(id) {
+            let Some(i) = slot(rec.get(id_col).trim()) else {
                 continue;
-            }
+            };
             let line = csv.line();
-            let weekdays = day_cols
+            let s = &mut out[i];
+            s.weekdays = day_cols
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| rec.get(**c).trim() == "1")
                 .fold(0u8, |m, (i, _)| m | (1 << i));
-            let start =
-                parse_gtfs_date(rec.get(start_col)).ok_or(invalid(F, line, "start_date"))?;
-            let end = parse_gtfs_date(rec.get(end_col)).ok_or(invalid(F, line, "end_date"))?;
-            let s = out.entry(String::from(id)).or_default();
-            s.id = String::from(id);
-            s.weekdays = weekdays;
-            s.start_date = Some(start);
-            s.end_date = Some(end);
+            s.start_date =
+                Some(parse_gtfs_date(rec.get(start_col)).ok_or(invalid(F, line, "start_date"))?);
+            s.end_date =
+                Some(parse_gtfs_date(rec.get(end_col)).ok_or(invalid(F, line, "end_date"))?);
         }
     }
 
@@ -548,17 +811,14 @@ fn read_services<G: GtfsSource>(
         let date_col = csv.require("date")?;
         let type_col = csv.require("exception_type")?;
         while csv.next_record(&mut rec)? {
-            let id = rec.get(id_col).trim();
-            if !wanted.contains(id) {
+            let Some(i) = slot(rec.get(id_col).trim()) else {
                 continue;
-            }
+            };
             let line = csv.line();
             let date = parse_gtfs_date(rec.get(date_col)).ok_or(invalid(F, line, "date"))?;
-            let s = out.entry(String::from(id)).or_default();
-            s.id = String::from(id);
             match rec.get(type_col).trim() {
-                "1" => s.added.push(date),
-                "2" => s.removed.push(date),
+                "1" => out[i].added.push(date),
+                "2" => out[i].removed.push(date),
                 _ => return Err(invalid(F, line, "exception_type")),
             }
         }
@@ -567,7 +827,11 @@ fn read_services<G: GtfsSource>(
     if !found_any {
         return Err(Error::MissingFile("calendar.txt"));
     }
-    Ok(out.into_values().collect())
+    for s in &mut out {
+        s.added.shrink_to_fit();
+        s.removed.shrink_to_fit();
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -584,8 +848,45 @@ mod tests {
         let s = ix.stop_index(stop_id).unwrap();
         ix.stop_times_for(s)
             .iter()
-            .map(|st| ix.trips[st.trip as usize].id.clone())
+            .map(|st| String::from(ix.trip_id(st.trip)))
             .collect()
+    }
+
+    #[test]
+    fn records_are_compact() {
+        assert_eq!(core::mem::size_of::<StopTime>(), 24);
+        assert_eq!(core::mem::size_of::<Trip>(), 16);
+    }
+
+    #[test]
+    fn interner_deduplicates_and_finds() {
+        let mut i = Interner::default();
+        let a = i.intern("Downtown");
+        let b = i.intern("Aurora");
+        assert_eq!(i.intern("Downtown"), a);
+        assert_ne!(a, b);
+        assert_eq!(i.find("Aurora"), Some(b));
+        assert_eq!(i.find("Nowhere"), None);
+        assert_eq!(i.get(a), "Downtown");
+        assert_eq!(i.strings.len(), 2);
+        let empty = i.intern("");
+        assert_eq!(i.get(empty), "");
+        assert_eq!(i.get(b), "Aurora");
+    }
+
+    #[test]
+    fn final_string_table_holds_only_referenced_strings() {
+        // Route/service IDs and filtered-out trips' IDs don't survive.
+        let ix = build(&[stop("S1", &["R2"])]);
+        let all: Vec<&str> = (0..ix.strings.len() as u32)
+            .map(|i| ix.strings.get(Str(i)))
+            .collect();
+        for s in ["T3", "Galaxy", "Galaxy via 1st"] {
+            assert!(all.contains(&s), "{s} missing from {all:?}");
+        }
+        for s in ["T1", "R2", "WK", "Downtown"] {
+            assert!(!all.contains(&s), "{s} should not be in {all:?}");
+        }
     }
 
     #[test]
@@ -632,28 +933,47 @@ mod tests {
         let s = ix.stop_index("S1").unwrap();
         let t3 = &ix.stop_times_for(s)[1];
         let trip = &ix.trips[t3.trip as usize];
-        assert_eq!(trip.id, "T3");
-        assert_eq!(trip.headsign, "Galaxy");
+        assert_eq!(ix.str(trip.id), "T3");
+        assert_eq!(ix.str(trip.headsign), "Galaxy");
         assert_eq!(trip.direction_id, Some(1));
-        assert_eq!(trip.block_id.as_deref(), Some("B2"));
-        assert_eq!(t3.stop_headsign.as_deref(), Some("Galaxy via 1st"));
+        assert_eq!(ix.str(t3.stop_headsign), "Galaxy via 1st");
+        assert_eq!(ix.headsign(t3), "Galaxy via 1st");
         assert_eq!(t3.arrival_secs, 8 * 3600 + 14 * 60);
         assert_eq!(t3.departure_secs, 8 * 3600 + 15 * 60);
         assert_eq!(t3.stop_sequence, 6);
-        let r1 = &ix.routes[ix.trips[ix.stop_times_for(s)[0].trip as usize].route as usize];
+        let t1 = &ix.stop_times_for(s)[0];
+        assert_eq!(ix.headsign(t1), "Downtown");
+        let r1 = &ix.routes[usize::from(ix.trips[t1.trip as usize].route)];
         assert_eq!(r1.short_name, "1");
         assert_eq!(r1.color.as_deref(), Some("FDB71A"));
+        assert_eq!(
+            ix.services[usize::from(ix.trips[t1.trip as usize].service)].id,
+            "WK"
+        );
+    }
+
+    #[test]
+    fn routes_services_and_trips_are_sorted_by_id() {
+        let ix = build(&[stop("S1", &[])]);
+        let ids: Vec<&str> = ix.routes.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, vec!["R1", "R2", "R3"]);
+        let ids: Vec<&str> = ix.services.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["SAT", "WK"]);
+        let ids: Vec<&str> = (0..ix.trips.len() as u32).map(|t| ix.trip_id(t)).collect();
+        assert_eq!(ids, vec!["T1", "T2", "T3", "T4", "T5"]);
+        let t4 = &ix.trips[ix.trip_index("T4").unwrap() as usize];
+        assert_eq!(ix.routes[usize::from(t4.route)].id, "R3");
+        assert_eq!(ix.services[usize::from(t4.service)].id, "SAT");
     }
 
     #[test]
     fn flags_first_last_and_pickup_rules_from_whole_trip() {
         let ix = build(&[stop("S1", &[])]);
         let at = |trip: &str| {
-            ix.stop_times
+            *ix.stop_times
                 .iter()
-                .find(|st| ix.trips[st.trip as usize].id == trip)
+                .find(|st| ix.trip_id(st.trip) == trip)
                 .unwrap()
-                .clone()
         };
         let t1 = at("T1");
         assert!(!t1.has(StopTime::FIRST_STOP) && !t1.has(StopTime::LAST_STOP));
@@ -696,7 +1016,7 @@ mod tests {
     #[test]
     fn looks_up_trips() {
         let ix = build(&[stop("S1", &[])]);
-        assert_eq!(ix.trips[ix.trip_index("T4").unwrap() as usize].id, "T4");
+        assert_eq!(ix.trip_id(ix.trip_index("T4").unwrap()), "T4");
         assert_eq!(ix.trip_index("nope"), None);
     }
 
@@ -713,6 +1033,20 @@ mod tests {
         assert_eq!(
             build_index(&mut g, &[stop("S1", &[])]).unwrap_err(),
             Error::MissingFile("stop_times.txt")
+        );
+    }
+
+    #[test]
+    fn missing_route_is_an_error() {
+        let mut g = feed();
+        g.0.insert("routes.txt", b"route_id,route_short_name\nR1,1\n");
+        assert_eq!(
+            build_index(&mut g, &[stop("S1", &[])]).unwrap_err(),
+            Error::InvalidField {
+                file: "trips.txt",
+                line: 0,
+                column: "route_id"
+            }
         );
     }
 

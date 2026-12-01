@@ -10,7 +10,7 @@ publish = false
 repository = "https://github.com/OneBusAway/pocket"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]

@@ -29,6 +29,8 @@ pub enum Error {
     UnknownTimezone(String),
     /// A GTFS-RT payload is not valid protobuf.
     Protobuf(&'static str),
+    /// More of something than the compact index can address.
+    TooLarge(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -46,6 +48,7 @@ impl fmt::Display for Error {
             Error::UnknownStop(id) => write!(f, "stop {id} is not in stops.txt"),
             Error::UnknownTimezone(tz) => write!(f, "unknown agency timezone {tz}"),
             Error::Protobuf(msg) => write!(f, "invalid GTFS-RT protobuf: {msg}"),
+            Error::TooLarge(what) => write!(f, "too many {what} for the index"),
         }
     }
 }

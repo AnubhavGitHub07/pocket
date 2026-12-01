@@ -3,6 +3,7 @@
 //! `no_std` + `alloc`. No networking, filesystem, threads, or system clock;
 //! platforms supply bytes and the current time.
 #![no_std]
+#![forbid(unsafe_code)]
 extern crate alloc;
 
 pub mod arrivals;
