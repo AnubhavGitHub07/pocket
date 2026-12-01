@@ -1,0 +1,4 @@
+stop_id,stop_name
+1000,"3rd Ave & Pike St"
+1001,3rd Ave & Pine St
+999,Somewhere Else

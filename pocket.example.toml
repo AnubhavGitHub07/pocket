@@ -1,0 +1,27 @@
+# OneBusAway Pocket configuration. Copy to pocket.toml and edit.
+#
+# Feeds are http(s) URLs or local file paths. Stop and route IDs are the raw
+# GTFS IDs from stops.txt / routes.txt (OneBusAway shows them with an agency
+# prefix, e.g. "1_431" is stop_id "431").
+
+[feeds]
+# King County Metro, Seattle.
+static = "https://metro.kingcounty.gov/GTFS/google_transit.zip"
+trip_updates = "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb"
+vehicle_positions = "https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb"
+# Some agencies need an API key:
+# headers = { "x-api-key" = "..." }
+
+# OneBusAway's defaults.
+[window]
+minutes_before = 5
+minutes_after = 35
+
+# 3rd Ave & Pike St (southbound), every route.
+[[stops]]
+stop_id = "431"
+
+# 3rd Ave & Pike St (northbound), E Line only.
+[[stops]]
+stop_id = "575"
+routes = ["102615"]

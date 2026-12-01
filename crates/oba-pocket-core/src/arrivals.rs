@@ -10,7 +10,9 @@ use alloc::vec::Vec;
 use chrono::{Datelike, Duration, NaiveDate};
 
 use crate::index::{Index, Service, StopTime};
-use crate::realtime::{Realtime, StopRelationship, StopTimeEvent, TripRelationship, TripUpdate};
+use crate::realtime::{
+    Realtime, StopRelationship, StopTimeEvent, StopTimeUpdate, TripRelationship, TripUpdate,
+};
 use crate::time::{local_date, service_day_start};
 
 /// Extra time before the display window to consider, so a very late bus
@@ -170,19 +172,17 @@ pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Ve
         }
     }
 
-    // 2. Attach real-time data, dropping trips whose vehicle already passed.
+    // 2. Attach real-time data. Like OneBusAway, a bus that already left
+    //    stays listed while it is inside the "before" window.
     let mut out: Vec<Arrival<'a>> = Vec::with_capacity(candidates.len());
     for i in 0..candidates.len() {
         let mut a = candidates[i].clone();
         if let Some(vp) = find_rt(&rt.vehicles, &candidates, i, now, |v| {
             (&v.trip_id, v.start_date)
         }) {
-            if let Some(seq) = vp.current_stop_sequence {
-                if seq > a.stop_sequence {
-                    continue;
-                }
-                a.stops_away = Some(a.stop_sequence - seq);
-            }
+            a.stops_away = vp
+                .current_stop_sequence
+                .and_then(|seq| a.stop_sequence.checked_sub(seq));
             a.vehicle_id = vp.vehicle_id.as_deref();
         }
         if let Some(tu) = find_rt(&rt.trip_updates, &candidates, i, now, |t| {
@@ -317,22 +317,35 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
 
     // Propagate from the latest earlier stop. A NO_DATA update there means we
     // know nothing; a SKIPPED one carries no delay, so look further back.
+    // Absolute times at other stops can't become a delay without that stop's
+    // schedule, which the index doesn't keep, so only `delay` fields count.
+    let usable = |u: &&StopTimeUpdate| u.relationship != StopRelationship::Skipped;
+    let delay_of = |u: &StopTimeUpdate| match u.relationship {
+        StopRelationship::NoData => None,
+        _ => u
+            .departure
+            .and_then(|e| e.delay)
+            .or_else(|| u.arrival.and_then(|e| e.delay)),
+    };
     let earlier = tu
         .stop_time_updates
         .iter()
         .filter(|u| u.stop_sequence.is_some_and(|s| s < a.stop_sequence))
-        .filter(|u| u.relationship != StopRelationship::Skipped)
+        .filter(usable)
         .max_by_key(|u| u.stop_sequence);
     let delay = match earlier {
-        Some(u) if u.relationship == StopRelationship::NoData => None,
-        // Absolute times at other stops can't be turned into a delay without
-        // that stop's schedule, which the index doesn't keep.
-        Some(u) => u
-            .departure
-            .and_then(|e| e.delay)
-            .or_else(|| u.arrival.and_then(|e| e.delay))
-            .or(tu.delay),
-        None => tu.delay,
+        Some(u) => delay_of(u),
+        // Nothing at or before our stop. Feeds drop stops the bus has passed,
+        // and OneBusAway then applies the vehicle's current deviation (the
+        // first remaining update) to them, after any trip-level delay.
+        None => tu.delay.or_else(|| {
+            tu.stop_time_updates
+                .iter()
+                .filter(|u| u.stop_sequence.is_some_and(|s| s > a.stop_sequence))
+                .filter(usable)
+                .min_by_key(|u| u.stop_sequence)
+                .and_then(delay_of)
+        }),
     };
     if let Some(delay) = delay {
         a.predicted_arrival = Some(a.scheduled_arrival + i64::from(delay));
@@ -350,7 +363,7 @@ fn event_delay(ev: Option<StopTimeEvent>, scheduled: i64) -> Option<i64> {
 mod tests {
     use super::*;
     use crate::index::build_index;
-    use crate::realtime::{StopTimeUpdate, VehiclePosition};
+    use crate::realtime::VehiclePosition;
     use crate::testutil::{feed, stop};
     use alloc::string::String;
     use alloc::vec;
@@ -541,11 +554,24 @@ mod tests {
     }
 
     #[test]
-    fn delay_never_propagates_backward() {
+    fn without_earlier_updates_the_first_later_one_applies_like_oba() {
+        // Feeds such as King County Metro's drop stops the bus has passed.
+        // OneBusAway then shows the passed stop with the vehicle's current
+        // deviation, i.e. the first remaining update's delay.
         let ix = index();
         let r = rt(vec![tu("T1", vec![stu(3, Some(300), None)])]);
         let a = at(&ix, &r, MON + 8 * H);
-        assert!(!find(&a, "T1").is_predicted());
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(300));
+    }
+
+    #[test]
+    fn trip_level_delay_beats_a_later_stop_update() {
+        let ix = index();
+        let mut u = tu("T1", vec![stu(3, Some(300), None)]);
+        u.delay = Some(60);
+        let r = rt(vec![u]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(60));
     }
 
     #[test]
@@ -640,7 +666,28 @@ mod tests {
     }
 
     #[test]
-    fn vehicle_positions_drop_passed_trips_and_count_stops_away() {
+    fn departed_buses_stay_in_the_before_window_like_oba() {
+        let ix = index();
+        let mut u = tu("T1", vec![stu(3, Some(120), None)]);
+        u.timestamp = Some(MON + 8 * H + 13 * M);
+        let r = Realtime {
+            trip_updates: vec![u],
+            vehicles: vec![VehiclePosition {
+                trip_id: "T1".into(),
+                start_date: d(2026, 11, 30),
+                current_stop_sequence: Some(3),
+                ..Default::default()
+            }],
+        };
+        // T1 left S1 at 08:12 (2 min late); at 08:14 it's 2 minutes ago.
+        let a = at(&ix, &r, MON + 8 * H + 14 * M);
+        let t1 = find(&a, "T1");
+        assert_eq!(t1.minutes_away(MON + 8 * H + 14 * M), -2);
+        assert_eq!(t1.stops_away, None);
+    }
+
+    #[test]
+    fn vehicle_positions_count_stops_away() {
         let ix = index();
         let vp = |trip: &str, seq: u32| VehiclePosition {
             trip_id: trip.into(),
@@ -655,9 +702,11 @@ mod tests {
             vehicles: vec![vp("T1", 3), vp("T3", 5)],
         };
         let a = at(&ix, &r, MON + 8 * H);
-        assert_eq!(ids(&a), vec!["T3"]);
-        assert_eq!(a[0].stops_away, Some(1));
-        assert_eq!(a[0].vehicle_id, Some("4326"));
+        assert_eq!(ids(&a), vec!["T1", "T3"]);
+        let t3 = find(&a, "T3");
+        assert_eq!(t3.stops_away, Some(1));
+        assert_eq!(t3.vehicle_id, Some("4326"));
+        assert_eq!(find(&a, "T1").stops_away, None);
     }
 
     #[test]
