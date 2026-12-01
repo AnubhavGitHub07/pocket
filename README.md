@@ -20,7 +20,7 @@ $ oba-pocket --config pocket.toml
 mise install                       # Rust toolchain pinned in mise.toml
 cp pocket.example.toml pocket.toml # King County Metro feeds, two downtown stops
 cargo run --release -- --config pocket.toml
-cargo run --release -- --watch     # refresh real-time data every 30 s
+cargo run --release -- --watch     # refresh real-time data every 30 s, the schedule hourly
 ```
 
 The static GTFS zip is cached for 24 hours, and the schedule index built from it is cached next to it in the `OBAX` binary format (rebuilt only when the zip or your stops change) (`--refresh` forces a download; `--cache-dir` moves the cache). Stop and route IDs are raw GTFS IDs: OneBusAway's `1_431` is `stop_id = "431"`.

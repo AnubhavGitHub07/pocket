@@ -6,6 +6,7 @@ mod fetch;
 mod gtfs_zip;
 mod index_cache;
 mod render;
+mod schedule;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -16,6 +17,7 @@ use clap::Parser;
 use oba_pocket_core::{Index, Query, Realtime, StopFilter, arrivals};
 
 use crate::config::Config;
+use crate::schedule::Schedule;
 
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -53,12 +55,6 @@ fn run(cli: Cli) -> Result<()> {
             .join("oba-pocket"),
     };
 
-    let zip = fetch::static_zip(
-        &config.feeds.static_gtfs,
-        &config.feeds.headers,
-        &cache_dir,
-        cli.refresh,
-    )?;
     let filters: Vec<StopFilter> = config
         .stops
         .iter()
@@ -68,19 +64,32 @@ fn run(cli: Cli) -> Result<()> {
         })
         .collect();
     let started = Instant::now();
-    let index_path = index_cache::index_path(&cache_dir, &config.feeds.static_gtfs);
-    let (index, _, _) = index_cache::load_or_build(&zip, &filters, &index_path)?;
+    let source = schedule::Source {
+        static_gtfs: config.feeds.static_gtfs.clone(),
+        headers: config.feeds.headers.clone(),
+        cache_dir,
+        filters,
+    };
+    let mut schedule = Schedule::open(source, cli.refresh, SystemTime::now())?;
     if started.elapsed() > Duration::from_secs(2) {
         eprintln!(
-            "Built schedule index in {:.1}s",
+            "Loaded the schedule in {:.1}s",
             started.elapsed().as_secs_f64()
         );
     }
 
     let mut previous = Realtime::default();
     loop {
+        if cli.watch.is_some() {
+            match schedule.refresh_if_due(SystemTime::now()) {
+                Ok(true) => eprintln!("Loaded a new schedule."),
+                Ok(false) => {}
+                Err(e) => eprintln!("warning: keeping the current schedule: {e:#}"),
+            }
+        }
+        let index = &schedule.index;
         let now = cli.now.unwrap_or_else(unix_now);
-        let mut realtime = fetch_realtime(&config, &index);
+        let mut realtime = fetch_realtime(&config, index);
         // Like OneBusAway, keep predicting a trip for a few minutes after it
         // drops out of the feed.
         realtime.merge_previous(std::mem::take(&mut previous), now);
@@ -98,7 +107,7 @@ fn run(cli: Cli) -> Result<()> {
                 minutes_before: config.window.minutes_before,
                 minutes_after: config.window.minutes_after,
             };
-            let list = arrivals(&index, &realtime, &query);
+            let list = arrivals(index, &realtime, &query);
             out += &render::board(
                 &stop.name,
                 &stop.id,
