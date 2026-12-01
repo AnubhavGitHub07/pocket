@@ -72,7 +72,23 @@ pub fn save_index(
 
 /// Loads the live index from `store`, or `None` if nothing has been saved.
 pub fn load_index(store: &mut impl IndexStore) -> Result<Option<(Index, IndexHeader)>, Error> {
-    store.load()?.map(|b| Index::from_bytes(&b)).transpose()
+    load_index_if(store, |_| true)
+}
+
+/// Like [`load_index`], but decodes the index only if `wanted` accepts its
+/// header (say, its feed hash is current), returning `None` otherwise. A
+/// stale index costs only its header check, not a full decode.
+pub fn load_index_if(
+    store: &mut impl IndexStore,
+    wanted: impl FnOnce(&IndexHeader) -> bool,
+) -> Result<Option<(Index, IndexHeader)>, Error> {
+    let Some(bytes) = store.load()? else {
+        return Ok(None);
+    };
+    if !wanted(&read_header(&bytes)?) {
+        return Ok(None);
+    }
+    Index::from_bytes(&bytes).map(Some)
 }
 
 /// Bytes of the header before the checksum.

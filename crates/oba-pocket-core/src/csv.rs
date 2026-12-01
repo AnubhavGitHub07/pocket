@@ -181,18 +181,7 @@ mod tests {
     use super::*;
     use alloc::vec;
 
-    /// Hands out one byte per read, to exercise records split across reads.
-    struct Trickle<'a>(&'a [u8]);
-    impl ByteSource for Trickle<'_> {
-        fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
-            if self.0.is_empty() || buf.is_empty() {
-                return Ok(0);
-            }
-            buf[0] = self.0[0];
-            self.0 = &self.0[1..];
-            Ok(1)
-        }
-    }
+    use crate::testutil::Trickle;
 
     fn rows<S: ByteSource>(mut r: CsvReader<S>) -> Vec<Vec<String>> {
         let mut rec = Record::default();

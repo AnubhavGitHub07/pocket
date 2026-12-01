@@ -12,13 +12,11 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::BufReader;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use oba_pocket_core::{
-    ByteSource, Error, GtfsSource, Query, Realtime, StopFilter, arrivals, build_index,
-};
+use oba_pocket_core::{Query, Realtime, StopFilter, arrivals, build_index};
 
 struct Counting;
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
@@ -71,24 +69,11 @@ fn phase<T>(name: &str, f: impl FnOnce() -> T) -> T {
     out
 }
 
-struct ReadSource<R>(R);
-impl<R: Read> ByteSource for ReadSource<R> {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
-        self.0.read(buf).map_err(|e| Error::Source(e.to_string()))
-    }
-}
-
-struct ZipGtfs(zip::ZipArchive<BufReader<File>>);
-impl GtfsSource for ZipGtfs {
-    type Reader<'a> = ReadSource<zip::read::ZipFile<'a, BufReader<File>>>;
-    fn open(&mut self, file: &'static str) -> Result<Option<Self::Reader<'_>>, Error> {
-        match self.0.by_name(file) {
-            Ok(entry) => Ok(Some(ReadSource(entry))),
-            Err(zip::result::ZipError::FileNotFound) => Ok(None),
-            Err(e) => Err(Error::Source(e.to_string())),
-        }
-    }
-}
+// The CLI's own zip reader, so memprobe opens bundles exactly as it does.
+#[path = "../src/gtfs_zip.rs"]
+#[allow(dead_code)]
+mod gtfs_zip;
+use gtfs_zip::{ReadSource, ZipGtfs};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -114,8 +99,7 @@ fn main() {
         .collect();
 
     let index = phase("build index", || {
-        let file = BufReader::new(File::open(zip_path).expect("open zip"));
-        let mut gtfs = ZipGtfs(zip::ZipArchive::new(file).expect("valid zip"));
+        let mut gtfs = ZipGtfs::open(std::path::Path::new(zip_path)).expect("open zip");
         build_index(&mut gtfs, &filters).expect("build index")
     });
     println!(

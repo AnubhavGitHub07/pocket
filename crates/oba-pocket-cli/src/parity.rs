@@ -132,14 +132,14 @@ impl StopReport {
 }
 
 /// Diffs our arrivals for a stop with OneBusAway's. OneBusAway's list gets
-/// the same route filter as ours (`routes`; empty means all). A trip only one
+/// the same route filter as ours. A trip only one
 /// side lists is ignored if its time is within `threshold` of the window's
 /// edges (`show`), where the two can legitimately disagree by a few seconds.
 pub fn compare(
     ours: &[Arrival<'_>],
     oba: &[ObaArrival],
     agency_id: &str,
-    routes: &[String],
+    filter: &StopFilter,
     tz: Tz,
     show: (i64, i64),
     threshold: i64,
@@ -148,8 +148,7 @@ pub fn compare(
     let mut report = StopReport::default();
     let mut theirs: BTreeMap<Key, &ObaArrival> = BTreeMap::new();
     for a in oba {
-        let route = a.route_id.strip_prefix(&prefix).unwrap_or(&a.route_id);
-        if !routes.is_empty() && !routes.iter().any(|r| r == route) {
+        if !filter.allows(a.route_id.strip_prefix(&prefix).unwrap_or(&a.route_id)) {
             continue;
         }
         let trip = a.trip_id.strip_prefix(&prefix).unwrap_or(&a.trip_id);
@@ -258,7 +257,7 @@ pub fn run(
             ours,
             &oba,
             &args.agency_id,
-            &filter.routes,
+            filter,
             tz,
             show,
             args.threshold_secs,
@@ -356,6 +355,13 @@ mod tests {
         assert_eq!(a.time(TimeKind::Departure), 1060);
     }
 
+    fn all() -> StopFilter {
+        StopFilter {
+            stop_id: "575".into(),
+            routes: vec![],
+        }
+    }
+
     fn oba(trip: &str, route: &str) -> ObaArrival {
         ObaArrival {
             trip_id: format!("1_{trip}"),
@@ -374,11 +380,14 @@ mod tests {
         // The config shows only route 102615 at this stop; OneBusAway lists
         // every route there.
         let list = [oba("t1", "102615"), oba("t2", "100340")];
-        let routes = ["102615".to_string()];
-        let r = compare(&[], &list, "1", &routes, Los_Angeles, (0, i64::MAX), 0);
+        let only = StopFilter {
+            stop_id: "575".into(),
+            routes: vec!["102615".into()],
+        };
+        let r = compare(&[], &list, "1", &only, Los_Angeles, (0, i64::MAX), 0);
         let trips: Vec<&str> = r.only_oba.iter().map(|(k, _)| k.0.as_str()).collect();
         assert_eq!(trips, vec!["t1"]);
-        let r = compare(&[], &list, "1", &[], Los_Angeles, (0, i64::MAX), 0);
+        let r = compare(&[], &list, "1", &all(), Los_Angeles, (0, i64::MAX), 0);
         assert_eq!(r.only_oba.len(), 2);
     }
 
@@ -389,7 +398,7 @@ mod tests {
             service_date: 1_793_520_000_000,
             ..oba("x", "r")
         };
-        let r = compare(&[], &[a], "1", &[], Los_Angeles, (0, i64::MAX), 0);
+        let r = compare(&[], &[a], "1", &all(), Los_Angeles, (0, i64::MAX), 0);
         assert_eq!(
             r.only_oba[0].0.1,
             NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()

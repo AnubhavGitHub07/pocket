@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use oba_pocket_core::{
-    Error, Index, IndexHeader, IndexStore, StopFilter, build_index, load_index, save_index,
+    Error, Index, IndexHeader, IndexStore, StopFilter, build_index, load_index_if, save_index,
 };
 
 use crate::gtfs_zip::ZipGtfs;
@@ -95,9 +95,8 @@ pub fn fingerprint(zip: &Path, filters: &[StopFilter]) -> Result<[u8; 16]> {
 
 /// Where the index for `static_src` is cached in `cache_dir`.
 pub fn index_path(cache_dir: &Path, static_src: &str) -> PathBuf {
-    let [a, b, c, d, e, f, g, h, ..] = fnv128(&[static_src.as_bytes()]);
-    let short = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
-    cache_dir.join(format!("index-{short:016x}.obax"))
+    let hash = crate::fetch::fnv64(static_src.as_bytes());
+    cache_dir.join(format!("index-{hash:016x}.obax"))
 }
 
 /// How [`load_or_build`] got its index.
@@ -117,11 +116,10 @@ pub fn load_or_build(
 ) -> Result<(Index, IndexHeader, Source)> {
     let feed_hash = fingerprint(zip, filters)?;
     let mut store = FileStore::new(cache.to_path_buf());
-    match load_index(&mut store) {
-        Ok(Some((index, header))) if header.feed_hash == feed_hash => {
-            return Ok((index, header, Source::Cache));
-        }
-        Ok(_) => {}
+    // Only a current index is decoded; a stale one costs a header check.
+    match load_index_if(&mut store, |h| h.feed_hash == feed_hash) {
+        Ok(Some((index, header))) => return Ok((index, header, Source::Cache)),
+        Ok(None) => {}
         Err(e) => eprintln!("warning: rebuilding schedule index: {e}"),
     }
     let index = build_index(&mut ZipGtfs::open(zip)?, filters)

@@ -40,6 +40,13 @@ pub struct StopFilter {
     pub routes: Vec<String>,
 }
 
+impl StopFilter {
+    /// True if the filter keeps visits of route `route_id`.
+    pub fn allows(&self, route_id: &str) -> bool {
+        self.routes.is_empty() || self.routes.iter().any(|r| r == route_id)
+    }
+}
+
 /// Handle to a string in an index's [`Strings`] table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Str(pub(crate) u32);
@@ -371,6 +378,9 @@ impl Index {
             .iter()
             .map(|st| {
                 let t = st.arrival_secs.max(st.departure_secs);
+                if self.frequencies.is_empty() {
+                    return t;
+                }
                 let offset = t.saturating_sub(self.trip_start_secs(st.trip).unwrap_or(t));
                 self.frequencies_for(st.trip)
                     .iter()
@@ -460,10 +470,8 @@ pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result
     // Apply route filters in place; drop rows whose trip isn't in trips.txt.
     let tmp_trip = |trips: &[TmpTrip], id: Str| trips.binary_search_by_key(&id, |t| t.id).ok();
     rows.retain(|r| {
-        tmp_trip(&trips, Str(r.trip)).is_some_and(|i| {
-            let routes = &filters[usize::from(r.stop)].routes;
-            routes.is_empty() || routes.iter().any(|id| id == strings.get(trips[i].route))
-        })
+        tmp_trip(&trips, Str(r.trip))
+            .is_some_and(|i| filters[usize::from(r.stop)].allows(strings.get(trips[i].route)))
     });
     let kept = sorted_unique(rows.iter().map(|r| Str(r.trip)));
     trips.retain(|t| kept.binary_search(&t.id).is_ok());
@@ -556,13 +564,21 @@ pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result
 
     // Trips in trip_id order (sorted in place), and rows pointing at them.
     trips.sort_unstable_by(|a, b| strings.get(a.id).cmp(strings.get(b.id)));
-    for r in &mut rows {
-        let id = strings.get(Str(r.trip));
-        let i = trips
+    let position = |id: Str| {
+        let id = strings.get(id);
+        trips
             .binary_search_by(|t| strings.get(t.id).cmp(id))
-            .expect("kept trip");
-        r.trip = i as u32;
+            .expect("kept trip") as u32
+    };
+    for r in &mut rows {
+        r.trip = position(Str(r.trip));
     }
+    // `frequencies` holds trip_id `Str`s in `trip` until now, too.
+    for f in &mut frequencies {
+        f.trip = position(Str(f.trip));
+    }
+    frequencies.sort_unstable_by_key(|f| (f.trip, f.start_secs));
+    frequencies.shrink_to_fit();
 
     // Keep only strings the index refers to: trip IDs and headsigns.
     let mut keep = alloc::vec![false; strings.len()];
@@ -589,14 +605,6 @@ pub fn build_index<G: GtfsSource>(src: &mut G, filters: &[StopFilter]) -> Result
         })
         .collect();
     let trip_schedules: Vec<TripSchedule> = trips.iter().map(|t| t.schedule).collect();
-    // `frequencies` still holds trip_id `Str`s (from before the remap) in
-    // `trip`; point them at the final trip order.
-    for f in &mut frequencies {
-        let id = Str(f.trip);
-        f.trip = trips.iter().position(|t| t.id == id).expect("kept trip") as u32;
-    }
-    frequencies.sort_unstable_by_key(|f| (f.trip, f.start_secs));
-    frequencies.shrink_to_fit();
     drop(trips);
     for r in &mut rows {
         r.stop_headsign = remap(r.stop_headsign);
@@ -736,13 +744,13 @@ fn read_stop_times_at_stops<G: GtfsSource>(
             continue;
         };
         let trip_id = rec.get(trip_col).trim();
-        let routes = &filters[stop].routes;
-        if !routes.is_empty() {
+        let filter = &filters[stop];
+        if !filter.routes.is_empty() {
             // Look up before interning, so other routes' trips cost nothing.
             let allowed = strings.find(trip_id).is_some_and(|trip| {
                 route_of
                     .binary_search_by_key(&trip, |&(t, _)| t)
-                    .is_ok_and(|i| routes.iter().any(|r| r == strings.get(route_of[i].1)))
+                    .is_ok_and(|i| filter.allows(strings.get(route_of[i].1)))
             });
             if !allowed {
                 continue;

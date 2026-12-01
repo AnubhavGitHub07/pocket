@@ -109,24 +109,44 @@ impl Realtime {
     /// decoding the new one. Records without a timestamp aren't carried,
     /// since their age is unknown.
     pub fn merge_previous(&mut self, prev: Realtime, now: i64) {
-        let recent = |ts: Option<i64>| ts.is_some_and(|ts| now - ts <= CARRY_FORWARD_SECS);
-        let key = |t: &TripUpdate| (t.trip_id.clone(), t.start_date, t.start_time);
-        let mut have: Vec<_> = self.trip_updates.iter().map(key).collect();
-        have.sort_unstable();
-        for tu in prev.trip_updates {
-            if recent(tu.timestamp) && have.binary_search(&key(&tu)).is_err() {
-                self.trip_updates.push(tu);
-            }
-        }
-        let key = |v: &VehiclePosition| (v.trip_id.clone(), v.start_date, v.start_time);
-        let mut have: Vec<_> = self.vehicles.iter().map(key).collect();
-        have.sort_unstable();
-        for vp in prev.vehicles {
-            if recent(vp.timestamp) && have.binary_search(&key(&vp)).is_err() {
-                self.vehicles.push(vp);
-            }
-        }
+        carry_forward(&mut self.trip_updates, prev.trip_updates, now, |t| {
+            (&t.trip_id, t.start_date, t.start_time, t.timestamp)
+        });
+        carry_forward(&mut self.vehicles, prev.vehicles, now, |v| {
+            (&v.trip_id, v.start_date, v.start_time, v.timestamp)
+        });
     }
+}
+
+/// Appends the records of `prev` whose trip instance isn't in `current` and
+/// that are recent at `now`. `key` gives a record's trip instance and timestamp.
+fn carry_forward<T>(
+    current: &mut Vec<T>,
+    prev: Vec<T>,
+    now: i64,
+    key: impl Fn(&T) -> (&str, Option<NaiveDate>, Option<u32>, Option<i64>),
+) {
+    type Instance<'a> = (&'a str, Option<NaiveDate>, Option<u32>);
+    fn instance<'t, T>(
+        key: &impl Fn(&T) -> (&str, Option<NaiveDate>, Option<u32>, Option<i64>),
+        t: &'t T,
+    ) -> Instance<'t> {
+        let (trip, date, time, _) = key(t);
+        (trip, date, time)
+    }
+    let mut have: Vec<usize> = (0..current.len()).collect();
+    have.sort_unstable_by(|&a, &b| instance(&key, &current[a]).cmp(&instance(&key, &current[b])));
+    let carried: Vec<T> = prev
+        .into_iter()
+        .filter(|t| {
+            let recent = key(t).3.is_some_and(|ts| now - ts <= CARRY_FORWARD_SECS);
+            recent
+                && have
+                    .binary_search_by(|&i| instance(&key, &current[i]).cmp(&instance(&key, t)))
+                    .is_err()
+        })
+        .collect();
+    current.extend(carried);
 }
 
 /// Largest feed entity the streaming decoder will buffer. Real entities are a

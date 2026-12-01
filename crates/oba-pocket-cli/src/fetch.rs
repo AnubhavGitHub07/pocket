@@ -19,7 +19,13 @@ fn local_path(src: &str) -> &Path {
     Path::new(src.strip_prefix("file://").unwrap_or(src))
 }
 
-fn agent() -> ureq::Agent {
+/// One HTTP agent for the whole run, so `--watch` reuses connections.
+fn agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(build_agent)
+}
+
+fn build_agent() -> ureq::Agent {
     // The platform TLS stack, not rustls: some agency servers (King County
     // Metro's static GTFS host, for one) only offer TLS 1.2 CBC cipher suites,
     // which rustls deliberately doesn't implement.
@@ -34,12 +40,20 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+/// A GET for `url` with the configured extra headers.
+fn request(
+    url: &str,
+    headers: &BTreeMap<String, String>,
+) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    headers
+        .iter()
+        .fold(agent().get(url), |req, (k, v)| req.header(k, v))
+}
+
 fn get(url: &str, headers: &BTreeMap<String, String>) -> Result<impl Read + use<>> {
-    let mut req = agent().get(url);
-    for (k, v) in headers {
-        req = req.header(k, v);
-    }
-    let res = req.call().with_context(|| format!("GET {url} failed"))?;
+    let res = request(url, headers)
+        .call()
+        .with_context(|| format!("GET {url} failed"))?;
     Ok(res.into_body().into_reader())
 }
 
@@ -62,13 +76,17 @@ pub fn open(src: &str, headers: &BTreeMap<String, String>) -> Result<Box<dyn Rea
     Ok(Box::new(std::io::BufReader::new(file)))
 }
 
+/// FNV-1a, 64-bit: stable across runs and Rust versions, unlike
+/// `DefaultHasher`, so it can name cache files.
+pub fn fnv64(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
 /// Cache file for a URL: a stable name derived from the URL.
 pub fn cache_path(cache_dir: &Path, url: &str) -> PathBuf {
-    // FNV-1a: stable across runs and Rust versions, unlike `DefaultHasher`.
-    let hash = url.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    });
-    cache_dir.join(format!("static-{hash:016x}.zip"))
+    cache_dir.join(format!("static-{:016x}.zip", fnv64(url.as_bytes())))
 }
 
 /// What we know about a cached download: when it was last confirmed
@@ -155,10 +173,7 @@ pub fn static_zip(
     std::fs::create_dir_all(cache_dir)
         .with_context(|| format!("couldn't create cache dir {}", cache_dir.display()))?;
 
-    let mut req = agent().get(src);
-    for (k, v) in headers {
-        req = req.header(k, v);
-    }
+    let mut req = request(src, headers);
     if exists && !refresh {
         if let Some(etag) = &meta.etag {
             req = req.header("If-None-Match", etag);
