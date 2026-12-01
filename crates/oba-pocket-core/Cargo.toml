@@ -2,13 +2,14 @@
 name = "oba-pocket-core"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# The ESP32 build uses Espressif's Xtensa Rust fork, which trails stable.
+rust-version = "1.97"
 publish.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-chrono = { version = "0.4.45", default-features = false }
+chrono = { version = "0.4.45", default-features = false, features = ["alloc"] }
 chrono-tz = { version = "0.10.4", default-features = false }
 csv-core = "0.1.13"
 libm = "0.2.16"

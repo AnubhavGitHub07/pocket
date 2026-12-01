@@ -70,6 +70,22 @@ pub fn save_index(
     store.commit()
 }
 
+/// Installs an already-encoded index (say, one built on a desktop and shipped
+/// in firmware) into `store`, unless the store already holds a valid copy
+/// with the same header. Returns whether it wrote. `bytes` are checked first,
+/// so a corrupt image never replaces a good copy; a corrupt live copy is
+/// replaced.
+pub fn install_index(store: &mut impl IndexStore, bytes: &[u8]) -> Result<bool, Error> {
+    let header = read_header(bytes)?;
+    let current = store.load()?.and_then(|live| read_header(&live).ok());
+    if current == Some(header) {
+        return Ok(false);
+    }
+    store.write_temp(bytes)?;
+    store.commit()?;
+    Ok(true)
+}
+
 /// Loads the live index from `store`, or `None` if nothing has been saved.
 pub fn load_index(store: &mut impl IndexStore) -> Result<Option<(Index, IndexHeader)>, Error> {
     load_index_if(store, |_| true)
@@ -621,5 +637,42 @@ mod tests {
         let newer = build_index(&mut feed(), &[stop("S2", &[])]).unwrap();
         assert!(save_index(&mut store, &newer, HEADER).is_err());
         assert_eq!(load_index(&mut store).unwrap().unwrap().0, old);
+    }
+
+    #[test]
+    fn installs_prebuilt_bytes_only_when_the_store_lacks_them() {
+        let bytes = index().to_bytes(HEADER);
+        let mut store = MemStore::default();
+        assert!(install_index(&mut store, &bytes).unwrap());
+        assert_eq!(store.live.as_deref(), Some(&bytes[..]));
+
+        // Already installed: nothing is written.
+        store.fail_writes = true;
+        assert!(!install_index(&mut store, &bytes).unwrap());
+
+        // A newer build replaces it.
+        store.fail_writes = false;
+        let newer = index().to_bytes(IndexHeader {
+            built_at: HEADER.built_at + 1,
+            ..HEADER
+        });
+        assert!(install_index(&mut store, &newer).unwrap());
+        assert_eq!(store.live.as_deref(), Some(&newer[..]));
+    }
+
+    #[test]
+    fn install_replaces_a_corrupt_copy_and_refuses_corrupt_bytes() {
+        let bytes = index().to_bytes(HEADER);
+        let mut store = MemStore {
+            live: Some(b"OBAX torn write".to_vec()),
+            ..Default::default()
+        };
+        assert!(install_index(&mut store, &bytes).unwrap());
+        assert_eq!(store.live.as_deref(), Some(&bytes[..]));
+
+        let mut bad = bytes.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        assert!(install_index(&mut store, &bad).is_err());
+        assert_eq!(store.live.as_deref(), Some(&bytes[..]));
     }
 }

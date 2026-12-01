@@ -328,3 +328,15 @@ fn parity_treats_an_empty_api_key_as_unset() {
     let requests = server.join().unwrap();
     assert!(requests[0].contains("key=TEST&"), "{requests:?}");
 }
+
+#[test]
+fn export_index_writes_a_loadable_index() {
+    let s = setup(STOP_1000, None);
+    let out = s.dir.path().join("out/index.obax");
+    run_with(&s, &["export-index", out.to_str().unwrap()])
+        .success()
+        .stderr(predicate::str::contains("Wrote"));
+    let bytes = std::fs::read(&out).unwrap();
+    let (index, _) = oba_pocket_core::Index::from_bytes(&bytes).unwrap();
+    assert_eq!(index.stops[0].id, "1000");
+}

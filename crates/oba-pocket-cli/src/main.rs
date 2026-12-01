@@ -7,7 +7,6 @@ mod gtfs_zip;
 mod index_cache;
 mod json;
 mod parity;
-mod render;
 mod schedule;
 
 use std::io::Write;
@@ -16,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use oba_pocket_core::{Arrival, Index, Query, Realtime, StopFilter, arrivals};
+use oba_pocket_core::{Arrival, Index, Query, Realtime, StopFilter, arrivals, render};
 
 use crate::config::Config;
 use crate::schedule::Schedule;
@@ -51,6 +50,12 @@ enum Command {
     /// Compare arrivals with a OneBusAway server's, and fail above a
     /// mismatch rate.
     Parity(parity::ParityArgs),
+    /// Write the schedule index for your stops to a file, e.g. to embed in
+    /// the ESP32 firmware.
+    ExportIndex {
+        /// Where to write the index (`.obax`).
+        path: PathBuf,
+    },
 }
 
 fn main() {
@@ -90,6 +95,18 @@ fn run(cli: Cli) -> Result<()> {
             "Loaded the schedule in {:.1}s",
             started.elapsed().as_secs_f64()
         );
+    }
+
+    if let Some(Command::ExportIndex { path }) = &cli.command {
+        let mut store = index_cache::FileStore::new(path.clone());
+        oba_pocket_core::save_index(&mut store, &schedule.index, schedule.header())
+            .with_context(|| format!("couldn't write {}", path.display()))?;
+        eprintln!(
+            "Wrote the index for {} stops to {}",
+            schedule.index.stops.len(),
+            path.display()
+        );
+        return Ok(());
     }
 
     let window = (config.window.minutes_before, config.window.minutes_after);
