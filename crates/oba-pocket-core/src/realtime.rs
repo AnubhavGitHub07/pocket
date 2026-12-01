@@ -138,8 +138,8 @@ impl Realtime {
                     let body = r.bytes()?;
                     if peek_trip_id(body)?.is_some_and(wanted) {
                         let mut tu = decode_trip_update(body)?;
-                        refine(&mut tu);
                         tu.timestamp = tu.timestamp.or(header_ts);
+                        refine(&mut tu);
                         self.trip_updates.push(tu);
                     }
                 }
