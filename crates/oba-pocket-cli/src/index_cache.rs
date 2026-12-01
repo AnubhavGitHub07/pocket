@@ -2,7 +2,7 @@
 //! rebuilds it when the zip or the configured stops change.
 
 use std::fs::File;
-use std::io::Write;
+use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -11,7 +11,7 @@ use oba_pocket_core::{
     Error, Index, IndexHeader, IndexStore, StopFilter, build_index, load_index_if, save_index,
 };
 
-use crate::gtfs_zip::ZipGtfs;
+use crate::gtfs_zip::{ReadSource, ZipGtfs};
 
 /// An [`IndexStore`] backed by one file. Saves write `<path>.part`, fsync
 /// it, and rename it over `path`, so a crash never leaves a torn index.
@@ -50,9 +50,11 @@ impl IndexStore for FileStore {
         std::fs::rename(self.temp(), &self.path).map_err(|e| io_err("replacing", &self.path, e))
     }
 
-    fn load(&mut self) -> Result<Option<Vec<u8>>, Error> {
-        match std::fs::read(&self.path) {
-            Ok(b) => Ok(Some(b)),
+    type Reader = ReadSource<BufReader<File>>;
+
+    fn open(&mut self) -> Result<Option<Self::Reader>, Error> {
+        match File::open(&self.path) {
+            Ok(f) => Ok(Some(ReadSource(BufReader::new(f)))),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(io_err("reading", &self.path, e)),
         }

@@ -1,11 +1,15 @@
-//! Plain-text arrivals board.
+//! Plain-text arrivals board, shared by every shell that prints one (the
+//! CLI, the ESP32's serial log).
 
-use std::fmt::Write;
+use alloc::format;
+use alloc::string::{String, ToString};
+use core::fmt::Write;
 
 use chrono::TimeZone;
 use chrono_tz::Tz;
-use oba_pocket_core::arrivals::round_minutes;
-use oba_pocket_core::{Arrival, ArrivalStatus};
+
+use crate::arrivals::round_minutes;
+use crate::{Arrival, ArrivalStatus};
 
 /// `2:07 PM` in the agency timezone.
 pub fn clock(t: i64, tz: Tz) -> String {
@@ -86,9 +90,9 @@ pub fn board(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ArrivalFrequency, TimeKind};
     use chrono::NaiveDate;
     use chrono_tz::America::Los_Angeles;
-    use oba_pocket_core::{ArrivalFrequency, TimeKind};
 
     /// 2026-11-30 14:00 PST.
     const NOW: i64 = 1_796_076_000;

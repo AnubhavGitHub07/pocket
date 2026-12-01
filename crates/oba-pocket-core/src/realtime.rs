@@ -1116,6 +1116,16 @@ mod tests {
                 .is_err()
         );
         assert_eq!(r, Realtime::default());
+
+        // Records from an earlier feed survive a later one failing.
+        r.decode_feed(&buf[..], |t| t.starts_with('T')).unwrap();
+        let first = r.clone();
+        assert!(!first.trip_updates.is_empty());
+        assert!(
+            r.decode_feed(&buf[..buf.len() - 1], |t| t.starts_with('T'))
+                .is_err()
+        );
+        assert_eq!(r, first);
     }
 
     #[test]

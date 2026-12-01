@@ -86,7 +86,7 @@ The core takes bytes in and returns arrivals. Each platform supplies its environ
 
 ```rust
 trait ByteSource  { fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error>; }
-trait IndexStore  { fn write_temp(..); fn commit(..); fn load(..) -> Vec<u8>; }
+trait IndexStore  { fn write_temp(..); fn commit(..); fn open(..) -> Option<impl ByteSource>; }
 trait Clock       { fn now_unix(&self) -> i64; }
 ```
 
@@ -249,7 +249,7 @@ A service is active on date *d* if:
 Pull scheduled stop-times whose scheduled time falls in a window **wider** than what we'll show, because real-time can move trips into or out of view:
 
 - Display window: `[t − minutesBefore, t + minutesAfter]`
-- Candidate window: pad the "before" side generously (e.g., an extra 30–60 min) so a bus scheduled 40 minutes ago that's running 45 minutes late is still considered. Pad the "after" side modestly for early-running trips.
+- Candidate window: `[t − minutesBefore − 30 min, t + minutesAfter + 10 min]`, OneBusAway's `runningLateWindow` and `runningEarlyWindow`. A bus scheduled up to 30 minutes before the display window can still be shown if it's running late, and one scheduled up to 10 minutes after it if it's running early. Trips outside the padding are never considered, however late or early they are, so OBA Pocket and OneBusAway show the same buses.
 
 For each active (service date, record) pair, compute absolute scheduled times:
 `scheduled = service_day_start(d) + arrival_secs / departure_secs`.

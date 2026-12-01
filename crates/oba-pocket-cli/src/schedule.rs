@@ -60,6 +60,11 @@ impl Schedule {
         })
     }
 
+    /// The current index's header.
+    pub fn header(&self) -> IndexHeader {
+        self.header
+    }
+
     /// Re-checks the static feed if [`CHECK_INTERVAL`] has passed since the
     /// last check, and replaces the index if the feed changed. Returns
     /// whether it did. On error the current index stays, and the next check

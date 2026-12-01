@@ -24,7 +24,7 @@ use oba_pocket_core::time::local_date;
 use oba_pocket_core::{Arrival, Index, StopFilter, TimeKind};
 use serde::Deserialize;
 
-use crate::render::clock;
+use oba_pocket_core::render::clock;
 
 #[derive(Debug, Clone, Args)]
 pub struct ParityArgs {

@@ -1,0 +1,21 @@
+# oba-pocket-esp32 configuration, compiled into the firmware.
+# Copy to cfg.toml (which git ignores) and fill in your Wi-Fi.
+#
+# The stops come from the schedule index (index.obax), which
+# `mise run index` builds from the repo's pocket.toml.
+
+[wifi]
+ssid = ""
+password = ""
+
+[feeds]
+# King County Metro, Seattle.
+trip_updates = "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb"
+vehicle_positions = "https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb"
+# Some agencies need an API key:
+# headers = { "x-api-key" = "..." }
+
+# OneBusAway's defaults.
+[window]
+minutes_before = 5
+minutes_after = 35
