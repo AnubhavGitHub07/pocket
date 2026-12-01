@@ -1,0 +1,729 @@
+//! The arrivals-and-departures engine.
+//!
+//! Mirrors the business logic behind OneBusAway's
+//! `arrivals-and-departures-for-stop`: find the scheduled visits near now on
+//! every active service date, attach real-time predictions, and keep the ones
+//! whose effective time falls in the display window.
+
+use alloc::vec::Vec;
+
+use chrono::{Datelike, Duration, NaiveDate};
+
+use crate::index::{Index, Service, StopTime};
+use crate::realtime::{
+    Realtime, StopRelationship, StopTimeEvent, StopTimeUpdate, TripRelationship, TripUpdate,
+};
+use crate::time::{local_date, service_day_start};
+
+/// Extra time before the display window to consider, so a very late bus
+/// scheduled long ago still shows up.
+pub const BEFORE_PADDING_SECS: i64 = 60 * 60;
+/// Extra time after the display window to consider, for early-running buses.
+pub const AFTER_PADDING_SECS: i64 = 30 * 60;
+/// Predictions older than this are ignored.
+pub const STALE_PREDICTION_SECS: i64 = 15 * 60;
+
+/// What to compute arrivals for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Query<'a> {
+    /// GTFS `stop_id`.
+    pub stop_id: &'a str,
+    /// Current unix time.
+    pub now: i64,
+    /// Show buses whose time is up to this many minutes in the past.
+    pub minutes_before: u32,
+    /// Show buses whose time is up to this many minutes in the future.
+    pub minutes_after: u32,
+}
+
+impl<'a> Query<'a> {
+    /// A query with OneBusAway's default window (5 minutes before, 35 after).
+    pub fn new(stop_id: &'a str, now: i64) -> Self {
+        Query {
+            stop_id,
+            now,
+            minutes_before: 5,
+            minutes_after: 35,
+        }
+    }
+}
+
+/// Whether the rider-facing time is the arrival or the departure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeKind {
+    Arrival,
+    Departure,
+}
+
+/// The state of this visit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrivalStatus {
+    /// Running (on schedule or with a prediction).
+    Scheduled,
+    /// The whole trip is canceled.
+    Canceled,
+    /// The trip runs but skips this stop.
+    Skipped,
+}
+
+/// One bus or train arriving at or departing from the stop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival<'a> {
+    pub stop_id: &'a str,
+    pub trip_id: &'a str,
+    pub route_id: &'a str,
+    /// `route_short_name`, falling back to `route_long_name`.
+    pub route_name: &'a str,
+    pub route_color: Option<&'a str>,
+    pub route_text_color: Option<&'a str>,
+    /// `stop_headsign` if present, else `trip_headsign`.
+    pub headsign: &'a str,
+    pub service_date: NaiveDate,
+    pub stop_sequence: u32,
+    pub scheduled_arrival: i64,
+    pub scheduled_departure: i64,
+    pub predicted_arrival: Option<i64>,
+    pub predicted_departure: Option<i64>,
+    pub vehicle_id: Option<&'a str>,
+    /// How many stops away the vehicle is, when a vehicle position is known.
+    pub stops_away: Option<u32>,
+    pub status: ArrivalStatus,
+    /// Which time riders care about: departure, except at a trip's last stop
+    /// or where there is no pickup.
+    pub kind: TimeKind,
+}
+
+impl Arrival<'_> {
+    /// Scheduled time of the rider-facing event.
+    pub fn scheduled_time(&self) -> i64 {
+        match self.kind {
+            TimeKind::Arrival => self.scheduled_arrival,
+            TimeKind::Departure => self.scheduled_departure,
+        }
+    }
+
+    /// Predicted time of the rider-facing event, if real-time data exists.
+    pub fn predicted_time(&self) -> Option<i64> {
+        match self.kind {
+            TimeKind::Arrival => self.predicted_arrival,
+            TimeKind::Departure => self.predicted_departure,
+        }
+    }
+
+    /// Predicted time if known, else scheduled.
+    pub fn effective_time(&self) -> i64 {
+        self.predicted_time().unwrap_or(self.scheduled_time())
+    }
+
+    /// True when the time comes from real-time data.
+    pub fn is_predicted(&self) -> bool {
+        self.predicted_time().is_some()
+    }
+
+    /// Seconds late (positive) or early (negative), when predicted.
+    pub fn deviation_secs(&self) -> Option<i64> {
+        self.predicted_time().map(|p| p - self.scheduled_time())
+    }
+
+    /// Whole minutes from `now` until the effective time, rounded to nearest.
+    pub fn minutes_away(&self, now: i64) -> i64 {
+        round_minutes(self.effective_time() - now)
+    }
+}
+
+/// Rounds seconds to the nearest whole minute (halves away from zero).
+pub fn round_minutes(secs: i64) -> i64 {
+    if secs >= 0 {
+        (secs + 30) / 60
+    } else {
+        -((-secs + 30) / 60)
+    }
+}
+
+/// Arrivals and departures at `query.stop_id`, sorted by effective time.
+pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Vec<Arrival<'a>> {
+    let Some(stop) = index.stop_index(query.stop_id) else {
+        return Vec::new();
+    };
+    let now = query.now;
+    let show_from = now - i64::from(query.minutes_before) * 60;
+    let show_to = now + i64::from(query.minutes_after) * 60;
+    let consider_from = show_from - BEFORE_PADDING_SECS;
+    let consider_to = show_to + AFTER_PADDING_SECS;
+
+    // 1. Scheduled candidates on every service date that could reach `now`:
+    //    today, tomorrow (for early trips), and as many days back as the
+    //    longest GTFS time (e.g. 25:30:00 reaches into the next day).
+    let today = local_date(now, index.timezone);
+    let days_back = i64::from(index.max_secs() / 86_400);
+    let mut candidates: Vec<Arrival<'a>> = Vec::new();
+    for offset in -days_back..=1 {
+        let date = today + Duration::days(offset);
+        let day_start = service_day_start(date, index.timezone);
+        for st in index.stop_times_for(stop) {
+            let trip = &index.trips[st.trip as usize];
+            if !is_active(&index.services[usize::from(trip.service)], date) {
+                continue;
+            }
+            let a = scheduled(index, st, date, day_start);
+            if (consider_from..=consider_to).contains(&a.scheduled_time()) {
+                candidates.push(a);
+            }
+        }
+    }
+
+    // 2. Attach real-time data. Like OneBusAway, a bus that already left
+    //    stays listed while it is inside the "before" window.
+    let mut out: Vec<Arrival<'a>> = Vec::with_capacity(candidates.len());
+    for i in 0..candidates.len() {
+        let mut a = candidates[i].clone();
+        if let Some(vp) = find_rt(&rt.vehicles, &candidates, i, now, |v| {
+            (&v.trip_id, v.start_date)
+        }) {
+            a.stops_away = vp
+                .current_stop_sequence
+                .and_then(|seq| a.stop_sequence.checked_sub(seq));
+            a.vehicle_id = vp.vehicle_id.as_deref();
+        }
+        if let Some(tu) = find_rt(&rt.trip_updates, &candidates, i, now, |t| {
+            (&t.trip_id, t.start_date)
+        }) {
+            apply_trip_update(&mut a, tu, now);
+        }
+        // 3. Keep what falls in the display window.
+        if (show_from..=show_to).contains(&a.effective_time()) {
+            out.push(a);
+        }
+    }
+
+    out.sort_by_key(|a| (a.effective_time(), a.trip_id));
+    out
+}
+
+/// True if `service` runs on `date`.
+fn is_active(service: &Service, date: NaiveDate) -> bool {
+    if service.removed.contains(&date) {
+        return false;
+    }
+    if service.added.contains(&date) {
+        return true;
+    }
+    let in_range = service.start_date.is_some_and(|s| s <= date)
+        && service.end_date.is_some_and(|e| date <= e);
+    let weekday_bit = 1u8 << date.weekday().num_days_from_monday();
+    in_range && service.weekdays & weekday_bit != 0
+}
+
+fn scheduled<'a>(
+    index: &'a Index,
+    st: &'a StopTime,
+    date: NaiveDate,
+    day_start: i64,
+) -> Arrival<'a> {
+    let trip = &index.trips[st.trip as usize];
+    let route = &index.routes[usize::from(trip.route)];
+    let kind = if st.has(StopTime::LAST_STOP) || st.has(StopTime::NO_PICKUP) {
+        TimeKind::Arrival
+    } else {
+        TimeKind::Departure
+    };
+    Arrival {
+        stop_id: &index.stops[usize::from(st.stop)].id,
+        trip_id: index.str(trip.id),
+        route_id: &route.id,
+        route_name: route.display_name(),
+        route_color: route.color.as_deref(),
+        route_text_color: route.text_color.as_deref(),
+        headsign: index.headsign(st),
+        service_date: date,
+        stop_sequence: st.stop_sequence,
+        scheduled_arrival: day_start + i64::from(st.arrival_secs),
+        scheduled_departure: day_start + i64::from(st.departure_secs),
+        predicted_arrival: None,
+        predicted_departure: None,
+        vehicle_id: None,
+        stops_away: None,
+        status: ArrivalStatus::Scheduled,
+        kind,
+    }
+}
+
+/// Finds the real-time record for `candidates[i]`, matching on
+/// (trip_id, start_date). A record without a start_date applies to the
+/// instance of that trip scheduled closest to `now`.
+fn find_rt<'r, T>(
+    records: &'r [T],
+    candidates: &[Arrival<'_>],
+    i: usize,
+    now: i64,
+    key: impl Fn(&T) -> (&str, Option<NaiveDate>),
+) -> Option<&'r T> {
+    let a = &candidates[i];
+    let closest_to_now = || {
+        let dist = |c: &Arrival<'_>| (c.scheduled_time() - now).abs();
+        !candidates.iter().any(|c| {
+            c.trip_id == a.trip_id && c.service_date != a.service_date && dist(c) < dist(a)
+        })
+    };
+    records.iter().find(|r| {
+        let (trip_id, start_date) = key(r);
+        trip_id == a.trip_id
+            && match start_date {
+                Some(d) => d == a.service_date,
+                None => closest_to_now(),
+            }
+    })
+}
+
+fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
+    if a.vehicle_id.is_none() {
+        a.vehicle_id = tu.vehicle_id.as_deref();
+    }
+    if tu.relationship == TripRelationship::Canceled {
+        a.status = ArrivalStatus::Canceled;
+        return;
+    }
+    if tu
+        .timestamp
+        .is_some_and(|ts| now - ts > STALE_PREDICTION_SECS)
+    {
+        return;
+    }
+
+    // Match our visit by stop_sequence; fall back to stop_id only for updates
+    // without a sequence.
+    let ours = tu.stop_time_updates.iter().find(|u| match u.stop_sequence {
+        Some(seq) => seq == a.stop_sequence,
+        None => u.stop_id.as_deref() == Some(a.stop_id),
+    });
+
+    if let Some(u) = ours {
+        match u.relationship {
+            StopRelationship::Skipped => a.status = ArrivalStatus::Skipped,
+            StopRelationship::NoData => {}
+            _ => {
+                let arr = event_delay(u.arrival, a.scheduled_arrival);
+                let dep = event_delay(u.departure, a.scheduled_departure);
+                if let Some(arr) = arr.or(dep) {
+                    a.predicted_arrival = Some(a.scheduled_arrival + arr);
+                }
+                if let Some(dep) = dep.or(arr) {
+                    a.predicted_departure = Some(a.scheduled_departure + dep);
+                }
+            }
+        }
+        return;
+    }
+
+    // Propagate from the latest earlier stop. A NO_DATA update there means we
+    // know nothing; a SKIPPED one carries no delay, so look further back.
+    // Absolute times at other stops can't become a delay without that stop's
+    // schedule, which the index doesn't keep, so only `delay` fields count.
+    let usable = |u: &&StopTimeUpdate| u.relationship != StopRelationship::Skipped;
+    let delay_of = |u: &StopTimeUpdate| match u.relationship {
+        StopRelationship::NoData => None,
+        _ => u
+            .departure
+            .and_then(|e| e.delay)
+            .or_else(|| u.arrival.and_then(|e| e.delay)),
+    };
+    let earlier = tu
+        .stop_time_updates
+        .iter()
+        .filter(|u| u.stop_sequence.is_some_and(|s| s < a.stop_sequence))
+        .filter(usable)
+        .max_by_key(|u| u.stop_sequence);
+    let delay = match earlier {
+        Some(u) => delay_of(u),
+        // Nothing at or before our stop. Feeds drop stops the bus has passed,
+        // and OneBusAway then applies the vehicle's current deviation (the
+        // first remaining update) to them, after any trip-level delay.
+        None => tu.delay.or_else(|| {
+            tu.stop_time_updates
+                .iter()
+                .filter(|u| u.stop_sequence.is_some_and(|s| s > a.stop_sequence))
+                .filter(usable)
+                .min_by_key(|u| u.stop_sequence)
+                .and_then(delay_of)
+        }),
+    };
+    if let Some(delay) = delay {
+        a.predicted_arrival = Some(a.scheduled_arrival + i64::from(delay));
+        a.predicted_departure = Some(a.scheduled_departure + i64::from(delay));
+    }
+}
+
+/// The delay an event implies: its absolute time minus `scheduled`, else its delay.
+fn event_delay(ev: Option<StopTimeEvent>, scheduled: i64) -> Option<i64> {
+    let ev = ev?;
+    ev.time.map(|t| t - scheduled).or(ev.delay.map(i64::from))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::build_index;
+    use crate::realtime::VehiclePosition;
+    use crate::testutil::{feed, stop};
+    use alloc::string::String;
+    use alloc::vec;
+
+    /// Midnight PST, Monday 2026-11-30: the service day start.
+    const MON: i64 = 1_796_025_600;
+    const H: i64 = 3600;
+    const M: i64 = 60;
+
+    fn index() -> Index {
+        build_index(&mut feed(), &[stop("S1", &[])]).unwrap()
+    }
+
+    fn d(y: i32, m: u32, day: u32) -> Option<NaiveDate> {
+        NaiveDate::from_ymd_opt(y, m, day)
+    }
+
+    fn ids<'a>(a: &[Arrival<'a>]) -> Vec<&'a str> {
+        a.iter().map(|x| x.trip_id).collect()
+    }
+
+    fn tu(trip: &str, stus: Vec<StopTimeUpdate>) -> TripUpdate {
+        TripUpdate {
+            trip_id: trip.into(),
+            start_date: d(2026, 11, 30),
+            timestamp: Some(MON + 8 * H),
+            stop_time_updates: stus,
+            ..Default::default()
+        }
+    }
+
+    fn stu(seq: u32, delay: Option<i32>, time: Option<i64>) -> StopTimeUpdate {
+        let ev = Some(StopTimeEvent { delay, time });
+        StopTimeUpdate {
+            stop_sequence: Some(seq),
+            stop_id: None,
+            arrival: ev,
+            departure: ev,
+            relationship: StopRelationship::Scheduled,
+        }
+    }
+
+    fn rt(updates: Vec<TripUpdate>) -> Realtime {
+        Realtime {
+            trip_updates: updates,
+            vehicles: vec![],
+        }
+    }
+
+    fn at<'a>(ix: &'a Index, r: &'a Realtime, now: i64) -> Vec<Arrival<'a>> {
+        arrivals(ix, r, &Query::new("S1", now))
+    }
+
+    fn find<'a, 'b>(a: &'b [Arrival<'a>], trip: &str) -> &'b Arrival<'a> {
+        a.iter().find(|x| x.trip_id == trip).unwrap()
+    }
+
+    #[test]
+    fn scheduled_arrivals_in_the_window_sorted_by_time() {
+        let ix = index();
+        let r = Realtime::default();
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(ids(&a), vec!["T1", "T3"]);
+        let t1 = &a[0];
+        assert_eq!(t1.scheduled_departure, MON + 8 * H + 10 * M);
+        assert_eq!(
+            t1.service_date,
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()
+        );
+        assert_eq!(t1.route_name, "1");
+        assert_eq!(t1.route_color, Some("FDB71A"));
+        assert_eq!(t1.headsign, "Downtown");
+        assert_eq!(t1.status, ArrivalStatus::Scheduled);
+        assert!(!t1.is_predicted());
+        assert_eq!(t1.minutes_away(MON + 8 * H), 10);
+    }
+
+    #[test]
+    fn window_honors_minutes_before_and_after() {
+        let ix = index();
+        let r = Realtime::default();
+        // 08:14 → T1 (08:10) is 4 min ago, inside the 5-minute "before" window.
+        assert_eq!(ids(&at(&ix, &r, MON + 8 * H + 14 * M)), vec!["T1", "T3"]);
+        // 08:16 → T1 is 6 min ago and drops out.
+        assert_eq!(ids(&at(&ix, &r, MON + 8 * H + 16 * M)), vec!["T3"]);
+        let q = Query {
+            minutes_after: 60,
+            ..Query::new("S1", MON + 8 * H)
+        };
+        assert_eq!(ids(&arrivals(&ix, &r, &q)), vec!["T1", "T3", "T2"]);
+    }
+
+    #[test]
+    fn calendar_exceptions_swap_service_on_holidays() {
+        let ix = index();
+        let r = Realtime::default();
+        let thanksgiving = MON - 4 * 24 * H;
+        assert_eq!(ids(&at(&ix, &r, thanksgiving + 8 * H)), Vec::<&str>::new());
+        assert_eq!(ids(&at(&ix, &r, thanksgiving + 9 * H + 55 * M)), vec!["T4"]);
+    }
+
+    #[test]
+    fn trips_past_midnight_belong_to_the_previous_service_day() {
+        let ix = index();
+        let r = Realtime::default();
+        // Tuesday 00:55 → Monday's 25:05 trip.
+        let a = at(&ix, &r, MON + 24 * H + 55 * M);
+        assert_eq!(ids(&a), vec!["T5"]);
+        assert_eq!(
+            a[0].service_date,
+            NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()
+        );
+        assert_eq!(a[0].scheduled_arrival, MON + 25 * H + 5 * M);
+        // Monday 00:55 → Sunday has no WK service, so nothing.
+        assert!(at(&ix, &r, MON + 55 * M).is_empty());
+    }
+
+    #[test]
+    fn rider_facing_time_kind() {
+        let ix = index();
+        let r = Realtime::default();
+        let q = Query {
+            minutes_after: 60,
+            ..Query::new("S1", MON + 8 * H + 12 * M)
+        };
+        let a = arrivals(&ix, &r, &q);
+        let t3 = find(&a, "T3");
+        assert_eq!(t3.kind, TimeKind::Departure);
+        assert_eq!(t3.scheduled_time(), MON + 8 * H + 15 * M);
+        assert_eq!(find(&a, "T2").kind, TimeKind::Departure); // first stop
+        let late = at(&ix, &r, MON + 24 * H + 55 * M);
+        assert_eq!(late[0].kind, TimeKind::Arrival); // last stop
+    }
+
+    #[test]
+    fn stop_headsign_and_long_name_fallbacks() {
+        let ix = index();
+        let r = Realtime::default();
+        let a = at(&ix, &r, MON + 8 * H);
+        let t3 = find(&a, "T3");
+        assert_eq!(t3.headsign, "Galaxy via 1st");
+        assert_eq!(t3.route_name, "Galaxy Express");
+    }
+
+    #[test]
+    fn direct_stop_time_update_delay() {
+        let ix = index();
+        let r = rt(vec![tu("T1", vec![stu(2, Some(120), None)])]);
+        let a = at(&ix, &r, MON + 8 * H);
+        let t1 = find(&a, "T1");
+        assert_eq!(t1.predicted_departure, Some(MON + 8 * H + 12 * M));
+        assert_eq!(t1.predicted_arrival, Some(MON + 8 * H + 12 * M));
+        assert_eq!(t1.deviation_secs(), Some(120));
+        assert_eq!(t1.minutes_away(MON + 8 * H), 12);
+    }
+
+    #[test]
+    fn absolute_time_wins_over_delay() {
+        let ix = index();
+        let r = rt(vec![tu(
+            "T1",
+            vec![stu(2, Some(120), Some(MON + 8 * H + 11 * M))],
+        )]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(
+            find(&a, "T1").predicted_departure,
+            Some(MON + 8 * H + 11 * M)
+        );
+    }
+
+    #[test]
+    fn matches_by_stop_id_when_sequence_is_absent() {
+        let ix = index();
+        let mut u = stu(0, Some(90), None);
+        u.stop_sequence = None;
+        u.stop_id = Some("S1".into());
+        let r = rt(vec![tu("T1", vec![u])]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(90));
+    }
+
+    #[test]
+    fn delay_propagates_forward_from_an_earlier_stop() {
+        let ix = index();
+        let r = rt(vec![tu("T1", vec![stu(1, Some(300), None)])]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(300));
+    }
+
+    #[test]
+    fn without_earlier_updates_the_first_later_one_applies_like_oba() {
+        // Feeds such as King County Metro's drop stops the bus has passed.
+        // OneBusAway then shows the passed stop with the vehicle's current
+        // deviation, i.e. the first remaining update's delay.
+        let ix = index();
+        let r = rt(vec![tu("T1", vec![stu(3, Some(300), None)])]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(300));
+    }
+
+    #[test]
+    fn trip_level_delay_beats_a_later_stop_update() {
+        let ix = index();
+        let mut u = tu("T1", vec![stu(3, Some(300), None)]);
+        u.delay = Some(60);
+        let r = rt(vec![u]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(60));
+    }
+
+    #[test]
+    fn trip_level_delay_is_the_fallback() {
+        let ix = index();
+        let mut u = tu("T1", vec![]);
+        u.delay = Some(-60);
+        let r = rt(vec![u]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(-60));
+    }
+
+    #[test]
+    fn a_very_late_bus_stays_in_view() {
+        let ix = index();
+        // T1 was scheduled at 08:10 but is 40 minutes late; at 08:40 it is due in 10.
+        let mut u = tu("T1", vec![stu(2, Some(40 * 60), None)]);
+        u.timestamp = Some(MON + 8 * H + 39 * M);
+        let r = rt(vec![u]);
+        let a = at(&ix, &r, MON + 8 * H + 40 * M);
+        assert_eq!(find(&a, "T1").minutes_away(MON + 8 * H + 40 * M), 10);
+    }
+
+    #[test]
+    fn an_early_bus_enters_the_window_and_a_late_one_leaves_it() {
+        let ix = index();
+        let r = rt(vec![
+            tu("T2", vec![stu(1, Some(-30 * 60), None)]),
+            tu("T3", vec![stu(6, Some(30 * 60), None)]),
+        ]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(ids(&a), vec!["T1", "T2"]);
+    }
+
+    #[test]
+    fn canceled_trips_are_shown_as_canceled() {
+        let ix = index();
+        let mut u = tu("T1", vec![stu(2, Some(120), None)]);
+        u.relationship = TripRelationship::Canceled;
+        let r = rt(vec![u]);
+        let a = at(&ix, &r, MON + 8 * H);
+        let t1 = find(&a, "T1");
+        assert_eq!(t1.status, ArrivalStatus::Canceled);
+        assert!(!t1.is_predicted());
+    }
+
+    #[test]
+    fn skipped_stops_are_shown_as_skipped() {
+        let ix = index();
+        let mut u = stu(2, None, None);
+        u.relationship = StopRelationship::Skipped;
+        let r = rt(vec![tu("T1", vec![stu(1, Some(60), None), u])]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").status, ArrivalStatus::Skipped);
+    }
+
+    #[test]
+    fn no_data_means_no_prediction_and_blocks_propagation() {
+        let ix = index();
+        let mut at_stop = stu(2, Some(60), None);
+        at_stop.relationship = StopRelationship::NoData;
+        let mut earlier = stu(1, Some(60), None);
+        earlier.relationship = StopRelationship::NoData;
+        let r = rt(vec![tu("T1", vec![at_stop]), tu("T3", vec![earlier])]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert!(!find(&a, "T1").is_predicted());
+        assert!(!find(&a, "T3").is_predicted());
+    }
+
+    #[test]
+    fn stale_predictions_are_ignored() {
+        let ix = index();
+        let mut u = tu("T1", vec![stu(2, Some(120), None)]);
+        u.timestamp = Some(MON + 7 * H);
+        let r = rt(vec![u]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert!(!find(&a, "T1").is_predicted());
+    }
+
+    #[test]
+    fn start_date_selects_the_service_day() {
+        let ix = index();
+        let mut wrong_day = tu("T1", vec![stu(2, Some(120), None)]);
+        wrong_day.start_date = d(2026, 11, 27);
+        let r = rt(vec![wrong_day]);
+        assert!(!find(&at(&ix, &r, MON + 8 * H), "T1").is_predicted());
+
+        let mut undated = tu("T1", vec![stu(2, Some(120), None)]);
+        undated.start_date = None;
+        let r = rt(vec![undated]);
+        assert!(find(&at(&ix, &r, MON + 8 * H), "T1").is_predicted());
+    }
+
+    #[test]
+    fn departed_buses_stay_in_the_before_window_like_oba() {
+        let ix = index();
+        let mut u = tu("T1", vec![stu(3, Some(120), None)]);
+        u.timestamp = Some(MON + 8 * H + 13 * M);
+        let r = Realtime {
+            trip_updates: vec![u],
+            vehicles: vec![VehiclePosition {
+                trip_id: "T1".into(),
+                start_date: d(2026, 11, 30),
+                current_stop_sequence: Some(3),
+                ..Default::default()
+            }],
+        };
+        // T1 left S1 at 08:12 (2 min late); at 08:14 it's 2 minutes ago.
+        let a = at(&ix, &r, MON + 8 * H + 14 * M);
+        let t1 = find(&a, "T1");
+        assert_eq!(t1.minutes_away(MON + 8 * H + 14 * M), -2);
+        assert_eq!(t1.stops_away, None);
+    }
+
+    #[test]
+    fn vehicle_positions_count_stops_away() {
+        let ix = index();
+        let vp = |trip: &str, seq: u32| VehiclePosition {
+            trip_id: trip.into(),
+            start_date: d(2026, 11, 30),
+            vehicle_id: Some(String::from("4326")),
+            current_stop_sequence: Some(seq),
+            stop_id: None,
+            timestamp: Some(MON + 8 * H),
+        };
+        let r = Realtime {
+            trip_updates: vec![tu("T3", vec![stu(5, Some(60), None)])],
+            vehicles: vec![vp("T1", 3), vp("T3", 5)],
+        };
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(ids(&a), vec!["T1", "T3"]);
+        let t3 = find(&a, "T3");
+        assert_eq!(t3.stops_away, Some(1));
+        assert_eq!(t3.vehicle_id, Some("4326"));
+        assert_eq!(find(&a, "T1").stops_away, None);
+    }
+
+    #[test]
+    fn unknown_stop_has_no_arrivals() {
+        let ix = index();
+        let r = Realtime::default();
+        assert!(arrivals(&ix, &r, &Query::new("S2", MON + 8 * H)).is_empty());
+    }
+
+    #[test]
+    fn rounds_minutes_to_nearest() {
+        assert_eq!(round_minutes(0), 0);
+        assert_eq!(round_minutes(29), 0);
+        assert_eq!(round_minutes(30), 1);
+        assert_eq!(round_minutes(89), 1);
+        assert_eq!(round_minutes(90), 2);
+        assert_eq!(round_minutes(-29), 0);
+        assert_eq!(round_minutes(-90), -2);
+    }
+}

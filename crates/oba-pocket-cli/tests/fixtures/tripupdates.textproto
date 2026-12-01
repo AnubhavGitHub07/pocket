@@ -1,0 +1,33 @@
+# Encoded to tripupdates.pb by regenerate.sh. "Now" in the tests is
+# 2026-11-30 14:00 PST (1796076000).
+header {
+  gtfs_realtime_version: "2.0"
+  timestamp: 1796075970
+}
+entity {
+  id: "e1"
+  trip_update {
+    trip { trip_id: "E-1" start_date: "20261130" route_id: "200" }
+    stop_time_update {
+      stop_sequence: 5
+      stop_id: "1000"
+      arrival { delay: 180 time: 1796076720 }
+      departure { delay: 180 time: 1796076720 }
+    }
+    vehicle { id: "4326" }
+    timestamp: 1796075960
+  }
+}
+entity {
+  id: "e2"
+  trip_update {
+    trip { trip_id: "E-2" start_date: "20261130" schedule_relationship: CANCELED }
+  }
+}
+entity {
+  id: "other-agency-trip"
+  trip_update {
+    trip { trip_id: "unrelated" }
+    stop_time_update { stop_sequence: 1 arrival { delay: 60 } }
+  }
+}

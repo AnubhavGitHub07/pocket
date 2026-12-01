@@ -1,0 +1,142 @@
+//! `pocket.toml`: which feeds to read and which stops to show.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub feeds: Feeds,
+    #[serde(default)]
+    pub window: Window,
+    pub stops: Vec<StopConfig>,
+}
+
+/// Feed locations. Each is an `http(s)://` URL or a local file path.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feeds {
+    /// The static GTFS zip.
+    #[serde(rename = "static")]
+    pub static_gtfs: String,
+    pub trip_updates: Option<String>,
+    pub vehicle_positions: Option<String>,
+    /// Extra HTTP headers sent with every request (e.g. API keys).
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Window {
+    pub minutes_before: u32,
+    pub minutes_after: u32,
+}
+
+impl Default for Window {
+    fn default() -> Self {
+        Window {
+            minutes_before: 5,
+            minutes_after: 35,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopConfig {
+    pub stop_id: String,
+    #[serde(default)]
+    pub routes: Vec<String>,
+}
+
+impl Config {
+    pub fn parse(text: &str) -> Result<Config> {
+        let config: Config = toml::from_str(text)?;
+        if config.stops.is_empty() {
+            bail!("add at least one [[stops]] entry");
+        }
+        Ok(config)
+    }
+
+    pub fn load(path: &Path) -> Result<Config> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("couldn't read config file {}", path.display()))?;
+        Config::parse(&text).with_context(|| format!("invalid config file {}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_a_full_config() {
+        let c = Config::parse(
+            r#"
+            [feeds]
+            static = "https://example.com/gtfs.zip"
+            trip_updates = "https://example.com/tu.pb"
+            vehicle_positions = "https://example.com/vp.pb"
+            headers = { "x-api-key" = "secret" }
+
+            [window]
+            minutes_before = 2
+            minutes_after = 60
+
+            [[stops]]
+            stop_id = "1000"
+            routes = ["100", "200"]
+
+            [[stops]]
+            stop_id = "1001"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(c.feeds.static_gtfs, "https://example.com/gtfs.zip");
+        assert_eq!(
+            c.feeds.trip_updates.as_deref(),
+            Some("https://example.com/tu.pb")
+        );
+        assert_eq!(c.feeds.headers["x-api-key"], "secret");
+        assert_eq!(
+            c.window,
+            Window {
+                minutes_before: 2,
+                minutes_after: 60
+            }
+        );
+        assert_eq!(c.stops[0].routes, ["100", "200"]);
+        assert!(c.stops[1].routes.is_empty());
+    }
+
+    #[test]
+    fn real_time_and_window_are_optional() {
+        let c = Config::parse("[feeds]\nstatic = \"g.zip\"\n[[stops]]\nstop_id = \"1\"\n").unwrap();
+        assert_eq!(c.feeds.trip_updates, None);
+        assert_eq!(c.window, Window::default());
+    }
+
+    #[test]
+    fn needs_at_least_one_stop() {
+        let err = Config::parse("stops = []\n[feeds]\nstatic = \"g.zip\"\n").unwrap_err();
+        assert!(err.to_string().contains("[[stops]]"), "{err}");
+    }
+
+    #[test]
+    fn rejects_typos() {
+        assert!(
+            Config::parse("[feeds]\nstatik = \"g.zip\"\n[[stops]]\nstop_id = \"1\"\n").is_err()
+        );
+    }
+
+    #[test]
+    fn the_example_config_parses() {
+        let text = include_str!("../../../pocket.example.toml");
+        let c = Config::parse(text).unwrap();
+        assert!(c.feeds.static_gtfs.starts_with("https://"));
+    }
+}

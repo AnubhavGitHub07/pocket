@@ -1,0 +1,22 @@
+[tools]
+rust = { version = "1.100.1", profile = "minimal", components = ["clippy", "rustfmt"], targets = ["thumbv7em-none-eabihf"] }
+
+[tasks.fmt]
+description = "Check formatting"
+run = "cargo fmt --all -- --check"
+
+[tasks.lint]
+description = "Clippy with warnings as errors"
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+
+[tasks.test]
+description = "Run all tests"
+run = "cargo test --workspace --locked"
+
+[tasks.nostd]
+description = "Prove oba-pocket-core builds without std on a bare-metal target"
+run = "cargo build -p oba-pocket-core --target thumbv7em-none-eabihf --locked"
+
+[tasks.ci]
+description = "Everything CI runs"
+depends = ["fmt", "lint", "test", "nostd"]
