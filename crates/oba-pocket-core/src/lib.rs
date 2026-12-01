@@ -7,8 +7,12 @@ extern crate alloc;
 
 pub mod csv;
 mod error;
+pub mod index;
 mod io;
+#[cfg(test)]
+mod testutil;
 pub mod time;
 
 pub use error::Error;
+pub use index::{GtfsSource, Index, StopFilter, build_index};
 pub use io::ByteSource;
