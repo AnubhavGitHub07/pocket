@@ -204,7 +204,8 @@ pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Ve
 impl Realtime {
     /// Decodes a GTFS-RT feed for `index`: keeps only trips that serve our
     /// stops, and of each trip's stop time updates only the ones the arrivals
-    /// engine can read for our stops (see [`retain_relevant_updates`]).
+    /// engine reads for our stops. A feed typically lists every remaining stop
+    /// of a trip, so this keeps ~3 updates of ~30.
     pub fn decode_feed_for(&mut self, buf: &[u8], index: &Index) -> Result<(), Error> {
         self.decode_feed_with(
             buf,
@@ -214,49 +215,65 @@ impl Realtime {
     }
 }
 
-/// Drops stop time updates that can't affect any of our stops' arrivals.
-///
-/// For each of the trip's visits to our stops the engine reads at most: the
-/// update for that visit, the latest earlier non-skipped update, and the
-/// first later non-skipped update. A feed typically lists every remaining
-/// stop of the trip, so this keeps ~3 of ~30.
-pub fn retain_relevant_updates(tu: &mut TripUpdate, index: &Index) {
-    let Some(trip) = index.trip_index(&tu.trip_id) else {
-        tu.stop_time_updates.clear();
-        tu.stop_time_updates.shrink_to_fit();
-        return;
-    };
-    let updates = &tu.stop_time_updates;
-    let usable = |u: &StopTimeUpdate| u.relationship != StopRelationship::Skipped;
-    let mut keep = alloc::vec![false; updates.len()];
-    for st in index.stop_times.iter().filter(|st| st.trip == trip) {
-        let seq = st.stop_sequence;
-        let stop_id = index.stops[usize::from(st.stop)].id.as_str();
-        let mut earlier: Option<(u32, usize)> = None;
-        let mut later: Option<(u32, usize)> = None;
-        for (i, u) in updates.iter().enumerate() {
-            match u.stop_sequence {
-                // Same matching rule as `apply_trip_update`.
-                Some(s) if s == seq => keep[i] = true,
-                None if u.stop_id.as_deref() == Some(stop_id) => keep[i] = true,
-                // Latest usable update before our stop.
-                Some(s) if s < seq && usable(u) && earlier.is_none_or(|(b, _)| s > b) => {
-                    earlier = Some((s, i));
-                }
-                // First usable update after it.
-                Some(s) if s > seq && usable(u) && later.is_none_or(|(b, _)| s < b) => {
-                    later = Some((s, i));
-                }
-                _ => {}
-            }
-        }
-        for (_, i) in earlier.into_iter().chain(later) {
+/// The stop time updates the engine reads for one visit, as indices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Relevant {
+    /// The update for this visit: matched by stop_sequence, or by stop_id for
+    /// updates without a sequence.
+    ours: Option<usize>,
+    /// The latest earlier non-skipped update (the last one, if several share
+    /// that sequence).
+    earlier: Option<usize>,
+    /// The first later non-skipped update.
+    later: Option<usize>,
+}
+
+/// The single source of the engine's update-selection rules, shared by
+/// [`apply_trip_update`] and [`retain_relevant_updates`] so they can't drift.
+fn relevant_updates(updates: &[StopTimeUpdate], stop_sequence: u32, stop_id: &str) -> Relevant {
+    let ours = updates.iter().position(|u| match u.stop_sequence {
+        Some(seq) => seq == stop_sequence,
+        None => u.stop_id.as_deref() == Some(stop_id),
+    });
+    let usable = |(_, u): &(usize, &StopTimeUpdate)| u.relationship != StopRelationship::Skipped;
+    let seq = |(_, u): &(usize, &StopTimeUpdate)| u.stop_sequence;
+    let earlier = updates
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| u.stop_sequence.is_some_and(|s| s < stop_sequence))
+        .filter(usable)
+        .max_by_key(seq)
+        .map(|(i, _)| i);
+    let later = updates
+        .iter()
+        .enumerate()
+        .filter(|(_, u)| u.stop_sequence.is_some_and(|s| s > stop_sequence))
+        .filter(usable)
+        .min_by_key(seq)
+        .map(|(i, _)| i);
+    Relevant {
+        ours,
+        earlier,
+        later,
+    }
+}
+
+/// Drops stop time updates that can't affect any of our stops' arrivals:
+/// everything [`relevant_updates`] doesn't select for one of the trip's
+/// visits to our stops.
+fn retain_relevant_updates(tu: &mut TripUpdate, index: &Index) {
+    let trip = index.trip_index(&tu.trip_id);
+    let mut keep = alloc::vec![false; tu.stop_time_updates.len()];
+    for st in index.stop_times.iter().filter(|st| Some(st.trip) == trip) {
+        let stop_id = &index.stops[usize::from(st.stop)].id;
+        let r = relevant_updates(&tu.stop_time_updates, st.stop_sequence, stop_id);
+        for i in [r.ours, r.earlier, r.later].into_iter().flatten() {
             keep[i] = true;
         }
     }
-    let mut flags = keep.iter();
+    let mut keep = keep.into_iter();
     tu.stop_time_updates
-        .retain(|_| *flags.next().expect("one flag per update"));
+        .retain(|_| keep.next().unwrap_or(false));
     tu.stop_time_updates.shrink_to_fit();
 }
 
@@ -350,14 +367,10 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
         return;
     }
 
-    // Match our visit by stop_sequence; fall back to stop_id only for updates
-    // without a sequence.
-    let ours = tu.stop_time_updates.iter().find(|u| match u.stop_sequence {
-        Some(seq) => seq == a.stop_sequence,
-        None => u.stop_id.as_deref() == Some(a.stop_id),
-    });
+    let updates = &tu.stop_time_updates;
+    let r = relevant_updates(updates, a.stop_sequence, a.stop_id);
 
-    if let Some(u) = ours {
+    if let Some(u) = r.ours.map(|i| &updates[i]) {
         match u.relationship {
             StopRelationship::Skipped => a.status = ArrivalStatus::Skipped,
             StopRelationship::NoData => {}
@@ -379,7 +392,6 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
     // know nothing; a SKIPPED one carries no delay, so look further back.
     // Absolute times at other stops can't become a delay without that stop's
     // schedule, which the index doesn't keep, so only `delay` fields count.
-    let usable = |u: &&StopTimeUpdate| u.relationship != StopRelationship::Skipped;
     let delay_of = |u: &StopTimeUpdate| match u.relationship {
         StopRelationship::NoData => None,
         _ => u
@@ -387,25 +399,14 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
             .and_then(|e| e.delay)
             .or_else(|| u.arrival.and_then(|e| e.delay)),
     };
-    let earlier = tu
-        .stop_time_updates
-        .iter()
-        .filter(|u| u.stop_sequence.is_some_and(|s| s < a.stop_sequence))
-        .filter(usable)
-        .max_by_key(|u| u.stop_sequence);
-    let delay = match earlier {
-        Some(u) => delay_of(u),
+    let delay = match r.earlier {
+        Some(i) => delay_of(&updates[i]),
         // Nothing at or before our stop. Feeds drop stops the bus has passed,
         // and OneBusAway then applies the vehicle's current deviation (the
         // first remaining update) to them, after any trip-level delay.
-        None => tu.delay.or_else(|| {
-            tu.stop_time_updates
-                .iter()
-                .filter(|u| u.stop_sequence.is_some_and(|s| s > a.stop_sequence))
-                .filter(usable)
-                .min_by_key(|u| u.stop_sequence)
-                .and_then(delay_of)
-        }),
+        None => tu
+            .delay
+            .or_else(|| r.later.and_then(|i| delay_of(&updates[i]))),
     };
     if let Some(delay) = delay {
         a.predicted_arrival = Some(a.scheduled_arrival + i64::from(delay));
@@ -464,6 +465,11 @@ mod tests {
             departure: ev,
             relationship: StopRelationship::Scheduled,
         }
+    }
+
+    fn with_rel(mut u: StopTimeUpdate, relationship: StopRelationship) -> StopTimeUpdate {
+        u.relationship = relationship;
+        u
     }
 
     fn rt(updates: Vec<TripUpdate>) -> Realtime {
@@ -784,11 +790,7 @@ mod tests {
         assert_eq!(seqs(&u), vec![Some(1), Some(2), Some(3)]);
 
         // Skipped neighbours don't count; the next usable ones are kept.
-        let skipped = |seq| {
-            let mut x = stu(seq, None, None);
-            x.relationship = StopRelationship::Skipped;
-            x
-        };
+        let skipped = |seq| with_rel(stu(seq, None, None), StopRelationship::Skipped);
         let mut u = tu(
             "T3",
             vec![
@@ -817,12 +819,7 @@ mod tests {
         let by_id = |id: &str| StopTimeUpdate {
             stop_sequence: None,
             stop_id: Some(id.into()),
-            arrival: Some(StopTimeEvent {
-                delay: Some(30),
-                time: None,
-            }),
-            departure: None,
-            relationship: StopRelationship::Scheduled,
+            ..stu(0, Some(30), None)
         };
         let mut u = tu("T1", vec![by_id("S3"), by_id("S1"), by_id("S2")]);
         retain_relevant_updates(&mut u, &ix);
@@ -837,10 +834,8 @@ mod tests {
     #[test]
     fn pruning_never_changes_arrivals() {
         let ix = build_index(&mut feed(), &[stop("S1", &[]), stop("S2", &[])]).unwrap();
-        let mut skip = stu(3, None, None);
-        skip.relationship = StopRelationship::Skipped;
-        let mut no_data = stu(1, Some(60), None);
-        no_data.relationship = StopRelationship::NoData;
+        let skip = with_rel(stu(3, None, None), StopRelationship::Skipped);
+        let no_data = with_rel(stu(1, Some(60), None), StopRelationship::NoData);
         let mut with_trip_delay = tu("T3", vec![stu(7, Some(400), None)]);
         with_trip_delay.delay = Some(-30);
         let updates = vec![
@@ -869,6 +864,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn pruning_keeps_the_same_update_the_engine_reads_when_sequences_repeat() {
+        let ix = index();
+        // Two updates claim sequence 1; the engine carries the later one forward.
+        let updates = vec![tu(
+            "T1",
+            vec![stu(1, Some(60), None), stu(1, Some(600), None)],
+        )];
+        let full = rt(updates.clone());
+        let mut pruned = rt(updates);
+        retain_relevant_updates(&mut pruned.trip_updates[0], &ix);
+        let q = Query::new("S1", MON + 8 * H);
+        assert_eq!(
+            find(&arrivals(&ix, &full, &q), "T1").deviation_secs(),
+            Some(600)
+        );
+        assert_eq!(arrivals(&ix, &full, &q), arrivals(&ix, &pruned, &q));
     }
 
     #[test]
