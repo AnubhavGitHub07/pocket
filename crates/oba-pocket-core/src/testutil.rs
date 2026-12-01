@@ -95,6 +95,7 @@ pub fn stop(id: &str, routes: &[&str]) -> StopFilter {
     StopFilter {
         stop_id: id.into(),
         routes: routes.iter().map(|r| String::from(*r)).collect::<Vec<_>>(),
+        title: None,
     }
 }
 

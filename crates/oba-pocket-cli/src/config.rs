@@ -51,6 +51,9 @@ pub struct StopConfig {
     pub stop_id: String,
     #[serde(default)]
     pub routes: Vec<String>,
+    /// Shown instead of the stop's GTFS name, e.g. to tell apart the stops
+    /// on either side of a street.
+    pub title: Option<String>,
 }
 
 impl Config {
@@ -93,6 +96,7 @@ mod tests {
 
             [[stops]]
             stop_id = "1001"
+            title = "Main St (northbound)"
             "#,
         )
         .unwrap();
@@ -111,6 +115,8 @@ mod tests {
         );
         assert_eq!(c.stops[0].routes, ["100", "200"]);
         assert!(c.stops[1].routes.is_empty());
+        assert_eq!(c.stops[0].title, None);
+        assert_eq!(c.stops[1].title.as_deref(), Some("Main St (northbound)"));
     }
 
     #[test]

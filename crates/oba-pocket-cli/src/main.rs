@@ -8,6 +8,7 @@ mod index_cache;
 mod json;
 mod parity;
 mod schedule;
+mod screen_png;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use oba_pocket_core::screen::Board;
 use oba_pocket_core::{Index, Realtime, StopFilter, arrivals, render};
 
 use crate::config::Config;
@@ -56,6 +58,14 @@ enum Command {
         /// Where to write the index (`.obax`).
         path: PathBuf,
     },
+    /// Draw the e-ink board (250x122 tricolor) the ESP32 shows to a PNG.
+    Screen {
+        /// Where to write the PNG.
+        path: PathBuf,
+        /// Scale each panel pixel up by this much.
+        #[arg(long, default_value = "3", value_parser = clap::value_parser!(u32).range(1..=32))]
+        scale: u32,
+    },
 }
 
 fn main() {
@@ -80,6 +90,7 @@ fn run(cli: Cli) -> Result<()> {
         .map(|s| StopFilter {
             stop_id: s.stop_id.clone(),
             routes: s.routes.clone(),
+            title: s.title.clone(),
         })
         .collect();
     let started = Instant::now();
@@ -110,12 +121,24 @@ fn run(cli: Cli) -> Result<()> {
     }
 
     let window = (config.window.minutes_before, config.window.minutes_after);
-    if let Some(Command::Parity(args)) = &cli.command {
+    // The one-shot commands work from a single snapshot of arrivals.
+    if let Some(command) = &cli.command {
         let index = &schedule.index;
         let now = cli.now.unwrap_or_else(unix_now);
         let realtime = fetch_realtime(&config, index);
         let per_stop = arrivals::for_stops(index, &realtime, now, window.0, window.1);
-        return parity::run(args, index, &filters, &per_stop, now, window);
+        match command {
+            Command::Parity(args) => {
+                return parity::run(args, index, &filters, &per_stop, now, window);
+            }
+            Command::Screen { path, scale } => {
+                let frame = Board::for_index(index, &per_stop, now, window.1).draw(now, false);
+                screen_png::write(&frame, *scale, path)?;
+                eprintln!("Wrote {}", path.display());
+                return Ok(());
+            }
+            Command::ExportIndex { .. } => unreachable!("handled above"),
+        }
     }
 
     let mut previous = Realtime::default();

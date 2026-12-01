@@ -13,9 +13,14 @@ use crate::{Arrival, ArrivalStatus};
 
 /// `2:07 PM` in the agency timezone.
 pub fn clock(t: i64, tz: Tz) -> String {
+    format_time(t, tz, "%-I:%M %p")
+}
+
+/// `t` in the agency timezone, formatted with chrono's `fmt`.
+pub(crate) fn format_time(t: i64, tz: Tz, fmt: &str) -> String {
     tz.timestamp_opt(t, 0)
         .single()
-        .map(|dt| dt.format("%-I:%M %p").to_string())
+        .map(|dt| dt.format(fmt).to_string())
         .unwrap_or_else(|| "--:--".into())
 }
 

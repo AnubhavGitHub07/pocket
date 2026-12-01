@@ -103,6 +103,7 @@ mod tests {
             filters: vec![StopFilter {
                 stop_id: "1000".into(),
                 routes: vec![],
+                title: None,
             }],
         }
     }
