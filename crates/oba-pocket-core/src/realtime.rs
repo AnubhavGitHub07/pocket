@@ -1,17 +1,17 @@
 //! GTFS-RT decoding.
 //!
-//! A small hand-written protobuf reader walks the `FeedMessage`, peeks at each
-//! entity's trip ID without allocating, and fully decodes only the entities
-//! whose trip serves one of our stops. Everything else is skipped by its
-//! length prefix, so a multi-megabyte feed costs almost nothing to filter.
+//! A small hand-written protobuf reader streams the `FeedMessage`, buffering
+//! one entity at a time. It peeks at each entity's trip ID without allocating
+//! and fully decodes only the entities whose trip serves one of our stops, so
+//! a multi-megabyte feed costs a few KB of RAM to filter.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use chrono::NaiveDate;
 
-use crate::Error;
-use crate::time::parse_gtfs_date;
+use crate::time::{parse_gtfs_date, parse_gtfs_time};
+use crate::{ByteSource, Error};
 
 /// `TripDescriptor.schedule_relationship`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -61,6 +61,9 @@ pub struct StopTimeUpdate {
 pub struct TripUpdate {
     pub trip_id: String,
     pub start_date: Option<NaiveDate>,
+    /// `start_time` in seconds since the start of the service day: which
+    /// instance of a frequency-based trip this is.
+    pub start_time: Option<u32>,
     pub relationship: TripRelationship,
     pub vehicle_id: Option<String>,
     /// The update's own timestamp, else the feed header's.
@@ -74,6 +77,8 @@ pub struct TripUpdate {
 pub struct VehiclePosition {
     pub trip_id: String,
     pub start_date: Option<NaiveDate>,
+    /// `start_time` in seconds since the start of the service day.
+    pub start_time: Option<u32>,
     pub vehicle_id: Option<String>,
     pub current_stop_sequence: Option<u32>,
     pub stop_id: Option<String>,
@@ -88,40 +93,147 @@ pub struct Realtime {
     pub vehicles: Vec<VehiclePosition>,
 }
 
+/// How long a trip's last real-time record keeps applying after the trip drops
+/// out of the feed, like OneBusAway's `_predictionCacheMaxOffset` in
+/// `BlockLocationServiceImpl`.
+pub const CARRY_FORWARD_SECS: i64 = 5 * 60;
+
+impl Realtime {
+    /// Carries records from the previous poll forward for trip instances
+    /// missing from this one, if they are at most [`CARRY_FORWARD_SECS`] old
+    /// at `now`.
+    ///
+    /// Feeds drop trips briefly (OneBusAway keeps predicting them from the
+    /// vehicle's last known deviation). The core holds no state, so
+    /// long-running platforms keep the previous snapshot and call this after
+    /// decoding the new one. Records without a timestamp aren't carried,
+    /// since their age is unknown.
+    pub fn merge_previous(&mut self, prev: Realtime, now: i64) {
+        carry_forward(&mut self.trip_updates, prev.trip_updates, now, |t| {
+            (&t.trip_id, t.start_date, t.start_time, t.timestamp)
+        });
+        carry_forward(&mut self.vehicles, prev.vehicles, now, |v| {
+            (&v.trip_id, v.start_date, v.start_time, v.timestamp)
+        });
+    }
+}
+
+/// Appends the records of `prev` whose trip instance isn't in `current` and
+/// that are recent at `now`. `key` gives a record's trip instance and timestamp.
+fn carry_forward<T>(
+    current: &mut Vec<T>,
+    prev: Vec<T>,
+    now: i64,
+    key: impl Fn(&T) -> (&str, Option<NaiveDate>, Option<u32>, Option<i64>),
+) {
+    type Instance<'a> = (&'a str, Option<NaiveDate>, Option<u32>);
+    fn instance<'t, T>(
+        key: &impl Fn(&T) -> (&str, Option<NaiveDate>, Option<u32>, Option<i64>),
+        t: &'t T,
+    ) -> Instance<'t> {
+        let (trip, date, time, _) = key(t);
+        (trip, date, time)
+    }
+    let mut have: Vec<usize> = (0..current.len()).collect();
+    have.sort_unstable_by(|&a, &b| instance(&key, &current[a]).cmp(&instance(&key, &current[b])));
+    let carried: Vec<T> = prev
+        .into_iter()
+        .filter(|t| {
+            // Both ways: a timestamp from the future (a clock behind the
+            // feed's) mustn't keep a record alive indefinitely.
+            let recent = key(t)
+                .3
+                .is_some_and(|ts| (now - ts).abs() <= CARRY_FORWARD_SECS);
+            recent
+                && have
+                    .binary_search_by(|&i| instance(&key, &current[i]).cmp(&instance(&key, t)))
+                    .is_err()
+        })
+        .collect();
+    current.extend(carried);
+}
+
+/// Largest feed entity the streaming decoder will buffer. Real trip updates
+/// and vehicle positions are a few KB; bigger entities (a huge alert, say)
+/// are skipped without being read into memory.
+pub const MAX_ENTITY_BYTES: usize = 256 * 1024;
+
 impl Realtime {
     /// Decodes a GTFS-RT `FeedMessage` and keeps entities whose trip ID
     /// satisfies `wanted`. Call once per feed (trip updates, vehicle
     /// positions) to merge them.
-    pub fn decode_feed(&mut self, buf: &[u8], wanted: impl Fn(&str) -> bool) -> Result<(), Error> {
-        self.decode_feed_with(buf, wanted, |_| {})
+    ///
+    /// The feed is streamed: only one entity is held in memory at a time, so
+    /// `src` can be an HTTP body far larger than the available RAM.
+    pub fn decode_feed(
+        &mut self,
+        src: impl ByteSource,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<(), Error> {
+        self.decode_feed_with(src, wanted, |_| {})
     }
 
     /// Like [`decode_feed`](Self::decode_feed), calling `refine` on each kept
     /// trip update as soon as it is decoded (to prune it before the next one).
+    ///
+    /// The header's timestamp is the fallback for records without their own.
+    /// Encoders write the header first, so `refine` normally sees it; if the
+    /// header comes later on the wire, it is filled in once it arrives.
     pub fn decode_feed_with(
         &mut self,
-        buf: &[u8],
+        src: impl ByteSource,
         wanted: impl Fn(&str) -> bool,
         refine: impl Fn(&mut TripUpdate),
     ) -> Result<(), Error> {
-        // The header may come after the entities on the wire, so find it first.
-        let mut header_ts = None;
-        let mut r = Pb::new(buf);
-        while let Some((field, wire)) = r.key()? {
-            match (field, wire) {
-                (1, LEN) => header_ts = decode_header(r.bytes()?)?,
-                _ => r.skip(wire)?,
+        let (first_tu, first_vp) = (self.trip_updates.len(), self.vehicles.len());
+        // A feed that fails partway contributes nothing, not a partial set
+        // of trips.
+        let header_ts = match self.decode_stream(src, &wanted, &refine) {
+            Ok(ts) => ts,
+            Err(e) => {
+                self.trip_updates.truncate(first_tu);
+                self.vehicles.truncate(first_vp);
+                return Err(e);
             }
-        }
-
-        let mut r = Pb::new(buf);
-        while let Some((field, wire)) = r.key()? {
-            match (field, wire) {
-                (2, LEN) => self.decode_entity(r.bytes()?, header_ts, &wanted, &refine)?,
-                _ => r.skip(wire)?,
+        };
+        if let Some(ts) = header_ts {
+            for tu in &mut self.trip_updates[first_tu..] {
+                tu.timestamp.get_or_insert(ts);
+            }
+            for vp in &mut self.vehicles[first_vp..] {
+                vp.timestamp.get_or_insert(ts);
             }
         }
         Ok(())
+    }
+
+    /// Decodes the feed's entities onto `self` and returns the header's
+    /// timestamp.
+    fn decode_stream(
+        &mut self,
+        src: impl ByteSource,
+        wanted: &impl Fn(&str) -> bool,
+        refine: &impl Fn(&mut TripUpdate),
+    ) -> Result<Option<i64>, Error> {
+        let mut header_ts = None;
+        let mut r = StreamPb::new(src);
+        let mut entity = Vec::new();
+        while let Some((field, wire)) = r.key()? {
+            match (field, wire) {
+                (1, LEN) => {
+                    if r.message(&mut entity)? {
+                        header_ts = decode_header(&entity)?;
+                    }
+                }
+                (2, LEN) => {
+                    if r.message(&mut entity)? {
+                        self.decode_entity(&entity, header_ts, wanted, refine)?;
+                    }
+                }
+                _ => r.skip(wire)?,
+            }
+        }
+        Ok(header_ts)
     }
 
     fn decode_entity(
@@ -156,6 +268,127 @@ impl Realtime {
         }
         Ok(())
     }
+}
+
+/// Protobuf reader for the top level of a `FeedMessage`, pulling bytes from a
+/// [`ByteSource`] through a small buffer.
+struct StreamPb<S> {
+    src: S,
+    buf: Vec<u8>,
+    pos: usize,
+    len: usize,
+}
+
+impl<S: ByteSource> StreamPb<S> {
+    const BUF: usize = 2048;
+
+    fn new(src: S) -> Self {
+        StreamPb {
+            src,
+            buf: alloc::vec![0; Self::BUF],
+            pos: 0,
+            len: 0,
+        }
+    }
+
+    /// Makes at least one byte available. Returns `false` at end of input.
+    fn fill(&mut self) -> Result<bool, Error> {
+        if self.pos == self.len {
+            self.pos = 0;
+            self.len = self.src.read(&mut self.buf)?;
+        }
+        Ok(self.len > 0)
+    }
+
+    fn byte(&mut self) -> Result<u8, Error> {
+        if !self.fill()? {
+            return Err(Error::Protobuf("truncated varint"));
+        }
+        self.pos += 1;
+        Ok(self.buf[self.pos - 1])
+    }
+
+    fn varint(&mut self) -> Result<u64, Error> {
+        let mut v: u64 = 0;
+        for shift in (0..64).step_by(7) {
+            let b = self.byte()?;
+            v |= u64::from(b & 0x7F) << shift;
+            if b & 0x80 == 0 {
+                return Ok(v);
+            }
+        }
+        Err(Error::Protobuf("varint too long"))
+    }
+
+    /// Next field key, or `None` at the end of the input.
+    fn key(&mut self) -> Result<Option<(u32, u8)>, Error> {
+        if !self.fill()? {
+            return Ok(None);
+        }
+        split_key(self.varint()?).map(Some)
+    }
+
+    fn len_prefix(&mut self) -> Result<usize, Error> {
+        usize::try_from(self.varint()?).map_err(|_| Error::Protobuf("length too large"))
+    }
+
+    /// Reads a length-delimited field into `out`, replacing its contents.
+    /// A field longer than [`MAX_ENTITY_BYTES`] is skipped instead, returning
+    /// `false`; a corrupt length still fails once the input runs out.
+    fn message(&mut self, out: &mut Vec<u8>) -> Result<bool, Error> {
+        let mut n = self.len_prefix()?;
+        if n > MAX_ENTITY_BYTES {
+            self.discard(n as u64)?;
+            return Ok(false);
+        }
+        out.clear();
+        out.reserve(n);
+        while n > 0 {
+            if !self.fill()? {
+                return Err(Error::Protobuf("truncated field"));
+            }
+            let take = n.min(self.len - self.pos);
+            out.extend_from_slice(&self.buf[self.pos..self.pos + take]);
+            self.pos += take;
+            n -= take;
+        }
+        Ok(true)
+    }
+
+    /// Discards `n` bytes without buffering them.
+    fn discard(&mut self, mut n: u64) -> Result<(), Error> {
+        while n > 0 {
+            if !self.fill()? {
+                return Err(Error::Protobuf("truncated field"));
+            }
+            let take = (self.len - self.pos).min(usize::try_from(n).unwrap_or(usize::MAX));
+            self.pos += take;
+            n -= take as u64;
+        }
+        Ok(())
+    }
+
+    fn skip(&mut self, wire: u8) -> Result<(), Error> {
+        match wire {
+            VARINT => self.varint().map(drop),
+            I64 => self.discard(8),
+            LEN => {
+                let n = self.varint()?;
+                self.discard(n)
+            }
+            I32 => self.discard(4),
+            _ => Err(Error::Protobuf("unsupported wire type")),
+        }
+    }
+}
+
+/// Splits a field key into (field number, wire type).
+fn split_key(k: u64) -> Result<(u32, u8), Error> {
+    let field = u32::try_from(k >> 3).map_err(|_| Error::Protobuf("field number too large"))?;
+    if field == 0 {
+        return Err(Error::Protobuf("field number 0"));
+    }
+    Ok((field, (k & 7) as u8))
 }
 
 const VARINT: u8 = 0;
@@ -195,13 +428,7 @@ impl<'a> Pb<'a> {
         if self.pos >= self.buf.len() {
             return Ok(None);
         }
-        let k = self.varint()?;
-        let field = u32::try_from(k >> 3).map_err(|_| Error::Protobuf("field number too large"))?;
-        let wire = (k & 7) as u8;
-        if field == 0 {
-            return Err(Error::Protobuf("field number 0"));
-        }
-        Ok(Some((field, wire)))
+        split_key(self.varint()?).map(Some)
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
@@ -298,6 +525,7 @@ fn peek_trip_id(buf: &[u8]) -> Result<Option<&str>, Error> {
 struct TripDescriptor {
     trip_id: String,
     start_date: Option<NaiveDate>,
+    start_time: Option<u32>,
     relationship: TripRelationship,
 }
 
@@ -309,6 +537,10 @@ fn decode_trip_descriptor(buf: &[u8]) -> Result<TripDescriptor, Error> {
             1 => {
                 expect(wire, LEN)?;
                 t.trip_id = r.string()?;
+            }
+            2 => {
+                expect(wire, LEN)?;
+                t.start_time = parse_gtfs_time(r.str()?);
             }
             3 => {
                 expect(wire, LEN)?;
@@ -415,6 +647,7 @@ fn decode_trip_update(buf: &[u8]) -> Result<TripUpdate, Error> {
                 let t = decode_trip_descriptor(r.bytes()?)?;
                 tu.trip_id = t.trip_id;
                 tu.start_date = t.start_date;
+                tu.start_time = t.start_time;
                 tu.relationship = t.relationship;
             }
             2 => {
@@ -450,6 +683,7 @@ fn decode_vehicle(buf: &[u8]) -> Result<VehiclePosition, Error> {
                 let t = decode_trip_descriptor(r.bytes()?)?;
                 vp.trip_id = t.trip_id;
                 vp.start_date = t.start_date;
+                vp.start_time = t.start_time;
             }
             3 => {
                 expect(wire, VARINT)?;
@@ -516,6 +750,7 @@ mod tests {
             vec![TripUpdate {
                 trip_id: "T1".into(),
                 start_date: date(2026, 11, 30),
+                start_time: None,
                 relationship: TripRelationship::Scheduled,
                 vehicle_id: Some("4326".into()),
                 timestamp: Some(1_796_099_860),
@@ -581,6 +816,34 @@ mod tests {
         let r = decode(&buf);
         assert_eq!(r.trip_updates.len(), 1);
         assert_eq!(r.trip_updates[0].trip_id, "T2");
+    }
+
+    #[test]
+    fn decodes_trip_start_times() {
+        let mut t = rt::trip("T1", Some("20261130"));
+        t.start_time = Some("25:20:00".into());
+        let buf = rt::encode(
+            1,
+            vec![
+                rt::trip_update_entity(
+                    "a",
+                    rt::TripUpdate {
+                        trip: Some(t.clone()),
+                        ..Default::default()
+                    },
+                ),
+                rt::vehicle_entity(
+                    "v",
+                    rt::VehiclePosition {
+                        trip: Some(t),
+                        ..Default::default()
+                    },
+                ),
+            ],
+        );
+        let r = decode(&buf);
+        assert_eq!(r.trip_updates[0].start_time, Some(25 * 3600 + 20 * 60));
+        assert_eq!(r.vehicles[0].start_time, Some(25 * 3600 + 20 * 60));
     }
 
     #[test]
@@ -662,6 +925,7 @@ mod tests {
             vec![VehiclePosition {
                 trip_id: "T1".into(),
                 start_date: date(2026, 11, 30),
+                start_time: None,
                 vehicle_id: Some("4326".into()),
                 current_stop_sequence: Some(17),
                 stop_id: Some("S1".into()),
@@ -693,9 +957,202 @@ mod tests {
             )],
         );
         let mut r = Realtime::default();
-        r.decode_feed(&tu, |_| true).unwrap();
-        r.decode_feed(&vp, |_| true).unwrap();
+        r.decode_feed(&tu[..], |_| true).unwrap();
+        r.decode_feed(&vp[..], |_| true).unwrap();
         assert_eq!((r.trip_updates.len(), r.vehicles.len()), (1, 1));
+    }
+
+    fn sample_entities() -> Vec<rt::FeedEntity> {
+        vec![
+            rt::trip_update_entity(
+                "a",
+                rt::TripUpdate {
+                    trip: Some(rt::trip("T1", Some("20261130"))),
+                    stop_time_update: vec![rt::stu(2, "S1", Some(60), None)],
+                    ..Default::default()
+                },
+            ),
+            rt::FeedEntity {
+                id: "alert".into(),
+                alert: Some(vec![7; 300]),
+                ..Default::default()
+            },
+            rt::trip_update_entity(
+                "b",
+                rt::TripUpdate {
+                    trip: Some(rt::trip("X9", None)),
+                    stop_time_update: vec![rt::stu(1, "S9", Some(5), None)],
+                    ..Default::default()
+                },
+            ),
+            rt::vehicle_entity(
+                "v",
+                rt::VehiclePosition {
+                    trip: Some(rt::trip("T2", None)),
+                    timestamp: Some(42),
+                    ..Default::default()
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn streams_a_feed_split_at_every_byte() {
+        use crate::testutil::Trickle;
+        let buf = rt::encode(555, sample_entities());
+        let mut streamed = Realtime::default();
+        streamed
+            .decode_feed(Trickle(&buf), |t| t.starts_with('T'))
+            .unwrap();
+        assert_eq!(streamed, decode(&buf));
+        assert_eq!(streamed.trip_updates.len(), 1);
+        assert_eq!(streamed.vehicles.len(), 1);
+    }
+
+    #[test]
+    fn header_after_the_entities_still_supplies_timestamps() {
+        use crate::testutil::Trickle;
+        let buf = rt::encode_header_last(555, sample_entities());
+        let mut r = Realtime::default();
+        r.decode_feed(Trickle(&buf), |t| t.starts_with('T'))
+            .unwrap();
+        assert_eq!(r.trip_updates[0].timestamp, Some(555));
+        // A record's own timestamp still wins.
+        assert_eq!(r.vehicles[0].timestamp, Some(42));
+        assert_eq!(r, decode(&rt::encode(555, sample_entities())));
+    }
+
+    #[test]
+    fn an_absurd_entity_length_is_an_error_not_an_allocation() {
+        // Field 2 (entity), wire type LEN, length 2^40.
+        let junk = [0x12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x20];
+        let mut r = Realtime::default();
+        assert_eq!(
+            r.decode_feed(&junk[..], |_| true),
+            Err(Error::Protobuf("truncated field"))
+        );
+    }
+
+    #[test]
+    fn an_oversized_entity_is_skipped_not_fatal() {
+        let mut entities = sample_entities();
+        entities.insert(
+            1,
+            rt::FeedEntity {
+                id: "huge alert".into(),
+                alert: Some(vec![1; MAX_ENTITY_BYTES + 1]),
+                ..Default::default()
+            },
+        );
+        let r = decode(&rt::encode(555, entities));
+        assert_eq!(r, decode(&rt::encode(555, sample_entities())));
+    }
+
+    fn tu_at(trip: &str, start_date: Option<NaiveDate>, timestamp: Option<i64>) -> TripUpdate {
+        TripUpdate {
+            trip_id: trip.into(),
+            start_date,
+            timestamp,
+            delay: Some(540),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn merge_previous_keeps_recent_updates_for_trips_that_dropped_out() {
+        let now = 10_000;
+        let prev = Realtime {
+            trip_updates: vec![
+                tu_at("E1", date(2026, 11, 30), Some(now - 120)), // dropped, recent
+                tu_at("E2", date(2026, 11, 30), Some(now - 301)), // dropped, too old
+                tu_at("E3", date(2026, 11, 30), Some(now - 60)),  // still in the feed
+                tu_at("E4", None, None),                          // age unknown
+                tu_at("E3", date(2026, 11, 29), Some(now - 60)),  // another day's E3
+            ],
+            vehicles: vec![
+                VehiclePosition {
+                    trip_id: "E1".into(),
+                    timestamp: Some(now - 30),
+                    ..Default::default()
+                },
+                VehiclePosition {
+                    trip_id: "E5".into(),
+                    timestamp: Some(now - 900),
+                    ..Default::default()
+                },
+            ],
+        };
+        let mut fresh = Realtime {
+            trip_updates: vec![TripUpdate {
+                delay: Some(0),
+                ..tu_at("E3", date(2026, 11, 30), Some(now))
+            }],
+            vehicles: vec![],
+        };
+        fresh.merge_previous(prev, now);
+        let kept: Vec<_> = fresh
+            .trip_updates
+            .iter()
+            .map(|t| (t.trip_id.as_str(), t.start_date, t.delay))
+            .collect();
+        assert_eq!(
+            kept,
+            vec![
+                ("E3", date(2026, 11, 30), Some(0)),
+                ("E1", date(2026, 11, 30), Some(540)),
+                ("E3", date(2026, 11, 29), Some(540)),
+            ]
+        );
+        let vehicles: Vec<_> = fresh.vehicles.iter().map(|v| v.trip_id.as_str()).collect();
+        assert_eq!(vehicles, vec!["E1"]);
+    }
+
+    #[test]
+    fn a_feed_that_fails_partway_adds_nothing() {
+        let buf = rt::encode(555, sample_entities());
+        let mut r = Realtime::default();
+        assert!(
+            r.decode_feed(&buf[..buf.len() - 1], |t| t.starts_with('T'))
+                .is_err()
+        );
+        assert_eq!(r, Realtime::default());
+    }
+
+    #[test]
+    fn merge_previous_does_not_keep_future_records_forever() {
+        // A clock far behind the feed's: the record isn't "recent".
+        let now = 10_000;
+        let mut fresh = Realtime::default();
+        fresh.merge_previous(
+            Realtime {
+                trip_updates: vec![tu_at("E1", date(2026, 11, 30), Some(now + 3600))],
+                vehicles: vec![],
+            },
+            now,
+        );
+        assert!(fresh.trip_updates.is_empty());
+    }
+
+    #[test]
+    fn merge_previous_tells_frequency_instances_apart() {
+        let now = 10_000;
+        let at = |start| TripUpdate {
+            start_time: Some(start),
+            ..tu_at("F", date(2026, 11, 30), Some(now - 10))
+        };
+        let mut fresh = Realtime {
+            trip_updates: vec![at(32_400)],
+            vehicles: vec![],
+        };
+        fresh.merge_previous(
+            Realtime {
+                trip_updates: vec![at(32_400), at(33_600)],
+                vehicles: vec![],
+            },
+            now,
+        );
+        let starts: Vec<_> = fresh.trip_updates.iter().map(|t| t.start_time).collect();
+        assert_eq!(starts, vec![Some(32_400), Some(33_600)]);
     }
 
     #[test]

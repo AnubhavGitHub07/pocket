@@ -151,7 +151,7 @@ Some agencies require API keys for GTFS-RT; the config needs a place for headers
 2. Desktop: Tauri, or ship CLI-only until there's demand?
 3. Should phone apps use the same tiny index format, or a richer one (still built by the same core) behind a feature flag?
 4. How much should OBA Pocket's arrivals logic be formally specified, so Maglev and OBA Pocket can be tested against the same spec?
-5. Licensing: match OBA's Apache 2.0?
+5. Licensing: settled on **Apache 2.0**, matching OneBusAway (2026-11-30).
 6. Feed catalog: depend on Mobility Database's API at runtime, or bundle a periodically updated snapshot?
 
 ---

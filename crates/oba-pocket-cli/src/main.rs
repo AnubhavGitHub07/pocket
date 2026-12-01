@@ -4,17 +4,22 @@
 mod config;
 mod fetch;
 mod gtfs_zip;
+mod index_cache;
+mod json;
+mod parity;
 mod render;
+mod schedule;
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use clap::Parser;
-use oba_pocket_core::{Index, Query, Realtime, StopFilter, arrivals, build_index};
+use clap::{Parser, Subcommand};
+use oba_pocket_core::{Arrival, Index, Query, Realtime, StopFilter, arrivals};
 
 use crate::config::Config;
+use crate::schedule::Schedule;
 
 #[derive(Debug, Parser)]
 #[command(version, about)]
@@ -34,6 +39,18 @@ struct Cli {
     /// Pretend it is this unix time (for testing and comparisons).
     #[arg(long, value_name = "UNIX_TIME", hide = true)]
     now: Option<i64>,
+    /// Print arrivals as JSON instead of a board.
+    #[arg(long)]
+    json: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Compare arrivals with a OneBusAway server's, and fail above a
+    /// mismatch rate.
+    Parity(parity::ParityArgs),
 }
 
 fn main() {
@@ -52,12 +69,6 @@ fn run(cli: Cli) -> Result<()> {
             .join("oba-pocket"),
     };
 
-    let zip = fetch::static_zip(
-        &config.feeds.static_gtfs,
-        &config.feeds.headers,
-        &cache_dir,
-        cli.refresh,
-    )?;
     let filters: Vec<StopFilter> = config
         .stops
         .iter()
@@ -67,50 +78,91 @@ fn run(cli: Cli) -> Result<()> {
         })
         .collect();
     let started = Instant::now();
-    let index = build_index(&mut gtfs_zip::ZipGtfs::open(&zip)?, &filters)
-        .with_context(|| format!("couldn't build schedule from {}", zip.display()))?;
+    let source = schedule::Source {
+        static_gtfs: config.feeds.static_gtfs.clone(),
+        headers: config.feeds.headers.clone(),
+        cache_dir,
+        filters: filters.clone(),
+    };
+    let mut schedule = Schedule::open(source, cli.refresh, SystemTime::now())?;
     if started.elapsed() > Duration::from_secs(2) {
         eprintln!(
-            "Built schedule index in {:.1}s",
+            "Loaded the schedule in {:.1}s",
             started.elapsed().as_secs_f64()
         );
     }
 
-    loop {
-        let realtime = fetch_realtime(&config, &index);
+    let window = (config.window.minutes_before, config.window.minutes_after);
+    if let Some(Command::Parity(args)) = &cli.command {
+        let index = &schedule.index;
         let now = cli.now.unwrap_or_else(unix_now);
-        let mut out = String::new();
+        let realtime = fetch_realtime(&config, index);
+        let per_stop = stop_arrivals(index, &realtime, now, window);
+        return parity::run(args, index, &filters, &per_stop, now, window);
+    }
+
+    let mut previous = Realtime::default();
+    loop {
         if cli.watch.is_some() {
-            out.push_str("\x1b[2J\x1b[H");
-        }
-        for (i, stop) in index.stops.iter().enumerate() {
-            if i > 0 {
-                out.push('\n');
+            match schedule.refresh_if_due(SystemTime::now()) {
+                Ok(true) => eprintln!("Loaded a new schedule."),
+                Ok(false) => {}
+                Err(e) => eprintln!("warning: keeping the current schedule: {e:#}"),
             }
-            let query = Query {
-                stop_id: &stop.id,
-                now,
-                minutes_before: config.window.minutes_before,
-                minutes_after: config.window.minutes_after,
-            };
-            let list = arrivals(&index, &realtime, &query);
-            out += &render::board(
-                &stop.name,
-                &stop.id,
-                &list,
-                now,
-                index.timezone,
-                query.minutes_after,
-            );
+        }
+        let index = &schedule.index;
+        let now = cli.now.unwrap_or_else(unix_now);
+        let mut realtime = fetch_realtime(&config, index);
+        // Like OneBusAway, keep predicting a trip for a few minutes after it
+        // drops out of the feed.
+        realtime.merge_previous(std::mem::take(&mut previous), now);
+        let per_stop = stop_arrivals(index, &realtime, now, window);
+        let mut out = String::new();
+        if cli.json {
+            out = serde_json::to_string(&json::board(index, &per_stop, now))?;
+            out.push('\n');
+        } else {
+            if cli.watch.is_some() {
+                out.push_str("\x1b[2J\x1b[H");
+            }
+            for (i, (stop, list)) in index.stops.iter().zip(&per_stop).enumerate() {
+                if i > 0 {
+                    out.push('\n');
+                }
+                out += &render::board(&stop.name, &stop.id, list, now, index.timezone, window.1);
+            }
         }
         print!("{out}");
         std::io::stdout().flush()?;
 
+        previous = realtime;
         match cli.watch {
             Some(secs) => std::thread::sleep(Duration::from_secs(secs.max(5))),
             None => return Ok(()),
         }
     }
+}
+
+/// Arrivals at each of the index's stops, in order.
+fn stop_arrivals<'a>(
+    index: &'a Index,
+    realtime: &'a Realtime,
+    now: i64,
+    (minutes_before, minutes_after): (u32, u32),
+) -> Vec<Vec<Arrival<'a>>> {
+    index
+        .stops
+        .iter()
+        .map(|stop| {
+            let query = Query {
+                stop_id: &stop.id,
+                now,
+                minutes_before,
+                minutes_after,
+            };
+            arrivals(index, realtime, &query)
+        })
+        .collect()
 }
 
 /// Fetches and decodes the configured real-time feeds. Failures are reported
@@ -119,12 +171,21 @@ fn fetch_realtime(config: &Config, index: &Index) -> Realtime {
     let mut rt = Realtime::default();
     let feeds = [&config.feeds.trip_updates, &config.feeds.vehicle_positions];
     for src in feeds.into_iter().flatten() {
-        let result = fetch::bytes(src, &config.feeds.headers).and_then(|buf| {
-            rt.decode_feed_for(&buf, index)
+        // Decode while downloading: the body is never held in memory whole.
+        // Decode into a scratch snapshot so a feed that fails partway (a
+        // dropped connection, a corrupt entity) contributes nothing rather
+        // than a partial set of trips.
+        let mut feed = Realtime::default();
+        let result = fetch::open(src, &config.feeds.headers).and_then(|body| {
+            feed.decode_feed_for(gtfs_zip::ReadSource(body), index)
                 .with_context(|| format!("decoding {src}"))
         });
-        if let Err(e) = result {
-            eprintln!("warning: no real-time data, showing schedule: {e:#}");
+        match result {
+            Ok(()) => {
+                rt.trip_updates.extend(feed.trip_updates);
+                rt.vehicles.extend(feed.vehicles);
+            }
+            Err(e) => eprintln!("warning: no real-time data, showing schedule: {e:#}"),
         }
     }
     rt

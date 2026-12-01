@@ -7,57 +7,15 @@
 //!
 //! This file is its own test binary with a single test, so no other test can
 //! allocate concurrently and skew the counters.
-#![allow(unsafe_code)] // GlobalAlloc is an unsafe trait.
-
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use oba_pocket_core::{Error, GtfsSource, StopFilter, build_index};
 
-struct Counting;
-static CURRENT: AtomicUsize = AtomicUsize::new(0);
-static PEAK: AtomicUsize = AtomicUsize::new(0);
-
-// SAFETY: forwards to the system allocator unchanged and only updates counters.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let p = unsafe { System.alloc(layout) };
-        if !p.is_null() {
-            let now = CURRENT.fetch_add(layout.size(), Relaxed) + layout.size();
-            PEAK.fetch_max(now, Relaxed);
-        }
-        p
-    }
-    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(p, layout) };
-        CURRENT.fetch_sub(layout.size(), Relaxed);
-    }
-    unsafe fn realloc(&self, p: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let q = unsafe { System.realloc(p, layout, new_size) };
-        if !q.is_null() {
-            // Count the moment both blocks may exist, as a fresh alloc + copy would.
-            let now = CURRENT.fetch_add(new_size, Relaxed) + new_size;
-            PEAK.fetch_max(now, Relaxed);
-            CURRENT.fetch_sub(layout.size(), Relaxed);
-        }
-        q
-    }
-}
+mod common;
+use common::{Counting, measure};
 
 #[global_allocator]
 static ALLOC: Counting = Counting;
-
-/// Runs `f` and returns (its result, peak heap above the starting point,
-/// heap still held by the result).
-fn measure<T>(f: impl FnOnce() -> T) -> (T, usize, usize) {
-    let base = CURRENT.load(Relaxed);
-    PEAK.store(base, Relaxed);
-    let out = f();
-    let peak = PEAK.load(Relaxed) - base;
-    let retained = CURRENT.load(Relaxed).saturating_sub(base);
-    (out, peak, retained)
-}
 
 struct MemFeed(BTreeMap<&'static str, Vec<u8>>);
 
@@ -138,7 +96,8 @@ fn feed(matching: usize, filler: usize) -> MemFeed {
                 (true, 6) => "S2".to_string(),
                 _ => format!("X{}", (t * 7 + s) % 200),
             };
-            let secs = start + s * 90;
+            // Running times vary by time of day, as real schedules do.
+            let secs = start + s * (80 + (t % 7) * 5);
             let hms = format!("{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
             writeln!(
                 stop_times,

@@ -32,7 +32,13 @@ pub fn status(a: &Arrival<'_>) -> String {
         ArrivalStatus::Scheduled => {}
     }
     match a.deviation_secs().map(round_minutes) {
-        None => "scheduled".into(),
+        None => match a.frequency {
+            // Headway-based service: the time is only an estimate.
+            Some(f) if !f.exact_times => {
+                format!("every {} min", round_minutes(f.headway_secs.into()))
+            }
+            _ => "scheduled".into(),
+        },
         Some(0) => "on time".into(),
         Some(m) if m > 0 => format!("{m} min late"),
         Some(m) => format!("{} min early", -m),
@@ -82,7 +88,7 @@ mod tests {
     use super::*;
     use chrono::NaiveDate;
     use chrono_tz::America::Los_Angeles;
-    use oba_pocket_core::TimeKind;
+    use oba_pocket_core::{ArrivalFrequency, TimeKind};
 
     /// 2026-11-30 14:00 PST.
     const NOW: i64 = 1_796_076_000;
@@ -112,6 +118,7 @@ mod tests {
             stops_away: None,
             status: ArrivalStatus::Scheduled,
             kind: TimeKind::Departure,
+            frequency: None,
         }
     }
 
@@ -139,6 +146,18 @@ mod tests {
         assert_eq!(status(&c), "canceled");
         c.status = ArrivalStatus::Skipped;
         assert_eq!(status(&c), "stop skipped");
+        let mut f = arrival("7", "x", 5, None);
+        f.frequency = Some(ArrivalFrequency {
+            headway_secs: 600,
+            exact_times: false,
+            start_secs: 0,
+        });
+        assert_eq!(status(&f), "every 10 min");
+        f.frequency = f.frequency.map(|f| ArrivalFrequency {
+            exact_times: true,
+            ..f
+        });
+        assert_eq!(status(&f), "scheduled");
     }
 
     #[test]

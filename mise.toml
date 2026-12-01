@@ -1,5 +1,6 @@
 [tools]
 rust = { version = "1.100.1", profile = "minimal", components = ["clippy", "rustfmt"], targets = ["thumbv7em-none-eabihf"] }
+cargo-deny = "0.22.2"
 
 [tasks.fmt]
 description = "Check formatting"
@@ -17,6 +18,10 @@ run = "cargo test --workspace --locked"
 description = "Prove oba-pocket-core builds without std on a bare-metal target"
 run = "cargo build -p oba-pocket-core --target thumbv7em-none-eabihf --locked"
 
+[tasks.deny]
+description = "Check dependency licenses, bans, and sources"
+run = "cargo deny --locked check licenses bans sources"
+
 [tasks.ci]
 description = "Everything CI runs"
-depends = ["fmt", "lint", "test", "nostd"]
+depends = ["fmt", "lint", "test", "nostd", "deny"]

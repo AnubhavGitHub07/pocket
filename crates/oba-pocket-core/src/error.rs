@@ -31,6 +31,10 @@ pub enum Error {
     Protobuf(&'static str),
     /// More of something than the compact index can address.
     TooLarge(&'static str),
+    /// A saved index is truncated or corrupt.
+    InvalidIndex(&'static str),
+    /// A saved index uses another format version; rebuild it.
+    IndexVersion(u16),
 }
 
 impl fmt::Display for Error {
@@ -49,6 +53,8 @@ impl fmt::Display for Error {
             Error::UnknownTimezone(tz) => write!(f, "unknown agency timezone {tz}"),
             Error::Protobuf(msg) => write!(f, "invalid GTFS-RT protobuf: {msg}"),
             Error::TooLarge(what) => write!(f, "too many {what} for the index"),
+            Error::InvalidIndex(what) => write!(f, "saved index is corrupt: {what}"),
+            Error::IndexVersion(v) => write!(f, "saved index has format version {v}"),
         }
     }
 }

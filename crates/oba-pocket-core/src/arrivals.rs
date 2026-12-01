@@ -6,15 +6,16 @@
 //! whose effective time falls in the display window.
 
 use alloc::vec::Vec;
+use core::ops::RangeInclusive;
 
 use chrono::{Datelike, Duration, NaiveDate};
 
-use crate::Error;
-use crate::index::{Index, Service, StopTime};
+use crate::index::{Frequency, Index, Service, StopTime};
 use crate::realtime::{
     Realtime, StopRelationship, StopTimeEvent, StopTimeUpdate, TripRelationship, TripUpdate,
 };
 use crate::time::{local_date, service_day_start};
+use crate::{ByteSource, Error};
 
 /// Extra time before the display window to consider, so a very late bus
 /// scheduled long ago still shows up.
@@ -92,6 +93,21 @@ pub struct Arrival<'a> {
     /// Which time riders care about: departure, except at a trip's last stop
     /// or where there is no pickup.
     pub kind: TimeKind,
+    /// Set when the trip runs on a `frequencies.txt` headway.
+    pub frequency: Option<ArrivalFrequency>,
+}
+
+/// How a frequency-based trip runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArrivalFrequency {
+    pub headway_secs: u32,
+    /// True when instances run exactly every headway (`exact_times = 1`).
+    /// Otherwise the scheduled time is an estimate, and riders should see
+    /// "every N min" rather than a clock time.
+    pub exact_times: bool,
+    /// For an exact instance, when it leaves its first stop (seconds since
+    /// the start of the service day); otherwise the window's start.
+    pub start_secs: u32,
 }
 
 impl Arrival<'_> {
@@ -167,8 +183,21 @@ pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Ve
                 continue;
             }
             let a = scheduled(index, st, date, day_start);
-            if (consider_from..=consider_to).contains(&a.scheduled_time()) {
-                candidates.push(a);
+            let freqs = index.frequencies_for(st.trip);
+            if freqs.is_empty() {
+                if (consider_from..=consider_to).contains(&a.scheduled_time()) {
+                    candidates.push(a);
+                }
+                continue;
+            }
+            let window = consider_from..=consider_to;
+            let first_dep = index.trip_start_secs(st.trip).unwrap_or(st.departure_secs);
+            for f in freqs {
+                if f.exact_times {
+                    expand_exact(&a, f, first_dep, day_start, &window, &mut candidates);
+                } else if let Some(e) = headway_estimate(&a, f, day_start, now, &window) {
+                    candidates.push(e);
+                }
             }
         }
     }
@@ -179,7 +208,7 @@ pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Ve
     for i in 0..candidates.len() {
         let mut a = candidates[i].clone();
         if let Some(vp) = find_rt(&rt.vehicles, &candidates, i, now, |v| {
-            (&v.trip_id, v.start_date)
+            (&v.trip_id, v.start_date, v.start_time)
         }) {
             a.stops_away = vp
                 .current_stop_sequence
@@ -187,9 +216,9 @@ pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Ve
             a.vehicle_id = vp.vehicle_id.as_deref();
         }
         if let Some(tu) = find_rt(&rt.trip_updates, &candidates, i, now, |t| {
-            (&t.trip_id, t.start_date)
+            (&t.trip_id, t.start_date, t.start_time)
         }) {
-            apply_trip_update(&mut a, tu, now);
+            apply_trip_update(index, &mut a, tu, now);
         }
         // 3. Keep what falls in the display window.
         if (show_from..=show_to).contains(&a.effective_time()) {
@@ -206,9 +235,9 @@ impl Realtime {
     /// stops, and of each trip's stop time updates only the ones the arrivals
     /// engine reads for our stops. A feed typically lists every remaining stop
     /// of a trip, so this keeps ~3 updates of ~30.
-    pub fn decode_feed_for(&mut self, buf: &[u8], index: &Index) -> Result<(), Error> {
+    pub fn decode_feed_for(&mut self, src: impl ByteSource, index: &Index) -> Result<(), Error> {
         self.decode_feed_with(
-            buf,
+            src,
             |trip_id| index.trip_index(trip_id).is_some(),
             |tu| retain_relevant_updates(tu, index),
         )
@@ -322,37 +351,116 @@ fn scheduled<'a>(
         stops_away: None,
         status: ArrivalStatus::Scheduled,
         kind,
+        frequency: None,
     }
 }
 
-/// Finds the real-time record for `candidates[i]`, matching on
-/// (trip_id, start_date). A record without a start_date applies to the
-/// instance of that trip scheduled closest to `now`.
+/// Instances of an `exact_times = 1` frequency window, from the template
+/// visit `a` (whose trip first departs at `first_dep`), within `window`.
+fn expand_exact<'a>(
+    a: &Arrival<'a>,
+    f: &Frequency,
+    first_dep: u32,
+    day_start: i64,
+    window: &RangeInclusive<i64>,
+    out: &mut Vec<Arrival<'a>>,
+) {
+    let headway = i64::from(f.headway_secs);
+    // Instance k starts at f.start + k * headway; skip straight to the first
+    // one that can reach the window.
+    let offset = a.scheduled_time() - day_start - i64::from(first_dep);
+    let lowest = window.start() - day_start - offset - i64::from(f.start_secs);
+    let mut start = i64::from(f.start_secs) + (lowest.max(0) + headway - 1) / headway * headway;
+    while start < i64::from(f.end_secs) {
+        let shift = start - i64::from(first_dep);
+        let mut inst = a.clone();
+        inst.scheduled_arrival += shift;
+        inst.scheduled_departure += shift;
+        if inst.scheduled_time() > *window.end() {
+            break;
+        }
+        inst.frequency = Some(ArrivalFrequency {
+            headway_secs: f.headway_secs,
+            exact_times: true,
+            start_secs: start as u32,
+        });
+        if window.contains(&inst.scheduled_time()) {
+            out.push(inst);
+        }
+        start += headway;
+    }
+}
+
+/// The single entry OneBusAway lists for an `exact_times = 0` window that
+/// overlaps `window`: half a headway from now, clamped to the window's
+/// start and end (`ArrivalAndDepartureServiceImpl.getScheduledTime`).
+///
+/// Like OneBusAway, the clamp uses the trip-level window (times at the first
+/// stop) even at downstream stops, without adding the running time to this
+/// stop. That looks like an OneBusAway quirk, but parity comes first.
+fn headway_estimate<'a>(
+    a: &Arrival<'a>,
+    f: &Frequency,
+    day_start: i64,
+    now: i64,
+    window: &RangeInclusive<i64>,
+) -> Option<Arrival<'a>> {
+    let (from, to) = (
+        day_start + i64::from(f.start_secs),
+        day_start + i64::from(f.end_secs),
+    );
+    if to < from || to < *window.start() || *window.end() < from {
+        return None;
+    }
+    let dep = (now + i64::from(f.headway_secs) / 2).clamp(from, to);
+    let mut e = a.clone();
+    e.scheduled_arrival = dep - (a.scheduled_departure - a.scheduled_arrival);
+    e.scheduled_departure = dep;
+    e.frequency = Some(ArrivalFrequency {
+        headway_secs: f.headway_secs,
+        exact_times: false,
+        start_secs: f.start_secs,
+    });
+    Some(e)
+}
+
+/// Finds the real-time record for `candidates[i]`, matching on trip_id,
+/// start_date and, for an exact frequency instance, start_time. A record
+/// that leaves out the date or start time applies to the matching instance
+/// scheduled closest to `now`.
 fn find_rt<'r, T>(
     records: &'r [T],
     candidates: &[Arrival<'_>],
     i: usize,
     now: i64,
-    key: impl Fn(&T) -> (&str, Option<NaiveDate>),
+    key: impl Fn(&T) -> (&str, Option<NaiveDate>, Option<u32>),
 ) -> Option<&'r T> {
     let a = &candidates[i];
-    let closest_to_now = || {
-        let dist = |c: &Arrival<'_>| (c.scheduled_time() - now).abs();
-        !candidates.iter().any(|c| {
-            c.trip_id == a.trip_id && c.service_date != a.service_date && dist(c) < dist(a)
-        })
-    };
+    let dist = |c: &Arrival<'_>| (c.scheduled_time() - now).abs();
+    let instance = |c: &Arrival<'_>| (c.service_date, c.frequency.map(|f| f.start_secs));
     records.iter().find(|r| {
-        let (trip_id, start_date) = key(r);
-        trip_id == a.trip_id
-            && match start_date {
-                Some(d) => d == a.service_date,
-                None => closest_to_now(),
-            }
+        let (trip_id, start_date, start_time) = key(r);
+        if trip_id != a.trip_id {
+            return false;
+        }
+        let fits = |c: &Arrival<'_>| {
+            start_date.is_none_or(|d| d == c.service_date)
+                && match (start_time, c.frequency) {
+                    (Some(t), Some(f)) if f.exact_times => t == f.start_secs,
+                    _ => true,
+                }
+        };
+        // Ties (now exactly between two instances) go to the earlier
+        // instance, so one record never applies to both.
+        let rank = |c: &Arrival<'_>| (dist(c), instance(c));
+        fits(a)
+            && !candidates.iter().any(|c| {
+                c.trip_id == a.trip_id && instance(c) != instance(a) && fits(c) && rank(c) < rank(a)
+            })
     })
 }
 
-fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
+fn apply_trip_update<'a>(index: &Index, a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
     if a.vehicle_id.is_none() {
         a.vehicle_id = tu.vehicle_id.as_deref();
     }
@@ -375,8 +483,8 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
             StopRelationship::Skipped => a.status = ArrivalStatus::Skipped,
             StopRelationship::NoData => {}
             _ => {
-                let arr = event_delay(u.arrival, a.scheduled_arrival);
-                let dep = event_delay(u.departure, a.scheduled_departure);
+                let arr = event_delay(u.arrival, Some(a.scheduled_arrival));
+                let dep = event_delay(u.departure, Some(a.scheduled_departure));
                 if let Some(arr) = arr.or(dep) {
                     a.predicted_arrival = Some(a.scheduled_arrival + arr);
                 }
@@ -390,14 +498,15 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
 
     // Propagate from the latest earlier stop. A NO_DATA update there means we
     // know nothing; a SKIPPED one carries no delay, so look further back.
-    // Absolute times at other stops can't become a delay without that stop's
-    // schedule, which the index doesn't keep, so only `delay` fields count.
+    // Like OneBusAway, an update's deviation prefers its departure, and an
+    // absolute time is measured against that stop's own schedule.
+    let schedule_of = scheduled_elsewhere(index, a);
     let delay_of = |u: &StopTimeUpdate| match u.relationship {
         StopRelationship::NoData => None,
-        _ => u
-            .departure
-            .and_then(|e| e.delay)
-            .or_else(|| u.arrival.and_then(|e| e.delay)),
+        _ => {
+            let (arr, dep) = u.stop_sequence.and_then(&schedule_of).unzip();
+            event_delay(u.departure, dep).or_else(|| event_delay(u.arrival, arr))
+        }
     };
     let delay = match r.earlier {
         Some(i) => delay_of(&updates[i]),
@@ -406,18 +515,42 @@ fn apply_trip_update<'a>(a: &mut Arrival<'a>, tu: &'a TripUpdate, now: i64) {
         // first remaining update) to them, after any trip-level delay.
         None => tu
             .delay
+            .map(i64::from)
             .or_else(|| r.later.and_then(|i| delay_of(&updates[i]))),
     };
     if let Some(delay) = delay {
-        a.predicted_arrival = Some(a.scheduled_arrival + i64::from(delay));
-        a.predicted_departure = Some(a.scheduled_departure + i64::from(delay));
+        a.predicted_arrival = Some(a.scheduled_arrival + delay);
+        a.predicted_departure = Some(a.scheduled_departure + delay);
     }
 }
 
-/// The delay an event implies: its absolute time minus `scheduled`, else its delay.
-fn event_delay(ev: Option<StopTimeEvent>, scheduled: i64) -> Option<i64> {
+/// Absolute scheduled (arrival, departure) of `a`'s trip instance at another
+/// stop_sequence, from the trip's whole schedule.
+fn scheduled_elsewhere<'i>(
+    index: &'i Index,
+    a: &Arrival<'_>,
+) -> impl Fn(u32) -> Option<(i64, i64)> + use<'i> {
+    // The instance's offset from the stored schedule: the service day start
+    // (and, for frequency trips, the instance's shift).
+    let trip = index.trip_index(a.trip_id);
+    let base = trip
+        .and_then(|t| index.scheduled_at(t, a.stop_sequence))
+        .map(|(_, dep)| a.scheduled_departure - i64::from(dep));
+    move |seq| {
+        let (arr, dep) = index.scheduled_at(trip?, seq)?;
+        let base = base?;
+        Some((base + i64::from(arr), base + i64::from(dep)))
+    }
+}
+
+/// The delay an event implies: its absolute time minus `scheduled` (when
+/// known), else its delay.
+fn event_delay(ev: Option<StopTimeEvent>, scheduled: Option<i64>) -> Option<i64> {
     let ev = ev?;
-    ev.time.map(|t| t - scheduled).or(ev.delay.map(i64::from))
+    ev.time
+        .zip(scheduled)
+        .map(|(t, s)| t - s)
+        .or(ev.delay.map(i64::from))
 }
 
 #[cfg(test)]
@@ -619,6 +752,77 @@ mod tests {
         assert_eq!(find(&a, "T1").deviation_secs(), Some(300));
     }
 
+    fn time_only(seq: u32, arrival: Option<i64>, departure: Option<i64>) -> StopTimeUpdate {
+        let ev = |time: Option<i64>| {
+            time.map(|t| StopTimeEvent {
+                delay: None,
+                time: Some(t),
+            })
+        };
+        StopTimeUpdate {
+            arrival: ev(arrival),
+            departure: ev(departure),
+            ..stu(seq, None, None)
+        }
+    }
+
+    #[test]
+    fn time_only_updates_at_an_earlier_stop_carry_forward() {
+        // Many agencies send absolute times without delays. T1 was due at S3
+        // (sequence 1) at 08:00 and is predicted there at 08:03.
+        let ix = index();
+        let r = rt(vec![tu(
+            "T1",
+            vec![time_only(1, None, Some(MON + 8 * H + 3 * M))],
+        )]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(180));
+        assert_eq!(
+            find(&a, "T1").predicted_departure,
+            Some(MON + 8 * H + 13 * M)
+        );
+    }
+
+    #[test]
+    fn time_only_updates_prefer_the_departure_like_oba() {
+        // T3 at sequence 6 is scheduled 08:14 arrive, 08:15 depart. Our stop
+        // is S2 (sequence 7): the departure deviation from S1 carries forward.
+        let ix = build_index(&mut feed(), &[stop("S2", &[])]).unwrap();
+        let r = rt(vec![tu(
+            "T3",
+            vec![time_only(
+                6,
+                Some(MON + 8 * H + 16 * M),
+                Some(MON + 8 * H + 17 * M),
+            )],
+        )]);
+        let a = arrivals(&ix, &r, &Query::new("S2", MON + 8 * H + 10 * M));
+        assert_eq!(find(&a, "T3").deviation_secs(), Some(120));
+        // With only an arrival, it is measured against the scheduled arrival.
+        let r = rt(vec![tu(
+            "T3",
+            vec![time_only(6, Some(MON + 8 * H + 16 * M), None)],
+        )]);
+        let a = arrivals(&ix, &r, &Query::new("S2", MON + 8 * H + 10 * M));
+        assert_eq!(find(&a, "T3").deviation_secs(), Some(120));
+    }
+
+    #[test]
+    fn time_only_later_updates_apply_when_nothing_earlier_exists() {
+        let ix = index();
+        // T1's sequence 3 (S2) is scheduled 08:20 and predicted 08:24.
+        let r = rt(vec![tu(
+            "T1",
+            vec![time_only(
+                3,
+                Some(MON + 8 * H + 24 * M),
+                Some(MON + 8 * H + 24 * M),
+            )],
+        )]);
+        let a = at(&ix, &r, MON + 8 * H);
+        assert_eq!(find(&a, "T1").deviation_secs(), Some(240));
+    }
+
     #[test]
     fn without_earlier_updates_the_first_later_one_applies_like_oba() {
         // Feeds such as King County Metro's drop stops the bus has passed.
@@ -758,6 +962,7 @@ mod tests {
         let vp = |trip: &str, seq: u32| VehiclePosition {
             trip_id: trip.into(),
             start_date: d(2026, 11, 30),
+            start_time: None,
             vehicle_id: Some(String::from("4326")),
             current_stop_sequence: Some(seq),
             stop_id: None,
@@ -912,11 +1117,139 @@ mod tests {
             ],
         );
         let mut r = Realtime::default();
-        r.decode_feed_for(&buf, &ix).unwrap();
+        r.decode_feed_for(&buf[..], &ix).unwrap();
         assert_eq!(r.trip_updates.len(), 1);
         assert_eq!(seqs(&r.trip_updates[0]), vec![Some(1), Some(2), Some(3)]);
         // shrink_to_fit may leave a little slack, but not the original 30.
         assert!(r.trip_updates[0].stop_time_updates.capacity() < 30);
+    }
+
+    fn freq_index(frequencies: &'static [u8]) -> Index {
+        let mut g = feed();
+        g.0.insert("frequencies.txt", frequencies);
+        build_index(&mut g, &[stop("S1", &[])]).unwrap()
+    }
+
+    fn sched_times(a: &[Arrival<'_>], trip: &str) -> Vec<i64> {
+        a.iter()
+            .filter(|x| x.trip_id == trip)
+            .map(|x| x.scheduled_time())
+            .collect()
+    }
+
+    #[test]
+    fn exact_frequency_trips_expand_into_instances() {
+        // T2 starts at S1 at 09:00; every 20 min from 09:00 until 10:00.
+        let ix = freq_index(
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,09:00:00,10:00:00,1200,1\n",
+        );
+        let r = Realtime::default();
+        let a = at(&ix, &r, MON + 9 * H + 10 * M);
+        assert_eq!(
+            sched_times(&a, "T2"),
+            vec![MON + 9 * H + 20 * M, MON + 9 * H + 40 * M]
+        );
+        let i = find(&a, "T2");
+        assert_eq!(
+            i.frequency,
+            Some(ArrivalFrequency {
+                headway_secs: 1200,
+                exact_times: true,
+                start_secs: 9 * 3600 + 20 * 60,
+            })
+        );
+        // The end time is exclusive: no 10:00 instance.
+        let q = Query {
+            minutes_after: 120,
+            ..Query::new("S1", MON + 9 * H + 50 * M)
+        };
+        assert!(sched_times(&arrivals(&ix, &r, &q), "T2").is_empty());
+    }
+
+    #[test]
+    fn real_time_matches_a_frequency_instance_by_start_time() {
+        let ix = freq_index(
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,09:00:00,10:00:00,1200,1\n",
+        );
+        let mut u = tu("T2", vec![stu(1, Some(120), None)]);
+        u.start_time = Some(9 * 3600 + 40 * 60);
+        u.timestamp = Some(MON + 9 * H + 10 * M);
+        let r = rt(vec![u]);
+        let a = at(&ix, &r, MON + 9 * H + 10 * M);
+        let by_start = |start: u32| {
+            a.iter()
+                .find(|x| x.frequency.is_some_and(|f| f.start_secs == start))
+                .unwrap()
+        };
+        assert_eq!(by_start(9 * 3600 + 20 * 60).deviation_secs(), None);
+        assert_eq!(by_start(9 * 3600 + 40 * 60).deviation_secs(), Some(120));
+    }
+
+    #[test]
+    fn a_record_without_start_time_applies_to_one_instance_even_on_a_tie() {
+        let ix = freq_index(
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,09:00:00,10:00:00,1200,1\n",
+        );
+        let mut u = tu("T2", vec![stu(1, Some(120), None)]);
+        u.timestamp = Some(MON + 9 * H + 30 * M);
+        let r = rt(vec![u]);
+        // 09:30 is exactly between the 09:20 and 09:40 instances.
+        let q = Query {
+            minutes_before: 15,
+            ..Query::new("S1", MON + 9 * H + 30 * M)
+        };
+        let a = arrivals(&ix, &r, &q);
+        assert_eq!(sched_times(&a, "T2").len(), 2);
+        let predicted = a
+            .iter()
+            .filter(|x| x.trip_id == "T2" && x.deviation_secs().is_some())
+            .count();
+        assert_eq!(predicted, 1);
+    }
+
+    #[test]
+    fn headway_trips_show_one_estimated_entry_like_oba() {
+        // exact_times=0: OneBusAway lists the window once, at now + half a
+        // headway, flagged as a frequency so it isn't shown as exact.
+        let ix = freq_index(
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,09:00:00,10:00:00,600,0\n",
+        );
+        let r = Realtime::default();
+        let a = at(&ix, &r, MON + 9 * H + 30 * M);
+        assert_eq!(sched_times(&a, "T2"), vec![MON + 9 * H + 35 * M]);
+        let f = find(&a, "T2").frequency.unwrap();
+        assert_eq!((f.headway_secs, f.exact_times), (600, false));
+        // Clamped to the window's end near its close.
+        let a = at(&ix, &r, MON + 9 * H + 58 * M);
+        assert_eq!(sched_times(&a, "T2"), vec![MON + 10 * H]);
+        // Before the window opens, the estimate is its start.
+        let a = at(&ix, &r, MON + 8 * H + 50 * M);
+        assert_eq!(sched_times(&a, "T2"), vec![MON + 9 * H]);
+        // Long after it closes, nothing.
+        assert!(sched_times(&at(&ix, &r, MON + 11 * H), "T2").is_empty());
+    }
+
+    #[test]
+    fn headway_windows_use_the_trip_level_window_at_every_stop_like_oba() {
+        // T2 reaches S2 ten minutes after leaving S1. OneBusAway still clamps
+        // the estimate to the 09:00-10:00 window there (getScheduledTime uses
+        // the trip's FrequencyEntry, not a per-stop one).
+        let mut g = feed();
+        g.0.insert(
+            "frequencies.txt",
+            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,09:00:00,10:00:00,600,0\n",
+        );
+        let ix = build_index(&mut g, &[stop("S2", &[])]).unwrap();
+        let r = Realtime::default();
+        let q = |now| arrivals(&ix, &r, &Query::new("S2", now));
+        assert_eq!(
+            sched_times(&q(MON + 9 * H + 58 * M), "T2"),
+            vec![MON + 10 * H]
+        );
+        assert_eq!(
+            sched_times(&q(MON + 8 * H + 50 * M), "T2"),
+            vec![MON + 9 * H]
+        );
     }
 
     #[test]

@@ -20,10 +20,20 @@ $ oba-pocket --config pocket.toml
 mise install                       # Rust toolchain pinned in mise.toml
 cp pocket.example.toml pocket.toml # King County Metro feeds, two downtown stops
 cargo run --release -- --config pocket.toml
-cargo run --release -- --watch     # refresh real-time data every 30 s
+cargo run --release -- --watch     # refresh real-time data every 30 s, the schedule hourly
 ```
 
-The static GTFS zip is cached for 24 hours (`--refresh` forces a download; `--cache-dir` moves the cache). Stop and route IDs are raw GTFS IDs: OneBusAway's `1_431` is `stop_id = "431"`.
+`--json` prints the same arrivals as JSON (unix-second times, OneBusAway-style field names) for scripts.
+
+### Checking parity with OneBusAway
+
+```sh
+cargo run --release -- parity --agency-id 1   # King County Metro on api.pugetsound.onebusaway.org
+```
+
+`parity` fetches the real-time feeds, asks a OneBusAway server's `arrivals-and-departures-for-stop` for each configured stop at the same time and window, and diffs the two lists by trip and service date: trips only one side lists, and predicted times more than `--threshold-secs` (60) apart. It exits non-zero above `--max-mismatch-percent` (10). `--server` and `--key` (or `$OBA_API_KEY`) pick the server; the default is Puget Sound with the public `TEST` key.
+
+The static GTFS zip is cached for 24 hours, and the schedule index built from it is cached next to it in the `OBAX` binary format (rebuilt only when the zip or your stops change) (`--refresh` forces a download; `--cache-dir` moves the cache). Stop and route IDs are raw GTFS IDs: OneBusAway's `1_431` is `stop_id = "431"`.
 
 ## Layout
 
@@ -32,7 +42,7 @@ The static GTFS zip is cached for 24 hours (`--refresh` forces a download; `--ca
 | [`oba-pocket-core`](crates/oba-pocket-core) | `no_std` + `alloc`. Streaming GTFS CSV reader, filtered schedule index, GTFS-RT decoder, arrivals engine. No I/O; platforms supply bytes and the time. |
 | [`oba-pocket-cli`](crates/oba-pocket-cli) | The `oba-pocket` binary: config, HTTP + cache, reading GTFS from the zip, a text board. |
 
-The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop`: OneBusAway's 5/35-minute window, service days anchored at noon minus 12 h (so DST works), trips past 24:00, `calendar_dates` exceptions, matching trip updates by (trip ID, start date), predictions at the stop or carried forward from an earlier stop, canceled trips, skipped stops, `NO_DATA`, and stale-prediction cutoffs. It has been checked by hand against the production Puget Sound OneBusAway server.
+The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop`: OneBusAway's 5/35-minute window, service days anchored at noon minus 12 h (so DST works), trips past 24:00, `calendar_dates` exceptions, matching trip updates by (trip ID, start date), predictions at the stop or carried forward from an earlier stop, untimed stops interpolated by distance, `frequencies.txt` trips (exact instances matched by `start_time`; headway-based windows listed once, "every N min", like OneBusAway), canceled trips, skipped stops, `NO_DATA`, and stale-prediction cutoffs. It is checked against the production Puget Sound OneBusAway server by `oba-pocket parity`.
 
 ## Development
 
@@ -40,14 +50,17 @@ The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop
 mise run ci     # everything CI runs: fmt, clippy -D warnings, tests, no_std build
 mise run test
 mise run nostd  # builds the core for thumbv7em-none-eabihf to keep it std-free
+mise run deny   # cargo-deny: dependency licenses must be Apache-2.0 compatible
 ```
 
 CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT test fixture in `crates/oba-pocket-cli/tests/fixtures` is committed as a binary; `regenerate.sh` rebuilds it from the textproto (needs `protoc`).
 
 ## MVP limitations
 
-- Stop times without times (which need interpolation) are skipped, and so are `frequencies.txt` trips.
-- An update for a different stop that gives only an absolute time, with no delay, can't be carried to our stop. The index only keeps our stop's schedule.
 - `ADDED`/`NEW` trips aren't in the static schedule, so they're ignored.
-- No service alerts yet, and no binary index format yet. The CLI rebuilds the index from the zip on each start, which takes about 1 s for King County Metro.
-- OneBusAway keeps a vehicle's last known deviation across polls. A single run only sees the current feed.
+- No service alerts yet.
+- A single run (without `--watch`) only sees the current feed. With `--watch`, like OneBusAway, a trip that drops out of the feed keeps its last prediction for 5 minutes.
+
+## License
+
+Apache License 2.0, the same as the rest of OneBusAway. See [LICENSE](LICENSE).
