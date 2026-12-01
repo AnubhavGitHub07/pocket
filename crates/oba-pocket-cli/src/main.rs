@@ -119,8 +119,9 @@ fn fetch_realtime(config: &Config, index: &Index) -> Realtime {
     let mut rt = Realtime::default();
     let feeds = [&config.feeds.trip_updates, &config.feeds.vehicle_positions];
     for src in feeds.into_iter().flatten() {
-        let result = fetch::bytes(src, &config.feeds.headers).and_then(|buf| {
-            rt.decode_feed_for(&buf, index)
+        // Decode while downloading: the body is never held in memory whole.
+        let result = fetch::open(src, &config.feeds.headers).and_then(|body| {
+            rt.decode_feed_for(gtfs_zip::ReadSource(body), index)
                 .with_context(|| format!("decoding {src}"))
         });
         if let Err(e) = result {

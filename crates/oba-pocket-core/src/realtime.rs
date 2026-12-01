@@ -1,17 +1,17 @@
 //! GTFS-RT decoding.
 //!
-//! A small hand-written protobuf reader walks the `FeedMessage`, peeks at each
-//! entity's trip ID without allocating, and fully decodes only the entities
-//! whose trip serves one of our stops. Everything else is skipped by its
-//! length prefix, so a multi-megabyte feed costs almost nothing to filter.
+//! A small hand-written protobuf reader streams the `FeedMessage`, buffering
+//! one entity at a time. It peeks at each entity's trip ID without allocating
+//! and fully decodes only the entities whose trip serves one of our stops, so
+//! a multi-megabyte feed costs a few KB of RAM to filter.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use chrono::NaiveDate;
 
-use crate::Error;
 use crate::time::parse_gtfs_date;
+use crate::{ByteSource, Error};
 
 /// `TripDescriptor.schedule_relationship`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -88,37 +88,60 @@ pub struct Realtime {
     pub vehicles: Vec<VehiclePosition>,
 }
 
+/// Largest feed entity the streaming decoder will buffer. Real entities are a
+/// few KB; anything near this is a corrupt length prefix, not data.
+pub const MAX_ENTITY_BYTES: usize = 256 * 1024;
+
 impl Realtime {
     /// Decodes a GTFS-RT `FeedMessage` and keeps entities whose trip ID
     /// satisfies `wanted`. Call once per feed (trip updates, vehicle
     /// positions) to merge them.
-    pub fn decode_feed(&mut self, buf: &[u8], wanted: impl Fn(&str) -> bool) -> Result<(), Error> {
-        self.decode_feed_with(buf, wanted, |_| {})
+    ///
+    /// The feed is streamed: only one entity is held in memory at a time, so
+    /// `src` can be an HTTP body far larger than the available RAM.
+    pub fn decode_feed(
+        &mut self,
+        src: impl ByteSource,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<(), Error> {
+        self.decode_feed_with(src, wanted, |_| {})
     }
 
     /// Like [`decode_feed`](Self::decode_feed), calling `refine` on each kept
     /// trip update as soon as it is decoded (to prune it before the next one).
+    ///
+    /// The header's timestamp is the fallback for records without their own.
+    /// Encoders write the header first, so `refine` normally sees it; if the
+    /// header comes later on the wire, it is filled in once it arrives.
     pub fn decode_feed_with(
         &mut self,
-        buf: &[u8],
+        src: impl ByteSource,
         wanted: impl Fn(&str) -> bool,
         refine: impl Fn(&mut TripUpdate),
     ) -> Result<(), Error> {
-        // The header may come after the entities on the wire, so find it first.
+        let (first_tu, first_vp) = (self.trip_updates.len(), self.vehicles.len());
         let mut header_ts = None;
-        let mut r = Pb::new(buf);
+        let mut r = StreamPb::new(src);
+        let mut entity = Vec::new();
         while let Some((field, wire)) = r.key()? {
             match (field, wire) {
-                (1, LEN) => header_ts = decode_header(r.bytes()?)?,
+                (1, LEN) => {
+                    r.message(&mut entity)?;
+                    header_ts = decode_header(&entity)?;
+                }
+                (2, LEN) => {
+                    r.message(&mut entity)?;
+                    self.decode_entity(&entity, header_ts, &wanted, &refine)?;
+                }
                 _ => r.skip(wire)?,
             }
         }
-
-        let mut r = Pb::new(buf);
-        while let Some((field, wire)) = r.key()? {
-            match (field, wire) {
-                (2, LEN) => self.decode_entity(r.bytes()?, header_ts, &wanted, &refine)?,
-                _ => r.skip(wire)?,
+        if let Some(ts) = header_ts {
+            for tu in &mut self.trip_updates[first_tu..] {
+                tu.timestamp.get_or_insert(ts);
+            }
+            for vp in &mut self.vehicles[first_vp..] {
+                vp.timestamp.get_or_insert(ts);
             }
         }
         Ok(())
@@ -158,6 +181,124 @@ impl Realtime {
     }
 }
 
+/// Protobuf reader for the top level of a `FeedMessage`, pulling bytes from a
+/// [`ByteSource`] through a small buffer.
+struct StreamPb<S> {
+    src: S,
+    buf: Vec<u8>,
+    pos: usize,
+    len: usize,
+}
+
+impl<S: ByteSource> StreamPb<S> {
+    const BUF: usize = 2048;
+
+    fn new(src: S) -> Self {
+        StreamPb {
+            src,
+            buf: alloc::vec![0; Self::BUF],
+            pos: 0,
+            len: 0,
+        }
+    }
+
+    /// Makes at least one byte available. Returns `false` at end of input.
+    fn fill(&mut self) -> Result<bool, Error> {
+        if self.pos == self.len {
+            self.pos = 0;
+            self.len = self.src.read(&mut self.buf)?;
+        }
+        Ok(self.len > 0)
+    }
+
+    fn byte(&mut self) -> Result<u8, Error> {
+        if !self.fill()? {
+            return Err(Error::Protobuf("truncated varint"));
+        }
+        self.pos += 1;
+        Ok(self.buf[self.pos - 1])
+    }
+
+    fn varint(&mut self) -> Result<u64, Error> {
+        let mut v: u64 = 0;
+        for shift in (0..64).step_by(7) {
+            let b = self.byte()?;
+            v |= u64::from(b & 0x7F) << shift;
+            if b & 0x80 == 0 {
+                return Ok(v);
+            }
+        }
+        Err(Error::Protobuf("varint too long"))
+    }
+
+    /// Next field key, or `None` at the end of the input.
+    fn key(&mut self) -> Result<Option<(u32, u8)>, Error> {
+        if !self.fill()? {
+            return Ok(None);
+        }
+        split_key(self.varint()?).map(Some)
+    }
+
+    fn len_prefix(&mut self) -> Result<usize, Error> {
+        usize::try_from(self.varint()?).map_err(|_| Error::Protobuf("length too large"))
+    }
+
+    /// Reads a length-delimited field into `out`, replacing its contents.
+    fn message(&mut self, out: &mut Vec<u8>) -> Result<(), Error> {
+        let mut n = self.len_prefix()?;
+        if n > MAX_ENTITY_BYTES {
+            return Err(Error::Protobuf("entity too large"));
+        }
+        out.clear();
+        out.reserve(n);
+        while n > 0 {
+            if !self.fill()? {
+                return Err(Error::Protobuf("truncated field"));
+            }
+            let take = n.min(self.len - self.pos);
+            out.extend_from_slice(&self.buf[self.pos..self.pos + take]);
+            self.pos += take;
+            n -= take;
+        }
+        Ok(())
+    }
+
+    /// Discards `n` bytes without buffering them.
+    fn discard(&mut self, mut n: u64) -> Result<(), Error> {
+        while n > 0 {
+            if !self.fill()? {
+                return Err(Error::Protobuf("truncated field"));
+            }
+            let take = (self.len - self.pos).min(usize::try_from(n).unwrap_or(usize::MAX));
+            self.pos += take;
+            n -= take as u64;
+        }
+        Ok(())
+    }
+
+    fn skip(&mut self, wire: u8) -> Result<(), Error> {
+        match wire {
+            VARINT => self.varint().map(drop),
+            I64 => self.discard(8),
+            LEN => {
+                let n = self.varint()?;
+                self.discard(n)
+            }
+            I32 => self.discard(4),
+            _ => Err(Error::Protobuf("unsupported wire type")),
+        }
+    }
+}
+
+/// Splits a field key into (field number, wire type).
+fn split_key(k: u64) -> Result<(u32, u8), Error> {
+    let field = u32::try_from(k >> 3).map_err(|_| Error::Protobuf("field number too large"))?;
+    if field == 0 {
+        return Err(Error::Protobuf("field number 0"));
+    }
+    Ok((field, (k & 7) as u8))
+}
+
 const VARINT: u8 = 0;
 const I64: u8 = 1;
 const LEN: u8 = 2;
@@ -195,13 +336,7 @@ impl<'a> Pb<'a> {
         if self.pos >= self.buf.len() {
             return Ok(None);
         }
-        let k = self.varint()?;
-        let field = u32::try_from(k >> 3).map_err(|_| Error::Protobuf("field number too large"))?;
-        let wire = (k & 7) as u8;
-        if field == 0 {
-            return Err(Error::Protobuf("field number 0"));
-        }
-        Ok(Some((field, wire)))
+        split_key(self.varint()?).map(Some)
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
@@ -693,9 +828,80 @@ mod tests {
             )],
         );
         let mut r = Realtime::default();
-        r.decode_feed(&tu, |_| true).unwrap();
-        r.decode_feed(&vp, |_| true).unwrap();
+        r.decode_feed(&tu[..], |_| true).unwrap();
+        r.decode_feed(&vp[..], |_| true).unwrap();
         assert_eq!((r.trip_updates.len(), r.vehicles.len()), (1, 1));
+    }
+
+    fn sample_entities() -> Vec<rt::FeedEntity> {
+        vec![
+            rt::trip_update_entity(
+                "a",
+                rt::TripUpdate {
+                    trip: Some(rt::trip("T1", Some("20261130"))),
+                    stop_time_update: vec![rt::stu(2, "S1", Some(60), None)],
+                    ..Default::default()
+                },
+            ),
+            rt::FeedEntity {
+                id: "alert".into(),
+                alert: Some(vec![7; 300]),
+                ..Default::default()
+            },
+            rt::trip_update_entity(
+                "b",
+                rt::TripUpdate {
+                    trip: Some(rt::trip("X9", None)),
+                    stop_time_update: vec![rt::stu(1, "S9", Some(5), None)],
+                    ..Default::default()
+                },
+            ),
+            rt::vehicle_entity(
+                "v",
+                rt::VehiclePosition {
+                    trip: Some(rt::trip("T2", None)),
+                    timestamp: Some(42),
+                    ..Default::default()
+                },
+            ),
+        ]
+    }
+
+    #[test]
+    fn streams_a_feed_split_at_every_byte() {
+        use crate::testutil::Trickle;
+        let buf = rt::encode(555, sample_entities());
+        let mut streamed = Realtime::default();
+        streamed
+            .decode_feed(Trickle(&buf), |t| t.starts_with('T'))
+            .unwrap();
+        assert_eq!(streamed, decode(&buf));
+        assert_eq!(streamed.trip_updates.len(), 1);
+        assert_eq!(streamed.vehicles.len(), 1);
+    }
+
+    #[test]
+    fn header_after_the_entities_still_supplies_timestamps() {
+        use crate::testutil::Trickle;
+        let buf = rt::encode_header_last(555, sample_entities());
+        let mut r = Realtime::default();
+        r.decode_feed(Trickle(&buf), |t| t.starts_with('T'))
+            .unwrap();
+        assert_eq!(r.trip_updates[0].timestamp, Some(555));
+        // A record's own timestamp still wins.
+        assert_eq!(r.vehicles[0].timestamp, Some(42));
+        assert_eq!(r, decode(&rt::encode(555, sample_entities())));
+    }
+
+    #[test]
+    fn an_absurd_entity_length_is_an_error_not_an_allocation() {
+        // Field 2 (entity), wire type LEN, length 2^40.
+        let junk = [0x12, 0x80, 0x80, 0x80, 0x80, 0x80, 0x20];
+        let mut r = Realtime::default();
+        assert_eq!(
+            r.decode_feed(&junk[..], |_| true),
+            Err(Error::Protobuf("entity too large"))
+        );
     }
 
     #[test]

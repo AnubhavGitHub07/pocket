@@ -43,20 +43,15 @@ fn get(url: &str, headers: &BTreeMap<String, String>) -> Result<impl Read + use<
     Ok(res.into_body().into_reader())
 }
 
-/// The whole body of a URL or local file.
-pub fn bytes(src: &str, headers: &BTreeMap<String, String>) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
+/// A reader over the body of a URL or local file, so it can be decoded as it
+/// arrives instead of buffered whole.
+pub fn open(src: &str, headers: &BTreeMap<String, String>) -> Result<Box<dyn Read>> {
     if is_url(src) {
-        get(src, headers)?
-            .read_to_end(&mut out)
-            .with_context(|| format!("reading {src}"))?;
-    } else {
-        let path = local_path(src);
-        File::open(path)
-            .and_then(|mut f| f.read_to_end(&mut out))
-            .with_context(|| format!("couldn't read {}", path.display()))?;
+        return Ok(Box::new(get(src, headers)?));
     }
-    Ok(out)
+    let path = local_path(src);
+    let file = File::open(path).with_context(|| format!("couldn't read {}", path.display()))?;
+    Ok(Box::new(std::io::BufReader::new(file)))
 }
 
 /// Cache file for a URL: a stable name derived from the URL.
@@ -126,15 +121,17 @@ mod tests {
     }
 
     #[test]
-    fn reads_local_bytes() {
+    fn opens_local_files() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("x.pb");
         std::fs::write(&p, [1, 2, 3]).unwrap();
-        assert_eq!(
-            bytes(p.to_str().unwrap(), &BTreeMap::new()).unwrap(),
-            [1, 2, 3]
-        );
-        assert!(bytes("/nonexistent/x.pb", &BTreeMap::new()).is_err());
+        let mut out = Vec::new();
+        open(p.to_str().unwrap(), &BTreeMap::new())
+            .unwrap()
+            .read_to_end(&mut out)
+            .unwrap();
+        assert_eq!(out, [1, 2, 3]);
+        assert!(open("/nonexistent/x.pb", &BTreeMap::new()).is_err());
     }
 
     #[test]

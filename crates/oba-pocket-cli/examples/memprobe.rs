@@ -129,12 +129,12 @@ fn main() {
 
     let mut realtime = Realtime::default();
     for feed in &feeds {
-        let buf = phase(
-            &format!("read {}", feed.rsplit('/').next().unwrap_or(feed)),
-            || std::fs::read(feed).expect("read feed"),
-        );
-        phase("  decode (filtered)", || {
-            realtime.decode_feed_for(&buf, &index).expect("decode feed")
+        let name = feed.rsplit('/').next().unwrap_or(feed);
+        phase(&format!("stream + decode {name}"), || {
+            let file = BufReader::new(File::open(feed).expect("open feed"));
+            realtime
+                .decode_feed_for(ReadSource(file), &index)
+                .expect("decode feed")
         });
     }
     println!(

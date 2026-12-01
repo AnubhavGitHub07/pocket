@@ -4,8 +4,23 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::Error;
 use crate::index::{GtfsSource, StopFilter};
+use crate::{ByteSource, Error};
+
+/// Hands out one byte per read, to exercise input split at every boundary.
+#[derive(Debug)]
+pub struct Trickle<'a>(pub &'a [u8]);
+
+impl ByteSource for Trickle<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
+        if self.0.is_empty() || buf.is_empty() {
+            return Ok(0);
+        }
+        buf[0] = self.0[0];
+        self.0 = &self.0[1..];
+        Ok(1)
+    }
+}
 
 /// A GTFS bundle held in memory, keyed by file name.
 #[derive(Debug, Default)]
@@ -238,6 +253,27 @@ pub mod rt {
             vehicle: Some(vp),
             ..Default::default()
         }
+    }
+
+    /// Encodes a feed with the header written *after* the entities. Field
+    /// order on the wire isn't guaranteed, so decoders must cope.
+    pub fn encode_header_last(timestamp: u64, entity: Vec<FeedEntity>) -> Vec<u8> {
+        use prost::Message;
+        let mut buf = FeedMessage {
+            header: None,
+            entity,
+        }
+        .encode_to_vec();
+        FeedMessage {
+            header: Some(FeedHeader {
+                gtfs_realtime_version: "2.0".into(),
+                timestamp: Some(timestamp),
+            }),
+            entity: Vec::new(),
+        }
+        .encode(&mut buf)
+        .expect("Vec grows");
+        buf
     }
 
     pub fn encode(timestamp: u64, entity: Vec<FeedEntity>) -> Vec<u8> {

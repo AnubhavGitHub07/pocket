@@ -9,12 +9,12 @@ use alloc::vec::Vec;
 
 use chrono::{Datelike, Duration, NaiveDate};
 
-use crate::Error;
 use crate::index::{Index, Service, StopTime};
 use crate::realtime::{
     Realtime, StopRelationship, StopTimeEvent, StopTimeUpdate, TripRelationship, TripUpdate,
 };
 use crate::time::{local_date, service_day_start};
+use crate::{ByteSource, Error};
 
 /// Extra time before the display window to consider, so a very late bus
 /// scheduled long ago still shows up.
@@ -206,9 +206,9 @@ impl Realtime {
     /// stops, and of each trip's stop time updates only the ones the arrivals
     /// engine reads for our stops. A feed typically lists every remaining stop
     /// of a trip, so this keeps ~3 updates of ~30.
-    pub fn decode_feed_for(&mut self, buf: &[u8], index: &Index) -> Result<(), Error> {
+    pub fn decode_feed_for(&mut self, src: impl ByteSource, index: &Index) -> Result<(), Error> {
         self.decode_feed_with(
-            buf,
+            src,
             |trip_id| index.trip_index(trip_id).is_some(),
             |tu| retain_relevant_updates(tu, index),
         )
@@ -912,7 +912,7 @@ mod tests {
             ],
         );
         let mut r = Realtime::default();
-        r.decode_feed_for(&buf, &ix).unwrap();
+        r.decode_feed_for(&buf[..], &ix).unwrap();
         assert_eq!(r.trip_updates.len(), 1);
         assert_eq!(seqs(&r.trip_updates[0]), vec![Some(1), Some(2), Some(3)]);
         // shrink_to_fit may leave a little slack, but not the original 30.
