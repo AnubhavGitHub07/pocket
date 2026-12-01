@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::modem::Modem;
+use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::http::Method;
 use esp_idf_svc::http::client::{Configuration as HttpConfig, EspHttpConnection};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
@@ -64,14 +65,18 @@ pub fn ensure_connected(wifi: &mut Radio) -> Result<()> {
     Ok(())
 }
 
-/// Starts SNTP and waits for the first sync, warning every 30 s it takes.
-/// Keep the returned client alive to stay in sync.
-pub fn sync_clock() -> Result<EspSntp<'static>> {
+/// Starts SNTP and waits for the first sync, warning every 30 s it takes and
+/// reconnecting Wi-Fi if it drops meanwhile. Keep the returned client alive
+/// to stay in sync.
+pub fn sync_clock(wifi: &mut Radio) -> Result<EspSntp<'static>> {
     const WARN_EVERY: Duration = Duration::from_secs(30);
     let sntp = EspSntp::new_default()?;
     let mut next_warning = std::time::Instant::now() + WARN_EVERY;
     while sntp.get_sync_status() != SyncStatus::Completed {
         std::thread::sleep(Duration::from_millis(250));
+        if let Err(e) = ensure_connected(wifi) {
+            warn!("Wi-Fi: {e:#}");
+        }
         if std::time::Instant::now() >= next_warning {
             warn!("Still waiting for the clock to sync...");
             next_warning += WARN_EVERY;
@@ -84,9 +89,22 @@ struct Body<'a>(&'a mut EspHttpConnection);
 
 impl ByteSource for Body<'_> {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
-        self.0
+        let n = self
+            .0
             .read(buf)
-            .map_err(|e| Error::Source(format!("download: {e}")))
+            .map_err(|e| Error::Source(format!("download: {e}")))?;
+        // ESP-IDF reports a connection closed partway as a clean end. Cut
+        // between two entities, the feed would still decode, missing trips.
+        // SAFETY: a read-only query of the live client's state.
+        if n == 0
+            && !buf.is_empty()
+            && !unsafe {
+                esp_idf_svc::sys::esp_http_client_is_complete_data_received(self.0.handle())
+            }
+        {
+            return Err(Error::Source("download: connection closed early".into()));
+        }
+        Ok(n)
     }
 }
 

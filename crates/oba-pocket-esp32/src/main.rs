@@ -14,10 +14,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use esp_idf_svc::eventloop::EspSystemEventLoop;
+use esp_idf_svc::hal::gpio::{Gpio2, Gpio14, Gpio15};
 use esp_idf_svc::hal::peripherals::Peripherals;
+use esp_idf_svc::hal::sd::mmc::SDMMC1;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use log::{info, warn};
-use oba_pocket_core::{Realtime, arrivals, install_index, load_index, render};
+use oba_pocket_core::{Index, IndexHeader, Realtime, arrivals, install_index, load_index, render};
 
 use crate::config::Config;
 
@@ -62,6 +64,31 @@ fn unix_now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Mounts the SD card, installs the built-in index on it if it's newer, and
+/// loads the index from it. The card is unmounted on return: nothing else
+/// reads it until the next schedule update, so its driver's memory goes to
+/// Wi-Fi and TLS.
+fn load_from_card(
+    slot: SDMMC1<'static>,
+    cmd: Gpio15<'static>,
+    clk: Gpio14<'static>,
+    d0: Gpio2<'static>,
+) -> Result<(Index, IndexHeader)> {
+    let _card = sd::mount(slot, cmd, clk, d0).context("mounting the SD card")?;
+    let mut store = sd::SdStore::new(format!("{}/pocket/index.obax", sd::MOUNT));
+    // A card that can't take the new copy (full, read-only) still has the
+    // last good one to load.
+    match install_index(&mut store, INDEX) {
+        Ok(true) => info!("Installed the schedule index on the SD card"),
+        Ok(false) => {}
+        Err(e) => warn!("couldn't install the schedule index on the SD card: {e}"),
+    }
+    heap("card mounted");
+    load_index(&mut store)
+        .context("loading the schedule index from the SD card")?
+        .context("no index on the SD card")
+}
+
 fn main() -> Result<()> {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
@@ -73,18 +100,16 @@ fn main() -> Result<()> {
     let nvs = EspDefaultNvsPartition::take()?;
     heap("services");
 
-    let card = sd::mount(p.sdmmc1, p.pins.gpio15, p.pins.gpio14, p.pins.gpio2)
-        .context("mounting the SD card")?;
-    let mut store = sd::SdStore::new(format!("{}/pocket/index.obax", sd::MOUNT));
-    // A card that can't take the new copy (full, read-only) still has the
-    // last good one to load.
-    match install_index(&mut store, INDEX) {
-        Ok(true) => info!("Installed the schedule index on the SD card"),
-        Ok(false) => {}
-        Err(e) => warn!("couldn't install the schedule index on the SD card: {e}"),
-    }
-    heap("card mounted");
-    let (index, header) = load_index(&mut store)?.context("no index on the SD card")?;
+    // A missing or unreadable card shouldn't stop the board: the index is
+    // also built into the firmware.
+    let (index, header) = match load_from_card(p.sdmmc1, p.pins.gpio15, p.pins.gpio14, p.pins.gpio2)
+    {
+        Ok(loaded) => loaded,
+        Err(e) => {
+            warn!("{e:#}; using the schedule index built into the firmware");
+            Index::from_bytes(INDEX).context("the built-in schedule index")?
+        }
+    };
     info!(
         "Loaded the schedule for {} stops (built {}), {} trips",
         index.stops.len(),
@@ -92,11 +117,6 @@ fn main() -> Result<()> {
         index.trips.len()
     );
     heap("index loaded");
-    // Nothing else reads the card until the next schedule update, so give
-    // its driver's memory to Wi-Fi and TLS.
-    drop(store);
-    drop(card);
-    heap("card unmounted");
 
     let mut wifi = net::wifi(p.modem, sys_loop, nvs, &config.wifi)?;
     while let Err(e) = net::ensure_connected(&mut wifi) {
@@ -106,7 +126,7 @@ fn main() -> Result<()> {
     heap("wifi up");
 
     // Don't show predictions until the clock is right (design doc §9).
-    let _sntp = net::sync_clock()?;
+    let _sntp = net::sync_clock(&mut wifi)?;
     info!("Clock synced");
 
     let window = config.window;
