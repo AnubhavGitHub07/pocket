@@ -5,4 +5,10 @@
 #![no_std]
 extern crate alloc;
 
+pub mod csv;
+mod error;
+mod io;
 pub mod time;
+
+pub use error::Error;
+pub use io::ByteSource;
