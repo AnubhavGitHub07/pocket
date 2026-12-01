@@ -82,3 +82,173 @@ pub fn stop(id: &str, routes: &[&str]) -> StopFilter {
         routes: routes.iter().map(|r| String::from(*r)).collect::<Vec<_>>(),
     }
 }
+
+/// GTFS-RT messages declared with prost, used only to *encode* test fixtures
+/// independently of the core's hand-written decoder. Tags follow
+/// gtfs-realtime.proto.
+#[allow(missing_debug_implementations, clippy::all)]
+pub mod rt {
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct FeedMessage {
+        #[prost(message, optional, tag = "1")]
+        pub header: Option<FeedHeader>,
+        #[prost(message, repeated, tag = "2")]
+        pub entity: Vec<FeedEntity>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct FeedHeader {
+        #[prost(string, tag = "1")]
+        pub gtfs_realtime_version: String,
+        #[prost(uint64, optional, tag = "3")]
+        pub timestamp: Option<u64>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct FeedEntity {
+        #[prost(string, tag = "1")]
+        pub id: String,
+        #[prost(message, optional, tag = "3")]
+        pub trip_update: Option<TripUpdate>,
+        #[prost(message, optional, tag = "4")]
+        pub vehicle: Option<VehiclePosition>,
+        /// Stand-in for an Alert: opaque bytes the decoder must skip.
+        #[prost(bytes = "vec", optional, tag = "5")]
+        pub alert: Option<Vec<u8>>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct TripUpdate {
+        #[prost(message, optional, tag = "1")]
+        pub trip: Option<TripDescriptor>,
+        #[prost(message, repeated, tag = "2")]
+        pub stop_time_update: Vec<StopTimeUpdate>,
+        #[prost(message, optional, tag = "3")]
+        pub vehicle: Option<VehicleDescriptor>,
+        #[prost(uint64, optional, tag = "4")]
+        pub timestamp: Option<u64>,
+        #[prost(int32, optional, tag = "5")]
+        pub delay: Option<i32>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct TripDescriptor {
+        #[prost(string, optional, tag = "1")]
+        pub trip_id: Option<String>,
+        #[prost(string, optional, tag = "2")]
+        pub start_time: Option<String>,
+        #[prost(string, optional, tag = "3")]
+        pub start_date: Option<String>,
+        #[prost(int32, optional, tag = "4")]
+        pub schedule_relationship: Option<i32>,
+        #[prost(string, optional, tag = "5")]
+        pub route_id: Option<String>,
+        #[prost(uint32, optional, tag = "6")]
+        pub direction_id: Option<u32>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct VehicleDescriptor {
+        #[prost(string, optional, tag = "1")]
+        pub id: Option<String>,
+        #[prost(string, optional, tag = "2")]
+        pub label: Option<String>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct StopTimeUpdate {
+        #[prost(uint32, optional, tag = "1")]
+        pub stop_sequence: Option<u32>,
+        #[prost(message, optional, tag = "2")]
+        pub arrival: Option<StopTimeEvent>,
+        #[prost(message, optional, tag = "3")]
+        pub departure: Option<StopTimeEvent>,
+        #[prost(string, optional, tag = "4")]
+        pub stop_id: Option<String>,
+        #[prost(int32, optional, tag = "5")]
+        pub schedule_relationship: Option<i32>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct StopTimeEvent {
+        #[prost(int32, optional, tag = "1")]
+        pub delay: Option<i32>,
+        #[prost(int64, optional, tag = "2")]
+        pub time: Option<i64>,
+        #[prost(int32, optional, tag = "3")]
+        pub uncertainty: Option<i32>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct Position {
+        #[prost(float, tag = "1")]
+        pub latitude: f32,
+        #[prost(float, tag = "2")]
+        pub longitude: f32,
+        #[prost(double, optional, tag = "5")]
+        pub speed_like_double: Option<f64>,
+    }
+    #[derive(Clone, PartialEq, prost::Message)]
+    pub struct VehiclePosition {
+        #[prost(message, optional, tag = "1")]
+        pub trip: Option<TripDescriptor>,
+        #[prost(message, optional, tag = "2")]
+        pub position: Option<Position>,
+        #[prost(uint32, optional, tag = "3")]
+        pub current_stop_sequence: Option<u32>,
+        #[prost(int32, optional, tag = "4")]
+        pub current_status: Option<i32>,
+        #[prost(uint64, optional, tag = "5")]
+        pub timestamp: Option<u64>,
+        #[prost(string, optional, tag = "7")]
+        pub stop_id: Option<String>,
+        #[prost(message, optional, tag = "8")]
+        pub vehicle: Option<VehicleDescriptor>,
+    }
+
+    pub fn trip(id: &str, start_date: Option<&str>) -> TripDescriptor {
+        TripDescriptor {
+            trip_id: Some(id.into()),
+            start_date: start_date.map(Into::into),
+            ..Default::default()
+        }
+    }
+
+    pub fn stu(seq: u32, stop_id: &str, delay: Option<i32>, time: Option<i64>) -> StopTimeUpdate {
+        let ev = StopTimeEvent {
+            delay,
+            time,
+            uncertainty: None,
+        };
+        StopTimeUpdate {
+            stop_sequence: Some(seq),
+            stop_id: Some(stop_id.into()),
+            arrival: Some(ev.clone()),
+            departure: Some(ev),
+            schedule_relationship: None,
+        }
+    }
+
+    pub fn trip_update_entity(id: &str, tu: TripUpdate) -> FeedEntity {
+        FeedEntity {
+            id: id.into(),
+            trip_update: Some(tu),
+            ..Default::default()
+        }
+    }
+
+    pub fn vehicle_entity(id: &str, vp: VehiclePosition) -> FeedEntity {
+        FeedEntity {
+            id: id.into(),
+            vehicle: Some(vp),
+            ..Default::default()
+        }
+    }
+
+    pub fn encode(timestamp: u64, entity: Vec<FeedEntity>) -> Vec<u8> {
+        use prost::Message;
+        FeedMessage {
+            header: Some(FeedHeader {
+                gtfs_realtime_version: "2.0".into(),
+                timestamp: Some(timestamp),
+            }),
+            entity,
+        }
+        .encode_to_vec()
+    }
+}

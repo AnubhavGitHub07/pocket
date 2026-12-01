@@ -9,6 +9,7 @@ pub mod csv;
 mod error;
 pub mod index;
 mod io;
+pub mod realtime;
 #[cfg(test)]
 mod testutil;
 pub mod time;
@@ -16,3 +17,4 @@ pub mod time;
 pub use error::Error;
 pub use index::{GtfsSource, Index, StopFilter, build_index};
 pub use io::ByteSource;
+pub use realtime::Realtime;
