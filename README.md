@@ -49,7 +49,7 @@ CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT te
 
 - `ADDED`/`NEW` trips aren't in the static schedule, so they're ignored.
 - No service alerts yet, and no binary index format yet. The CLI rebuilds the index from the zip on each start, which takes about 1 s for King County Metro.
-- OneBusAway keeps a vehicle's last known deviation across polls. A single run only sees the current feed.
+- A single run (without `--watch`) only sees the current feed. With `--watch`, like OneBusAway, a trip that drops out of the feed keeps its last prediction for 5 minutes.
 
 ## License
 

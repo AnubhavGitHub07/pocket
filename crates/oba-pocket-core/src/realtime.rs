@@ -93,6 +93,42 @@ pub struct Realtime {
     pub vehicles: Vec<VehiclePosition>,
 }
 
+/// How long a trip's last real-time record keeps applying after the trip drops
+/// out of the feed, like OneBusAway's `_predictionCacheMaxOffset` in
+/// `BlockLocationServiceImpl`.
+pub const CARRY_FORWARD_SECS: i64 = 5 * 60;
+
+impl Realtime {
+    /// Carries records from the previous poll forward for trip instances
+    /// missing from this one, if they are at most [`CARRY_FORWARD_SECS`] old
+    /// at `now`.
+    ///
+    /// Feeds drop trips briefly (OneBusAway keeps predicting them from the
+    /// vehicle's last known deviation). The core holds no state, so
+    /// long-running platforms keep the previous snapshot and call this after
+    /// decoding the new one. Records without a timestamp aren't carried,
+    /// since their age is unknown.
+    pub fn merge_previous(&mut self, prev: Realtime, now: i64) {
+        let recent = |ts: Option<i64>| ts.is_some_and(|ts| now - ts <= CARRY_FORWARD_SECS);
+        let key = |t: &TripUpdate| (t.trip_id.clone(), t.start_date, t.start_time);
+        let mut have: Vec<_> = self.trip_updates.iter().map(key).collect();
+        have.sort_unstable();
+        for tu in prev.trip_updates {
+            if recent(tu.timestamp) && have.binary_search(&key(&tu)).is_err() {
+                self.trip_updates.push(tu);
+            }
+        }
+        let key = |v: &VehiclePosition| (v.trip_id.clone(), v.start_date, v.start_time);
+        let mut have: Vec<_> = self.vehicles.iter().map(key).collect();
+        have.sort_unstable();
+        for vp in prev.vehicles {
+            if recent(vp.timestamp) && have.binary_search(&key(&vp)).is_err() {
+                self.vehicles.push(vp);
+            }
+        }
+    }
+}
+
 /// Largest feed entity the streaming decoder will buffer. Real entities are a
 /// few KB; anything near this is a corrupt length prefix, not data.
 pub const MAX_ENTITY_BYTES: usize = 256 * 1024;
@@ -944,6 +980,87 @@ mod tests {
             r.decode_feed(&junk[..], |_| true),
             Err(Error::Protobuf("entity too large"))
         );
+    }
+
+    fn tu_at(trip: &str, start_date: Option<NaiveDate>, timestamp: Option<i64>) -> TripUpdate {
+        TripUpdate {
+            trip_id: trip.into(),
+            start_date,
+            timestamp,
+            delay: Some(540),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn merge_previous_keeps_recent_updates_for_trips_that_dropped_out() {
+        let now = 10_000;
+        let prev = Realtime {
+            trip_updates: vec![
+                tu_at("E1", date(2026, 11, 30), Some(now - 120)), // dropped, recent
+                tu_at("E2", date(2026, 11, 30), Some(now - 301)), // dropped, too old
+                tu_at("E3", date(2026, 11, 30), Some(now - 60)),  // still in the feed
+                tu_at("E4", None, None),                          // age unknown
+                tu_at("E3", date(2026, 11, 29), Some(now - 60)),  // another day's E3
+            ],
+            vehicles: vec![
+                VehiclePosition {
+                    trip_id: "E1".into(),
+                    timestamp: Some(now - 30),
+                    ..Default::default()
+                },
+                VehiclePosition {
+                    trip_id: "E5".into(),
+                    timestamp: Some(now - 900),
+                    ..Default::default()
+                },
+            ],
+        };
+        let mut fresh = Realtime {
+            trip_updates: vec![TripUpdate {
+                delay: Some(0),
+                ..tu_at("E3", date(2026, 11, 30), Some(now))
+            }],
+            vehicles: vec![],
+        };
+        fresh.merge_previous(prev, now);
+        let kept: Vec<_> = fresh
+            .trip_updates
+            .iter()
+            .map(|t| (t.trip_id.as_str(), t.start_date, t.delay))
+            .collect();
+        assert_eq!(
+            kept,
+            vec![
+                ("E3", date(2026, 11, 30), Some(0)),
+                ("E1", date(2026, 11, 30), Some(540)),
+                ("E3", date(2026, 11, 29), Some(540)),
+            ]
+        );
+        let vehicles: Vec<_> = fresh.vehicles.iter().map(|v| v.trip_id.as_str()).collect();
+        assert_eq!(vehicles, vec!["E1"]);
+    }
+
+    #[test]
+    fn merge_previous_tells_frequency_instances_apart() {
+        let now = 10_000;
+        let at = |start| TripUpdate {
+            start_time: Some(start),
+            ..tu_at("F", date(2026, 11, 30), Some(now - 10))
+        };
+        let mut fresh = Realtime {
+            trip_updates: vec![at(32_400)],
+            vehicles: vec![],
+        };
+        fresh.merge_previous(
+            Realtime {
+                trip_updates: vec![at(32_400), at(33_600)],
+                vehicles: vec![],
+            },
+            now,
+        );
+        let starts: Vec<_> = fresh.trip_updates.iter().map(|t| t.start_time).collect();
+        assert_eq!(starts, vec![Some(32_400), Some(33_600)]);
     }
 
     #[test]

@@ -76,9 +76,13 @@ fn run(cli: Cli) -> Result<()> {
         );
     }
 
+    let mut previous = Realtime::default();
     loop {
-        let realtime = fetch_realtime(&config, &index);
         let now = cli.now.unwrap_or_else(unix_now);
+        let mut realtime = fetch_realtime(&config, &index);
+        // Like OneBusAway, keep predicting a trip for a few minutes after it
+        // drops out of the feed.
+        realtime.merge_previous(std::mem::take(&mut previous), now);
         let mut out = String::new();
         if cli.watch.is_some() {
             out.push_str("\x1b[2J\x1b[H");
@@ -106,6 +110,7 @@ fn run(cli: Cli) -> Result<()> {
         print!("{out}");
         std::io::stdout().flush()?;
 
+        previous = realtime;
         match cli.watch {
             Some(secs) => std::thread::sleep(Duration::from_secs(secs.max(5))),
             None => return Ok(()),
