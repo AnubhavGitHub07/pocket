@@ -1211,19 +1211,17 @@ fn read_frequencies<G: GtfsSource>(
         if trips.binary_search_by_key(&id, |t| t.id).is_err() {
             continue;
         }
-        let line = csv.line();
-        let time = |col, name| parse_gtfs_time(rec.get(col)).ok_or(invalid(F, line, name));
-        let headway_secs: u32 = rec
-            .get(headway_col)
-            .trim()
-            .parse()
-            .ok()
-            .filter(|&h| h > 0)
-            .ok_or(invalid(F, line, "headway_secs"))?;
-        let start_secs = time(start_col, "start_time")?;
-        let end_secs = time(end_col, "end_time")?;
+        // A malformed row (no headway, a window that ends before it starts,
+        // an unreadable time) is skipped, so one bad row can't fail the
+        // whole build: the trip just runs on its template schedule.
+        let headway = rec.get(headway_col).trim().parse().ok().filter(|&h| h > 0);
+        let start = parse_gtfs_time(rec.get(start_col));
+        let end = parse_gtfs_time(rec.get(end_col));
+        let (Some(headway_secs), Some(start_secs), Some(end_secs)) = (headway, start, end) else {
+            continue;
+        };
         if end_secs < start_secs {
-            return Err(invalid(F, line, "end_time"));
+            continue;
         }
         out.push(Frequency {
             trip: id.0,
@@ -1688,20 +1686,19 @@ T2,09:00:00,10:00:00,1200,1\nT9,06:00:00,07:00:00,600,0\nT3,06:00:00,07:00:00,60
     }
 
     #[test]
-    fn a_frequency_window_that_ends_before_it_starts_is_an_error() {
+    fn malformed_frequency_rows_are_skipped_not_fatal() {
+        // frequencies.txt used to be ignored; one bad row mustn't take the
+        // whole board down now.
         let mut g = feed();
         g.0.insert(
             "frequencies.txt",
-            b"trip_id,start_time,end_time,headway_secs,exact_times\nT2,10:00:00,09:00:00,600,0\n",
+            b"trip_id,start_time,end_time,headway_secs,exact_times\n\
+T2,10:00:00,09:00:00,600,0\nT2,09:00:00,10:00:00,0,0\nT2,,10:00:00,600,0\n\
+T2,11:00:00,12:00:00,600,0\n",
         );
-        assert_eq!(
-            build_index(&mut g, &[stop("S1", &[])]).unwrap_err(),
-            Error::InvalidField {
-                file: "frequencies.txt",
-                line: 2,
-                column: "end_time"
-            }
-        );
+        let ix = build_index(&mut g, &[stop("S1", &[])]).unwrap();
+        let starts: Vec<u32> = ix.frequencies.iter().map(|f| f.start_secs).collect();
+        assert_eq!(starts, vec![11 * 3600]);
     }
 
     #[test]
