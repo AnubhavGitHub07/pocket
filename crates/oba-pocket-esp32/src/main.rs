@@ -17,7 +17,7 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::peripherals::Peripherals;
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use log::{info, warn};
-use oba_pocket_core::{Query, Realtime, arrivals, install_index, load_index, render};
+use oba_pocket_core::{Realtime, arrivals, install_index, load_index, render};
 
 use crate::config::Config;
 
@@ -27,12 +27,12 @@ static INDEX: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/index
 /// How often to poll the real-time feeds.
 const POLL: Duration = Duration::from_secs(30);
 
-/// Whether there's room to keep the last poll's data for carry-forward
-/// (OneBusAway keeps predicting a trip for a few minutes after it drops out
-/// of the feed). Holding it through the next download and TLS session needs
-/// about 20 KB more than a classic ESP32 without PSRAM has once the index and
-/// Wi-Fi are up, so there trips that drop out show their schedule instead.
-fn room_for_carry_forward() -> bool {
+/// Whether the board has PSRAM. Without it there's no room to keep the last
+/// poll's data for carry-forward (OneBusAway keeps predicting a trip for a few
+/// minutes after it drops out of the feed): holding it through the next
+/// download and TLS session needs about 20 KB more than a classic ESP32 has
+/// once the index and Wi-Fi are up, so there such trips show their schedule.
+fn has_psram() -> bool {
     use esp_idf_svc::sys::*;
     // SAFETY: read-only query of the allocator.
     unsafe { heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0 }
@@ -102,48 +102,43 @@ fn main() -> Result<()> {
     heap("wifi up");
 
     // Don't show predictions until the clock is right (design doc §9).
-    let (_sntp, mut synced) = net::sync_clock(Duration::from_secs(30))?;
-    while !synced {
-        warn!("Waiting for the clock to sync...");
-        let (_, s) = net::sync_clock(Duration::from_secs(30))?;
-        synced = s;
-    }
+    let _sntp = net::sync_clock()?;
     info!("Clock synced");
 
     let window = config.window;
-    let carry_forward = room_for_carry_forward();
-    if !carry_forward {
+    // The last poll's data, kept for carry-forward when there's room.
+    let mut previous = has_psram().then(Realtime::default);
+    if previous.is_none() {
         info!("No PSRAM: trips that drop out of the feed will show their schedule");
     }
-    let mut previous = Realtime::default();
     loop {
         if let Err(e) = net::ensure_connected(&mut wifi) {
             warn!("Wi-Fi: {e:#}");
         }
         let now = unix_now();
         let mut realtime = net::fetch_realtime(&config.feeds, &index);
-        if carry_forward {
-            realtime.merge_previous(std::mem::take(&mut previous), now);
+        if let Some(previous) = &mut previous {
+            realtime.merge_previous(std::mem::take(previous), now);
         }
         info!(
             "{} trip updates, {} vehicles",
             realtime.trip_updates.len(),
             realtime.vehicles.len()
         );
+        let per_stop = arrivals::for_stops(
+            &index,
+            &realtime,
+            now,
+            window.minutes_before,
+            window.minutes_after,
+        );
         let mut out = String::new();
-        for stop in &index.stops {
-            let query = Query {
-                stop_id: &stop.id,
-                now,
-                minutes_before: window.minutes_before,
-                minutes_after: window.minutes_after,
-            };
-            let list = arrivals(&index, &realtime, &query);
+        for (stop, list) in index.stops.iter().zip(&per_stop) {
             out.push('\n');
             out += &render::board(
                 &stop.name,
                 &stop.id,
-                &list,
+                list,
                 now,
                 index.timezone,
                 window.minutes_after,
@@ -151,10 +146,9 @@ fn main() -> Result<()> {
         }
         println!("{out}");
         heap("after poll");
-        if carry_forward {
-            previous = realtime;
-        } else {
-            drop(realtime);
+        drop(per_stop);
+        if let Some(previous) = &mut previous {
+            *previous = realtime;
         }
         std::thread::sleep(POLL);
     }

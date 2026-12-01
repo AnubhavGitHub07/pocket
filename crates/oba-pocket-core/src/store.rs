@@ -80,10 +80,7 @@ pub fn save_index(
 /// replaced.
 pub fn install_index(store: &mut impl IndexStore, bytes: &[u8]) -> Result<bool, Error> {
     let header = read_header(bytes)?;
-    let current = match store.open()? {
-        Some(live) => verify(live).ok(),
-        None => None,
-    };
+    let current = store.open()?.and_then(|live| read_header(live).ok());
     if current == Some(header) {
         return Ok(false);
     }
@@ -242,13 +239,13 @@ impl<S: ByteSource> Reader<S> {
                 .ok_or(corrupt("string reference"))
         };
 
-        let stops = r.list(|r| {
+        let stops = r.list(1, |r| {
             Ok(Stop {
                 id: r.string()?,
                 name: r.string()?,
             })
         })?;
-        let routes = r.list(|r| {
+        let routes = r.list(1, |r| {
             Ok(Route {
                 id: r.string()?,
                 short_name: r.string()?,
@@ -258,7 +255,7 @@ impl<S: ByteSource> Reader<S> {
                 text_color: r.opt_string()?,
             })
         })?;
-        let services = r.list(|r| {
+        let services = r.list(1, |r| {
             Ok(Service {
                 id: r.string()?,
                 weekdays: r.u8()?,
@@ -268,7 +265,7 @@ impl<S: ByteSource> Reader<S> {
                 removed: r.dates()?,
             })
         })?;
-        let trips = r.list(|r| {
+        let trips = r.list(1, |r| {
             let trip = Trip {
                 id: string(r.u32()?)?,
                 headsign: string(r.u32()?)?,
@@ -280,7 +277,7 @@ impl<S: ByteSource> Reader<S> {
                 && usize::from(trip.service) < services.len();
             ok.then_some(trip).ok_or(corrupt("trip reference"))
         })?;
-        let stop_times = r.list(|r| {
+        let stop_times = r.list(1, |r| {
             let st = StopTime {
                 trip: r.u32()?,
                 stop_headsign: string(r.u32()?)?,
@@ -293,7 +290,7 @@ impl<S: ByteSource> Reader<S> {
             let ok = (st.trip as usize) < trips.len() && usize::from(st.stop) < stops.len();
             ok.then_some(st).ok_or(corrupt("stop time reference"))
         })?;
-        let trip_schedules = r.list(|r| {
+        let trip_schedules = r.list(1, |r| {
             Ok(TripSchedule {
                 start_secs: r.u32()?,
                 pattern: r.u32()?,
@@ -302,7 +299,7 @@ impl<S: ByteSource> Reader<S> {
         let bytes = r.bytes()?;
         let ends = r.u32s()?;
         let patterns = Patterns::from_raw_parts(bytes, ends).ok_or(corrupt("pattern table"))?;
-        let frequencies = r.list(|r| {
+        let frequencies = r.list(1, |r| {
             let f = Frequency {
                 trip: r.u32()?,
                 start_secs: r.u32()?,
@@ -350,13 +347,8 @@ impl<S: ByteSource> Reader<S> {
 }
 
 /// Checks the header and checksum of a saved index and returns the header,
-/// without decoding the rest.
-pub fn read_header(buf: &[u8]) -> Result<IndexHeader, Error> {
-    verify(buf)
-}
-
-/// Like [`read_header`], reading from `src` without holding it in memory.
-pub fn verify(src: impl ByteSource) -> Result<IndexHeader, Error> {
+/// without decoding the rest or holding it in memory.
+pub fn read_header(src: impl ByteSource) -> Result<IndexHeader, Error> {
     let mut r = Reader::open(src)?;
     let mut chunk = [0; 256];
     while r.left > 0 {
@@ -535,12 +527,7 @@ impl<S: ByteSource> Reader<S> {
         }
     }
     fn u32s(&mut self) -> Result<Vec<u32>, Error> {
-        let n = self.count(4)?;
-        let mut v = Vec::with_capacity(n);
-        for _ in 0..n {
-            v.push(self.u32()?);
-        }
-        Ok(v)
+        self.list(4, Self::u32)
     }
     fn date(&mut self) -> Result<NaiveDate, Error> {
         let days = i32::from_le_bytes(self.arr()?);
@@ -554,18 +541,15 @@ impl<S: ByteSource> Reader<S> {
         }
     }
     fn dates(&mut self) -> Result<Vec<NaiveDate>, Error> {
-        let n = self.count(4)?;
-        let mut v = Vec::with_capacity(n);
-        for _ in 0..n {
-            v.push(self.date()?);
-        }
-        Ok(v)
+        self.list(4, Self::date)
     }
+    /// A counted list of items, each at least `min_item` bytes long.
     fn list<T>(
         &mut self,
+        min_item: usize,
         mut item: impl FnMut(&mut Self) -> Result<T, Error>,
     ) -> Result<Vec<T>, Error> {
-        let n = self.count(1)?;
+        let n = self.count(min_item)?;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
             out.push(item(self)?);
@@ -603,7 +587,7 @@ mod tests {
         let (back, header) = Index::from_bytes(&bytes).unwrap();
         assert_eq!(back, ix);
         assert_eq!(header, HEADER);
-        assert_eq!(read_header(&bytes).unwrap(), HEADER);
+        assert_eq!(read_header(&bytes[..]).unwrap(), HEADER);
     }
 
     #[test]

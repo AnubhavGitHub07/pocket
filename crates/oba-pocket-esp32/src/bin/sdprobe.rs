@@ -76,7 +76,7 @@ fn main() -> anyhow::Result<()> {
 
     // 1. SDMMC slot 1, 1-bit (CLK 14, CMD 15, D0 2): ESP32-CAM and most
     //    boards with a native SD slot. Also works when D1–D3 are wired.
-    let ok = attempt!(
+    let found = attempt!(
         "SDMMC 1-bit (CLK14 CMD15 D0=2)",
         SdMmcHostDriver::new_slot1_1bit(
             rb!(p.sdmmc1),
@@ -89,9 +89,6 @@ fn main() -> anyhow::Result<()> {
         )
         .and_then(|host| SdCardDriver::new_mmc(host, &SdCardConfiguration::new()))
     );
-    if ok {
-        return Ok(());
-    }
 
     // SPI pin sets: (name, sck, mosi, miso, cs).
     macro_rules! spi {
@@ -120,50 +117,48 @@ fn main() -> anyhow::Result<()> {
 
     // 2. SPI on the SD pins (SCK 14, MOSI 15, MISO 2, CS 13): TTGO T8,
     //    LilyGO LoRa32 / T-Beam.
-    if spi!(
-        "SPI SCK14 MOSI15 MISO2 CS13",
-        rb!(p.spi2),
-        rb!(pins.gpio14),
-        rb!(pins.gpio15),
-        rb!(pins.gpio2),
-        rb!(pins.gpio13)
-    ) {
-        return Ok(());
-    }
+    let found = found
+        || spi!(
+            "SPI SCK14 MOSI15 MISO2 CS13",
+            rb!(p.spi2),
+            rb!(pins.gpio14),
+            rb!(pins.gpio15),
+            rb!(pins.gpio2),
+            rb!(pins.gpio13)
+        );
     // 3. VSPI defaults (SCK 18, MOSI 23, MISO 19, CS 5).
-    if spi!(
-        "SPI SCK18 MOSI23 MISO19 CS5",
-        rb!(p.spi3),
-        rb!(pins.gpio18),
-        rb!(pins.gpio23),
-        rb!(pins.gpio19),
-        rb!(pins.gpio5)
-    ) {
-        return Ok(());
-    }
+    let found = found
+        || spi!(
+            "SPI SCK18 MOSI23 MISO19 CS5",
+            rb!(p.spi3),
+            rb!(pins.gpio18),
+            rb!(pins.gpio23),
+            rb!(pins.gpio19),
+            rb!(pins.gpio5)
+        );
     // 4. VSPI pins with CS 4 (Wemos/LOLIN D32 Pro).
-    if spi!(
-        "SPI SCK18 MOSI23 MISO19 CS4",
-        rb!(p.spi3),
-        rb!(pins.gpio18),
-        rb!(pins.gpio23),
-        rb!(pins.gpio19),
-        rb!(pins.gpio4)
-    ) {
-        return Ok(());
-    }
+    let found = found
+        || spi!(
+            "SPI SCK18 MOSI23 MISO19 CS4",
+            rb!(p.spi3),
+            rb!(pins.gpio18),
+            rb!(pins.gpio23),
+            rb!(pins.gpio19),
+            rb!(pins.gpio4)
+        );
     // 5. HSPI defaults (SCK 14, MOSI 13, MISO 12, CS 15).
-    if spi!(
-        "SPI SCK14 MOSI13 MISO12 CS15",
-        rb!(p.spi2),
-        rb!(pins.gpio14),
-        rb!(pins.gpio13),
-        rb!(pins.gpio12),
-        rb!(pins.gpio15)
-    ) {
-        return Ok(());
-    }
+    let found = found
+        || spi!(
+            "SPI SCK14 MOSI13 MISO12 CS15",
+            rb!(p.spi2),
+            rb!(pins.gpio14),
+            rb!(pins.gpio13),
+            rb!(pins.gpio12),
+            rb!(pins.gpio15)
+        );
 
-    warn!("RESULT: no card found on any known wiring");
+    if !found {
+        warn!("RESULT: no card found on any known wiring");
+    }
     Ok(())
 }

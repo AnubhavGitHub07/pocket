@@ -58,18 +58,20 @@ pub fn ensure_connected(wifi: &mut Radio) -> Result<()> {
     Ok(())
 }
 
-/// Starts SNTP and waits up to `timeout` for the first sync. Returns the
-/// client (keep it alive to stay in sync) and whether the clock is set.
-pub fn sync_clock(timeout: Duration) -> Result<(EspSntp<'static>, bool)> {
+/// Starts SNTP and waits for the first sync, warning every 30 s it takes.
+/// Keep the returned client alive to stay in sync.
+pub fn sync_clock() -> Result<EspSntp<'static>> {
+    const WARN_EVERY: Duration = Duration::from_secs(30);
     let sntp = EspSntp::new_default()?;
-    let start = std::time::Instant::now();
+    let mut next_warning = std::time::Instant::now() + WARN_EVERY;
     while sntp.get_sync_status() != SyncStatus::Completed {
-        if start.elapsed() > timeout {
-            return Ok((sntp, false));
-        }
         std::thread::sleep(Duration::from_millis(250));
+        if std::time::Instant::now() >= next_warning {
+            warn!("Still waiting for the clock to sync...");
+            next_warning += WARN_EVERY;
+        }
     }
-    Ok((sntp, true))
+    Ok(sntp)
 }
 
 struct Body<'a>(&'a mut EspHttpConnection);
@@ -105,7 +107,7 @@ fn fetch_into(url: &str, feeds: &Feeds, index: &Index, rt: &mut Realtime) -> Res
 }
 
 /// Fetches the configured real-time feeds. A feed that fails contributes
-/// nothing (not a partial set of trips), and the board falls back to the
+/// nothing (the core rolls it back), and the board falls back to the
 /// schedule for it.
 pub fn fetch_realtime(feeds: &Feeds, index: &Index) -> Realtime {
     let mut rt = Realtime::default();
@@ -113,13 +115,8 @@ pub fn fetch_realtime(feeds: &Feeds, index: &Index) -> Realtime {
         .into_iter()
         .flatten()
     {
-        let mut feed = Realtime::default();
-        match fetch_into(url, feeds, index, &mut feed).with_context(|| url.clone()) {
-            Ok(()) => {
-                rt.trip_updates.extend(feed.trip_updates);
-                rt.vehicles.extend(feed.vehicles);
-            }
-            Err(e) => warn!("no real-time data, showing schedule: {e:#}"),
+        if let Err(e) = fetch_into(url, feeds, index, &mut rt).with_context(|| url.clone()) {
+            warn!("no real-time data, showing schedule: {e:#}");
         }
     }
     rt

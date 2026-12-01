@@ -158,6 +158,30 @@ pub fn round_minutes(secs: i64) -> i64 {
     }
 }
 
+/// Arrivals at each of the index's stops, in index order: what a board for
+/// the configured stops shows.
+pub fn for_stops<'a>(
+    index: &'a Index,
+    rt: &'a Realtime,
+    now: i64,
+    minutes_before: u32,
+    minutes_after: u32,
+) -> Vec<Vec<Arrival<'a>>> {
+    index
+        .stops
+        .iter()
+        .map(|stop| {
+            let query = Query {
+                stop_id: &stop.id,
+                now,
+                minutes_before,
+                minutes_after,
+            };
+            arrivals(index, rt, &query)
+        })
+        .collect()
+}
+
 /// Arrivals and departures at `query.stop_id`, sorted by effective time.
 pub fn arrivals<'a>(index: &'a Index, rt: &'a Realtime, query: &Query<'_>) -> Vec<Arrival<'a>> {
     let Some(stop) = index.stop_index(query.stop_id) else {
@@ -853,6 +877,18 @@ mod tests {
         let r = rt(vec![u]);
         let a = at(&ix, &r, MON + 8 * H);
         assert_eq!(find(&a, "T1").deviation_secs(), Some(-60));
+    }
+
+    #[test]
+    fn for_stops_lists_each_indexed_stop_in_order() {
+        let ix = build_index(&mut feed(), &[stop("S2", &[]), stop("S1", &[])]).unwrap();
+        let r = Realtime::default();
+        let now = MON + 8 * H;
+        let per_stop = for_stops(&ix, &r, now, 5, 35);
+        assert_eq!(per_stop.len(), ix.stops.len());
+        for (stop, list) in ix.stops.iter().zip(&per_stop) {
+            assert_eq!(list, &arrivals(&ix, &r, &Query::new(&stop.id, now)));
+        }
     }
 
     #[test]
