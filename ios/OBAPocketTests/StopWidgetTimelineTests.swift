@@ -19,6 +19,15 @@ struct StopWidgetTimelineTests {
         return board
     }
 
+    @Test func keepsOnlyTheBusesASizeCanShow() {
+        let gone = item(scheduled: evening - 120)
+        let canceled = item(scheduled: evening + 60, status: .canceled)
+        let coming = (1...8).map { item(scheduled: evening + Int64($0) * 300) }
+        let rows = StopWidgetTimeline.rows([gone, canceled] + coming, at: now, ArrivalFormatter(timeZone: seattle, locale: us))
+        #expect(rows.map(\.isCanceled) == [true, false, false, false, false])
+        #expect(rows.last?.minutes == "20 min")
+    }
+
     @Test func notSetUpWithoutTheSharedData() async {
         let entries = await StopWidgetTimeline(service: nil, savedStopIDs: ["431"], locale: us)
             .entries(stopID: nil, now: now)

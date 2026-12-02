@@ -47,7 +47,7 @@ struct StopWidgetView: View {
 
 private extension WidgetFamily {
     var isAccessory: Bool {
-        self == .accessoryRectangular || self == .accessoryInline || self == .accessoryCircular
+        self == .accessoryRectangular || self == .accessoryInline
     }
 }
 
@@ -89,9 +89,9 @@ private struct SmallBoard: View {
             if let coming = split(board.rows) {
                 // As many of the following buses as fit the text size.
                 ViewThatFits(in: .vertical) {
-                    buses(coming.first, Array(coming.rest.prefix(2)))
-                    buses(coming.first, Array(coming.rest.prefix(1)))
-                    buses(coming.first, [])
+                    ForEach([2, 1, 0], id: \.self) { count in
+                        buses(coming.first, Array(coming.rest.prefix(count)))
+                    }
                 }
             } else {
                 noBusesText

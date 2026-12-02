@@ -146,7 +146,7 @@ private struct BoardCard: View {
 
             if rows.isEmpty {
                 Divider()
-                Text(MapModel.noBuses)
+                Text(ArrivalWindow.noBuses)
                     .font(.subheadline)
                     .foregroundStyle(Color.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -221,7 +221,7 @@ struct SelectedStopPanel: View {
                         } else if map.selectedRows == nil {
                             Text("Finding the next buses…", comment: "The selected stop, while its arrivals load.")
                         } else {
-                            Text(MapModel.noBuses)
+                            Text(ArrivalWindow.noBuses)
                         }
                     }
                         .font(.subheadline)

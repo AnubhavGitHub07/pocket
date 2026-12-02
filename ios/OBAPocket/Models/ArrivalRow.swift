@@ -83,6 +83,16 @@ struct ArrivalFormatter: Sendable {
     var timeZone: TimeZone = .current
     var locale: Locale = .current
 
+    /// Times in the agency's time zone (`status`), else the iPhone's.
+    init(status: FeedStatus?, locale: Locale) {
+        self.init(timeZone: status.flatMap { TimeZone(identifier: $0.timezone) } ?? .current, locale: locale)
+    }
+
+    init(timeZone: TimeZone = .current, locale: Locale = .current) {
+        self.timeZone = timeZone
+        self.locale = locale
+    }
+
     /// "8:52 PM", "20:52", "٨:٥٢ م".
     func time(_ unix: Int64) -> String {
         var style = Date.FormatStyle(date: .omitted, time: .shortened)

@@ -95,22 +95,36 @@ struct StopWidgetTimeline: Sendable {
         guard let board = try? await service.arrivals(stopIDs: [stopID], now: now, windowMinutes: Self.windowMinutes).first
         else { return only(.unavailable(stopID: stopID)) }
 
-        let zone = (try? await service.feedStatus()).flatMap { TimeZone(identifier: $0.timezone) } ?? .current
-        let formatter = ArrivalFormatter(timeZone: zone, locale: locale)
-        let title = (try? await service.stop(id: stopID))?.name ?? board.stopName
+        let formatter = ArrivalFormatter(status: try? await service.feedStatus(), locale: locale)
         let asOf = formatter.time(now.unixTime)
         let minute = Date(unixTime: now.unixTime - now.unixTime % 60)
         let dates = [now] + (1...Self.minutes).map { minute.addingTimeInterval(TimeInterval($0 * 60)) }
         return dates.map { date in
-            let rows = board.arrivals
-                .map { $0.counted(from: date) }
-                .filter { $0.minutesUntil >= 0 }
-                .map(formatter.row)
             return StopWidgetEntry(date: date, content: .board(StopWidgetBoard(
-                stopID: stopID, title: title, rows: rows,
+                stopID: stopID, title: board.stopName, rows: Self.rows(board.arrivals, at: date, formatter),
                 isLive: board.realtime == .available, asOf: asOf
             )))
         }
+    }
+}
+
+extension StopWidgetTimeline {
+    /// The most buses (not counting canceled ones) any size shows.
+    static let shownBuses = 4
+
+    /// The buses still to come at `date`, up to `shownBuses` of them.
+    static func rows(_ arrivals: [ArrivalItem], at date: Date, _ formatter: ArrivalFormatter) -> [ArrivalRow] {
+        var rows: [ArrivalRow] = []
+        var buses = 0
+        for item in arrivals {
+            let counted = item.counted(from: date)
+            guard counted.minutesUntil >= 0 else { continue }
+            let row = formatter.row(counted)
+            rows.append(row)
+            if !row.isCanceled { buses += 1 }
+            if buses == shownBuses { break }
+        }
+        return rows
     }
 }
 

@@ -22,11 +22,8 @@ struct BoardStop: Identifiable, Equatable {
 @MainActor
 @Observable
 final class MapModel {
-    /// Arrivals from 5 minutes ago to this many minutes ahead.
-    static let windowMinutes = ArrivalWindow.minutes
     /// The most pins drawn at once.
     static let maxPins: UInt32 = 150
-    static var noBuses: Words { ArrivalWindow.noBuses }
 
     private(set) var initialRegion: MapRegion?
     /// Stops in the viewport.
@@ -205,7 +202,7 @@ final class MapModel {
         guard let stop = selected else { return }
         let asOf = now()
         do {
-            let board = try await service.arrivals(stopID: stop.id, now: asOf, windowMinutes: Self.windowMinutes)
+            let board = try await service.arrivals(stopID: stop.id, now: asOf, windowMinutes: ArrivalWindow.minutes)
             // An older refresh (a tap racing the timer) mustn't replace newer times.
             guard selected?.id == stop.id, asOf >= selectionAsOf else { return }
             selectionAsOf = asOf
@@ -239,7 +236,7 @@ final class MapModel {
             return
         }
         let asOf = now()
-        guard let boards = try? await service.arrivals(stopIDs: ids, now: asOf, windowMinutes: Self.windowMinutes)
+        guard let boards = try? await service.arrivals(stopIDs: ids, now: asOf, windowMinutes: ArrivalWindow.minutes)
         else {
             // Not "None saved yet": there are saved stops, their times failed.
             // Nor if a newer refresh already showed times.

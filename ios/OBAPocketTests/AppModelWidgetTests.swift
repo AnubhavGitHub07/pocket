@@ -7,8 +7,13 @@ import Testing
 @MainActor
 struct AppModelWidgetTests {
     let service = FakePocketService(stops: [pike, fourth])
-    let saved = SavedStops(defaults: .ephemeral())
     let reloads = Counter()
+    let saved: SavedStops
+
+    /// Wired as the app wires them: saved stops tell the widget too.
+    init() {
+        saved = SavedStops(defaults: .ephemeral(), onChange: { [reloads] in _ = reloads.increment() })
+    }
 
     func app() -> AppModel {
         AppModel(

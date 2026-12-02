@@ -75,7 +75,7 @@ enum WidgetData {
     }
 
     static var savedStopIDs: [String] {
-        SavedStops.ids(in: UserDefaults(suiteName: StorageLocation.appGroup) ?? .standard)
+        SavedStops.ids(in: StorageLocation.sharedDefaults)
     }
 
     static func timeline() -> StopWidgetTimeline {

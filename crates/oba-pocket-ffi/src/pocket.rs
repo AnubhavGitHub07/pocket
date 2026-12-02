@@ -508,10 +508,9 @@ impl Pocket {
         *db = None;
         lock(&self.realtime).clear();
         // The links first: without them, a reader isn't set up.
-        let state_path = State::path(&self.shared);
         let shared = [
-            state_path.with_extension("json.tmp"),
-            state_path,
+            State::tmp_path(&self.shared),
+            State::path(&self.shared),
             self.shared.join(DB_FILE),
         ];
         for file in shared

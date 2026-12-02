@@ -75,8 +75,13 @@ enum StorageLocation {
     /// Where saved stops live: the App Group's defaults, with any saved
     /// before the widget moved there.
     static var savedStopsDefaults: UserDefaults {
-        guard let shared = UserDefaults(suiteName: appGroup) else { return .standard }
-        SavedStops.migrate(from: .standard, to: shared)
+        let shared = sharedDefaults
+        if shared != .standard { SavedStops.migrate(from: .standard, to: shared) }
         return shared
+    }
+
+    /// The App Group's defaults, as the widget reads them (no migrating).
+    static var sharedDefaults: UserDefaults {
+        UserDefaults(suiteName: appGroup) ?? .standard
     }
 }

@@ -82,6 +82,11 @@ impl State {
         dir.join("state.json")
     }
 
+    /// Where `save` writes before renaming over `path`.
+    pub fn tmp_path(dir: &Path) -> PathBuf {
+        dir.join("state.json.tmp")
+    }
+
     /// The saved state, or `None` if there is none (or it's unreadable,
     /// which means setting up again).
     pub fn load(dir: &Path) -> Option<State> {
@@ -92,7 +97,7 @@ impl State {
     /// Saves atomically: a crash mid-write leaves the previous state.
     pub fn save(&self, dir: &Path) -> Result<(), PocketError> {
         let path = Self::path(dir);
-        let tmp = path.with_extension("json.tmp");
+        let tmp = Self::tmp_path(dir);
         let json = serde_json::to_vec_pretty(self).map_err(|e| PocketError::Storage {
             detail: e.to_string(),
         })?;

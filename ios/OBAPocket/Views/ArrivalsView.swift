@@ -32,7 +32,7 @@ struct ArrivalsView: View {
                             if let problem = model.problem {
                                 Text(problem)
                             } else {
-                                Text(MapModel.noBuses)
+                                Text(ArrivalWindow.noBuses)
                             }
                         }
                         .foregroundStyle(Color.secondaryText)
@@ -49,7 +49,7 @@ struct ArrivalsView: View {
                 .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Buses from 5 minutes ago to \(Int(MapModel.windowMinutes)) minutes from now.",
+                    Text("Buses from 5 minutes ago to \(Int(ArrivalWindow.minutes)) minutes from now.",
                          comment: "All Arrivals: which buses the list covers. The variable is a number of minutes.")
                     if let note = model.realtimeNote {
                         Text(note)

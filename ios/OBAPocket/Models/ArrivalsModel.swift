@@ -65,7 +65,7 @@ final class ArrivalsModel {
     func refresh() async {
         let asOf = now()
         do {
-            let board = try await service.arrivals(stopID: stop.id, now: asOf, windowMinutes: MapModel.windowMinutes)
+            let board = try await service.arrivals(stopID: stop.id, now: asOf, windowMinutes: ArrivalWindow.minutes)
             guard asOf >= rowsAsOf else { return }
             rowsAsOf = asOf
             rows = board.arrivals.map(formatter.row)

@@ -165,8 +165,7 @@ final class AppModel {
         } else {
             feedConfig = await service.savedConfig()
         }
-        let zone = status.flatMap { TimeZone(identifier: $0.timezone) } ?? .current
-        formatter = ArrivalFormatter(timeZone: zone, locale: locale)
+        formatter = ArrivalFormatter(status: status, locale: locale)
         let map = MapModel(
             service: service, savedStops: savedStops,
             formatter: formatter,
@@ -237,7 +236,6 @@ final class AppModel {
             return
         }
         savedStops.removeAll()
-        reloadWidgets()
         settings = nil
         lastSettings = nil
         map = nil
