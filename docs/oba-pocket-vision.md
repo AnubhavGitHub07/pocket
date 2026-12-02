@@ -63,8 +63,8 @@ The audience is hobbyists and enthusiasts willing to track down their agency's f
                       │                            │
                       │  full feed → SQLite        │
                       │  stops-for-location        │
-                      │  same arrivals engine,     │
-                      │  schedule read from SQLite │
+                      │  same arrivals engine, on  │
+                      │  a per-stop index from it  │
                       └────────────────────────────┘
 ```
 
@@ -74,14 +74,14 @@ The audience is hobbyists and enthusiasts willing to track down their agency's f
 - Platform environment supplied via small traits (byte sources, index storage, clock).
 - Everything streaming, even though desktops could load more into memory, so the same code path is tested everywhere.
 - The ESP32 design doc (§4.1, §6–§8) defines the core's index format and arrivals logic.
-- The arrivals engine reads the schedule through a small trait (stop times for a stop, a trip's stops, frequencies), so it runs unchanged on either the compact index or the full-feed database.
+- The arrivals engine reads only the compact index. The full-feed database builds one for whichever stops it needs, so the engine runs unchanged on phones and desktops.
 
 ### Full-feed database (phones and desktops)
 
 The compact index holds only the configured stops, in memory. That is right for the ESP32 and for a widget, but a map needs every stop, and arrivals for any stop the rider taps. King County Metro's feed has about 6,300 stops and 1.1 million stop times (65 MB of `stop_times.txt`); its compact index for two stops is 40 KB.
 
-- `oba-pocket-db` imports the whole feed into SQLite: stops with coordinates and codes (spatially indexed), routes, trips, stop times, calendars, and shapes.
-- It implements the engine's schedule trait, so arrivals for a tapped stop come from the same code as the board, and `oba-pocket parity` can check both backends.
+- `oba-pocket-db` imports the whole feed into SQLite: stops with coordinates and codes (indexed by latitude for map queries), routes, trips, stop times, calendars, and frequencies. King County Metro's feed imports in about a second into a 51 MB database.
+- For a tapped stop it builds a compact index the way the core builds one from the zip: it hands `build_index` small CSVs holding only the rows the build reads (the stop, every trip serving it with all of that trip's stop times, and their routes and calendars). That takes milliseconds, and arrivals come from the same code as the board. A parity test checks that both paths give the same arrivals.
 - It ports the core of OneBusAway's `stops-for-location`: stops within a bounding box (lat/lon plus radius or span), a stop-code lookup, a result cap with `limitExceeded`, and each stop's routes active on the day.
 - The import reads the static GTFS zip the app already downloaded for the compact index, so the map costs no extra download, only local processing and storage. The first import runs during setup, right after the download; later ones run in the background (`BGProcessingTask` on iOS) after each static refresh. The board and widget keep using the compact index for saved stops, so they never wait on it and stay within widget memory limits.
 
