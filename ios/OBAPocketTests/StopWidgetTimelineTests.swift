@@ -1,0 +1,128 @@
+import Foundation
+import OBAPocketCore
+import Testing
+@testable import OBAPocket
+
+struct StopWidgetTimelineTests {
+    let service = FakePocketService(stops: [pike, fourth], setUp: true)
+    let now = Date(unixTime: evening)
+
+    func timeline(saved: [String] = ["431", "1108"], service: (any PocketService)? = nil) -> StopWidgetTimeline {
+        StopWidgetTimeline(service: service ?? self.service, savedStopIDs: saved, locale: us)
+    }
+
+    func board(_ entry: StopWidgetEntry?) throws -> StopWidgetBoard {
+        guard case let .board(board) = entry?.content else {
+            Issue.record("not a board: \(String(describing: entry))")
+            throw CancellationError()
+        }
+        return board
+    }
+
+    @Test func notSetUpWithoutTheSharedData() async {
+        let entries = await StopWidgetTimeline(service: nil, savedStopIDs: ["431"], locale: us)
+            .entries(stopID: nil, now: now)
+        #expect(entries == [StopWidgetEntry(date: now, content: .notSetUp)])
+    }
+
+    @Test func notSetUpBeforeSetup() async {
+        service.state.withLock { $0.setUp = false }
+        let entries = await timeline().entries(stopID: nil, now: now)
+        #expect(entries.map(\.content) == [.notSetUp])
+    }
+
+    @Test func noSavedStops() async {
+        let entries = await timeline(saved: []).entries(stopID: nil, now: now)
+        #expect(entries.map(\.content) == [.noSavedStops])
+    }
+
+    @Test func showsTheFirstSavedStopByDefault() async throws {
+        let entries = await timeline().entries(stopID: nil, now: now)
+        let board = try board(entries.first)
+        #expect(board.stopID == "431")
+        #expect(board.title == "3rd Ave & Pike St")
+    }
+
+    @Test func showsTheChosenStopWhileItsSaved() async throws {
+        let chosen = try board(await timeline().entries(stopID: "1108", now: now).first)
+        #expect(chosen.stopID == "1108")
+        // Unsaved since: back to the first saved stop.
+        let unsaved = try board(await timeline(saved: ["431"]).entries(stopID: "1108", now: now).first)
+        #expect(unsaved.stopID == "431")
+    }
+
+    @Test func anEntryEveryMinuteForHalfAnHourWithMinutesCountingDown() async throws {
+        service.state.withLock {
+            $0.arrivals["431"] = [
+                item(route: "E Line", scheduled: evening + 4 * 60, predicted: evening + 4 * 60, minutes: 4, status: .onTime),
+                item(route: "21", scheduled: evening + 40 * 60, minutes: 40),
+            ]
+        }
+        let entries = await timeline().entries(stopID: nil, now: now)
+        #expect(entries.count == 31)
+        #expect(entries.map(\.date) == (0...30).map { now.addingTimeInterval(TimeInterval($0 * 60)) })
+        #expect(try board(entries[0]).rows.map(\.minutes) == ["4 min", "40 min"])
+        #expect(try board(entries[1]).rows.map(\.minutes) == ["3 min", "39 min"])
+        #expect(try board(entries[4]).rows.map(\.minutes) == ["now", "36 min"])
+        // Gone once it's left.
+        #expect(try board(entries[5]).rows.map(\.minutes) == ["35 min"])
+        // Far enough ahead to fill the last entry.
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["431"]])
+        #expect(StopWidgetTimeline.windowMinutes >= ArrivalWindow.minutes + 30)
+    }
+
+    @Test func entriesStartOnTheMinute() async {
+        let late = now.addingTimeInterval(25)
+        let entries = await timeline().entries(stopID: nil, now: late)
+        #expect(entries.first?.date == late)
+        #expect(entries.dropFirst().first?.date == now.addingTimeInterval(60))
+    }
+
+    @Test func noBusesSoonIsAnEmptyBoard() async throws {
+        let board = try board(await timeline().entries(stopID: nil, now: now).first)
+        #expect(board.rows.isEmpty)
+    }
+
+    @Test func saysWhenTheTimesAreFromAndWhetherTheyreLive() async throws {
+        let live = try board(await timeline().entries(stopID: nil, now: now).first)
+        #expect(live.isLive)
+        #expect(live.asOf == ArrivalFormatter(timeZone: seattle, locale: us).time(evening))
+        #expect(live.asOf.hasPrefix("8:52"))
+        service.state.withLock { $0.realtime = .unavailable(message: "down") }
+        #expect(try board(await timeline().entries(stopID: nil, now: now).first).isLive == false)
+    }
+
+    @Test func dataUnavailableWhenTheTimesFail() async {
+        service.state.withLock { $0.failure = .Offline(message: "offline") }
+        let entries = await timeline().entries(stopID: nil, now: now)
+        #expect(entries.map(\.content) == [.unavailable(stopID: "431")])
+    }
+
+    @Test func dataUnavailableWhenTheStopLeftTheSchedule() async {
+        let entries = await timeline(saved: ["999"]).entries(stopID: nil, now: now)
+        #expect(entries.map(\.content) == [.unavailable(stopID: "999")])
+    }
+
+    @Test func tappingOpensTheStop() {
+        #expect(StopWidgetContent.board(StopWidgetBoard(stopID: "431", title: "", rows: [], isLive: false, asOf: "")).url
+            == PocketLink.stop("431"))
+        #expect(StopWidgetContent.unavailable(stopID: "431").url == PocketLink.stop("431"))
+        #expect(StopWidgetContent.notSetUp.url == nil)
+        #expect(StopWidgetContent.noSavedStops.url == nil)
+    }
+
+    @Test(arguments: ["431", "1_431", "a b/c?d#e&f=g", "東京"])
+    func stopLinksRoundTrip(_ id: String) {
+        #expect(PocketLink.stopID(in: PocketLink.stop(id)) == id)
+    }
+
+    @Test(arguments: ["https://example.org/stop?id=1", "obapocket://other?id=1", "obapocket://stop", "obapocket://stop?id="])
+    func otherLinksArentStops(_ link: String) throws {
+        #expect(PocketLink.stopID(in: try #require(URL(string: link))) == nil)
+    }
+
+    @Test func thePlaceholderIsABoard() throws {
+        let board = try board(StopWidgetEntry.placeholder(now: now, locale: us))
+        #expect(!board.rows.isEmpty)
+    }
+}

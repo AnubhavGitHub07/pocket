@@ -49,19 +49,25 @@ final class AppModel {
     /// Where Cancel on "Building your map" goes back to.
     @ObservationIgnored private var setupOrigin: Screen = .welcome
     @ObservationIgnored private var feedConfig: FeedConfig?
+    /// Tells the widget the schedule changed (`WidgetCenter` in the app).
+    @ObservationIgnored private let reloadWidgets: () -> Void
+    /// A stop a link asked for before the map showed.
+    @ObservationIgnored private var linkedStopID: String?
 
     init(
         service: any PocketService,
         savedStops: SavedStops,
         sleep: @escaping Sleep = realSleep,
         now: @escaping () -> Date = Date.init,
-        locale: Locale = .current
+        locale: Locale = .current,
+        reloadWidgets: @escaping () -> Void = {}
     ) {
         self.service = service
         self.savedStops = savedStops
         self.sleep = sleep
         self.now = now
         self.locale = locale
+        self.reloadWidgets = reloadWidgets
         formatter = ArrivalFormatter(locale: locale)
     }
 
@@ -117,12 +123,19 @@ final class AppModel {
             let finished = canceled.finishedDespiteCancel || canceled.phase == .finished
             guard finished, setup == nil, screen != .map else { return }
             try? await service.reset()
+            reloadWidgets()
         }
     }
 
     func retrySetup() {
         guard let setup else { return }
-        setupTask = Task { await setup.run() }
+        setupTask = Task { await run(setup) }
+    }
+
+    /// Runs `setup`, then tells the widget if it finished.
+    private func run(_ setup: SetupModel) async {
+        await setup.run()
+        if setup.phase == .finished || setup.finishedDespiteCancel { reloadWidgets() }
     }
 
     private func startSetup(_ config: FeedConfig, from origin: Screen) {
@@ -135,7 +148,7 @@ final class AppModel {
         let cleanup = cleanupTask
         setupTask = Task {
             await cleanup?.value
-            await setup.run()
+            await run(setup)
         }
     }
 
@@ -163,6 +176,26 @@ final class AppModel {
         setup = nil
         screen = .map
         await map.load()
+        if let linkedStopID {
+            self.linkedStopID = nil
+            await map.open(linkedStopID)
+        }
+    }
+
+    // MARK: Links
+
+    /// Opens a link into the app (the widget's): selects its stop on the
+    /// map, closing anything over it. A link that launched the app waits
+    /// for the map; before setup there's no stop to show.
+    func open(_ url: URL) async {
+        guard let stopID = PocketLink.stopID(in: url) else { return }
+        guard let map, screen == .map else {
+            if screen == .launching { linkedStopID = stopID }
+            return
+        }
+        settings = nil
+        showsWantMore = false
+        await map.open(stopID)
     }
 
     func arrivalsModel(for stop: StopSummary) -> ArrivalsModel {
@@ -184,6 +217,7 @@ final class AppModel {
         }
         let settings = SettingsModel(service: service, now: now, locale: locale)
         settings.onUpdated = { [weak self] in
+            self?.reloadWidgets()
             Task { await self?.map?.load() }
         }
         self.settings = settings
@@ -203,6 +237,7 @@ final class AppModel {
             return
         }
         savedStops.removeAll()
+        reloadWidgets()
         settings = nil
         lastSettings = nil
         map = nil

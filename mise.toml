@@ -68,7 +68,7 @@ xcodebuild test -project OBAPocket.xcodeproj -scheme 'OBA Pocket' \
 """
 
 [tasks.ios-strings]
-description = "Add the iPhone app's new or changed strings to Localizable.xcstrings (translate them before release). macOS with Xcode only."
+description = "Add the iPhone app's and widget's new or changed strings to Localizable.xcstrings (translate them before release). macOS with Xcode only."
 depends = ["ios-xcframework", "ios-project"]
 dir = "ios"
 run = """
@@ -76,8 +76,11 @@ set -eu
 dd="${TMPDIR:-/tmp}/oba-pocket-strings"
 xcodebuild build -project OBAPocket.xcodeproj -scheme 'OBA Pocket' \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$dd" ARCHS=arm64 -quiet
+# The app and the widget share the catalog.
+objects="$dd"/Build/Intermediates.noindex/OBAPocket.build/*
 xcrun xcstringstool sync OBAPocket/Support/Localizable.xcstrings \
-  --stringsdata "$dd"/Build/Intermediates.noindex/OBAPocket.build/*/'OBA Pocket.build'/Objects-normal/*/*.stringsdata
+  --stringsdata $objects/'OBA Pocket.build'/Objects-normal/*/*.stringsdata \
+  --stringsdata $objects/OBAPocketWidget.build/Objects-normal/*/*.stringsdata
 """
 
 [tasks.ci]

@@ -23,7 +23,7 @@ extension PocketError: LocalizedError {
         case .Canceled: .canceled
         case let .ServerError(message): .serverError(status: RiderProblem.httpStatus(in: message))
         // The rest carry details in their text.
-        case .InvalidUrl, .UnknownStop, .BadSchedule, .Storage: RiderProblem(message: message)
+        case .InvalidUrl, .InvalidHeader, .UnknownStop, .BadSchedule, .Storage: RiderProblem(message: message)
         }
     }
 }
@@ -37,6 +37,8 @@ public enum RiderProblem: Equatable, Sendable {
     /// `status` is nil if the message didn't say.
     case serverError(status: Int?)
     case invalidURL(String)
+    /// A custom header (its name here) HTTP can't carry.
+    case invalidHeader(String)
     case notAGTFSZip
     /// `detail` is the schedule's own (English) complaint.
     case badSchedule(String)
@@ -64,6 +66,9 @@ public enum RiderProblem: Equatable, Sendable {
             // The last closing quote: the link itself may contain one.
             let url = String(message[message.index(after: message.startIndex)..<close.lowerBound])
             self = .invalidURL(url)
+        } else if starts("The header \u{201c}"),
+                  let name = Self.between("The header \u{201c}", "\u{201d} can't be sent", in: message) {
+            self = .invalidHeader(name)
         } else if starts("That link didn't download a GTFS schedule") {
             self = .notAGTFSZip
         } else if starts("The agency's schedule couldn't be read: "), let detail = Self.detail(after: "read: ", in: message) {

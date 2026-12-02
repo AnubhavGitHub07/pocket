@@ -61,6 +61,9 @@ struct ArrivalRow: Identifiable, Equatable, Sendable {
     let headsign: String
     /// "9:01 PM · 3 min late".
     let detail: String
+    /// How it's running, without the time: "3 min late" (the widget's
+    /// headline). For a canceled bus, the same as `detail`.
+    let status: String
     let tone: ArrivalTone
     /// "now", "4 min", or "—" when canceled.
     let minutes: String
@@ -99,11 +102,12 @@ struct ArrivalFormatter: Sendable {
         case .canceled, .skipped:
             let scheduled = time(item.scheduledTime)
             let canceled = item.status == .canceled
+            let detail = canceled
+                ? locale.text(Words("Canceled · was \(scheduled)", comment: "An arrival that won’t come. The variable is the time it was due, such as 8:52 PM."))
+                : locale.text(Words("Not stopping here · was \(scheduled)", comment: "A bus that will skip this stop. The variable is the time it was due, such as 8:52 PM."))
             return ArrivalRow(
                 id: id, route: route, badge: badge(item), headsign: headsign,
-                detail: canceled
-                    ? locale.text(Words("Canceled · was \(scheduled)", comment: "An arrival that won’t come. The variable is the time it was due, such as 8:52 PM."))
-                    : locale.text(Words("Not stopping here · was \(scheduled)", comment: "A bus that will skip this stop. The variable is the time it was due, such as 8:52 PM.")),
+                detail: detail, status: detail,
                 tone: .early,
                 minutes: "—", minutesNumber: nil, minutesTone: .muted, isCanceled: true,
                 accessibilityLabel: canceled
@@ -147,6 +151,7 @@ struct ArrivalFormatter: Sendable {
         return ArrivalRow(
             id: id, route: route, badge: badge(item), headsign: headsign,
             detail: locale.text(Words("\(shown) · \(status)", comment: "An arrival’s time, then how it’s running: “8:52 PM · 3 min late”.")),
+            status: status,
             tone: tone,
             minutes: due ? now : locale.text(Words("\(away) min", comment: "Minutes until a bus comes, abbreviated.")),
             minutesNumber: due ? nil : away.formatted(.number.locale(locale)),

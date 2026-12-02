@@ -60,6 +60,8 @@ struct MapScreen: View {
         }
         .onChange(of: map.focus) { _, focus in
             guard let focus else { return }
+            // A widget link from All Arrivals: back to the map to show it.
+            path = []
             withAnimation(reduceMotion ? nil : .default) {
                 position = .region(MKCoordinateRegion(
                     center: CLLocationCoordinate2D(latitude: focus.latitude, longitude: focus.longitude),

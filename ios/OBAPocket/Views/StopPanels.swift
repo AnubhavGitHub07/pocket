@@ -88,6 +88,19 @@ struct MyStopsPanel: View {
                 }
             }
             if map.sheetExpanded {
+                if !map.board.isEmpty {
+                    Label {
+                        Text("Your first stop is also a Home Screen widget.",
+                             comment: "My Stops: the first saved stop can be added to the Home Screen as a widget.")
+                    } icon: {
+                        Image(systemName: "apps.iphone")
+                            .accessibilityHidden(true)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                }
                 WantMoreLink(action: wantMore) {
                     Text("Want trip planning, live bus maps and alerts? \(WantMoreLink.link)",
                          comment: "My Stops: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")

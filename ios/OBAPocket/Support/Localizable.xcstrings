@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@" : {
+      "shouldTranslate" : false
+    },
     "%@ downloaded" : {
       "comment" : "Setup: the schedule’s download size, such as “10.8 MB downloaded”.",
       "localizations" : {
@@ -6595,6 +6598,161 @@
         }
       }
     },
+    "As of %@" : {
+      "comment" : "Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "እስከ %@ ድረስ"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "حتى %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As of %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A las %@"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تا %@"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Noong %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "À %@"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ तक"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ 時点"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "គិតត្រឹម %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ 기준"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ຮອດ %@"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hanga %@tti"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ਤੱਕ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Stan na %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Às %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "На %@"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "E oʻo i le %@"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ilaa %@"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ክሳብ %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Станом на %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lúc %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "截至 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "截至 %@"
+          }
+        }
+      }
+    },
     "Building the stop map" : {
       "comment" : "Setup step.",
       "localizations" : {
@@ -8000,6 +8158,316 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "正在檢查即時資料"
+          }
+        }
+      }
+    },
+    "Choose Stop" : {
+      "comment" : "Editing the widget: the title of its settings.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ማቆሚያ ይምረጡ"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اختر المحطة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Stop"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elegir parada"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "انتخاب ایستگاه"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pumili ng Hintuan"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisir l’arrêt"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्टॉप चुनें"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chwazi Arè"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "停留所を選択"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ជ្រើសរើសចំណត"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "정류장 선택"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ເລືອກປ້າຍ"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dhaabbii Filadhu"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਸਟਾਪ ਚੁਣੋ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wybierz przystanek"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escolher parada"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Выбрать остановку"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filifili Nofoaga Taofi"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dooro Joogsiga"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "መዕረፊ ምረጽ"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Вибрати зупинку"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chọn trạm dừng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "选择站点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "選擇站牌"
+          }
+        }
+      }
+    },
+    "Choose which saved stop the widget shows." : {
+      "comment" : "Editing the widget: what its setting does.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ዊጀቱ የትኛውን የተቀመጠ ማቆሚያ እንደሚያሳይ ይምረጡ።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اختر أي محطة محفوظة تعرضها الأداة."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose which saved stop the widget shows."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elige qué parada guardada muestra el widget."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "انتخاب کنید ابزارک کدام ایستگاه ذخیره‌شده را نشان دهد."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Piliin kung aling naka-save na hintuan ang ipapakita ng widget."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Choisissez l’arrêt enregistré que le widget affiche."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "चुनें कि विजेट कौन-सा सहेजा गया स्टॉप दिखाए।"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chwazi ki arè anrejistre widget la ap montre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ウィジェットに表示する保存済みの停留所を選びます。"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ជ្រើសរើសចំណតដែលបានរក្សាទុកណាមួយដែលវិដជិតបង្ហាញ។"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "위젯에 표시할 저장된 정류장을 선택하세요."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ເລືອກປ້າຍທີ່ບັນທຶກໄວ້ທີ່ວິດເຈັດຈະສະແດງ."
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dhaabbii olkaa'ame kamiin wiijetiin akka agarsiisu filadhu."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਚੁਣੋ ਕਿ ਵਿਜੇਟ ਕਿਹੜਾ ਸੰਭਾਲਿਆ ਸਟਾਪ ਦਿਖਾਏ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wybierz, który zapisany przystanek pokazuje widżet."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Escolha qual parada salva o widget mostra."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Выберите, какую сохранённую остановку показывает виджет."
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filifili po o le fea nofoaga taofi na teu e faʻaali e le widget."
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dooro joogsiga la keydiyay ee widget-ku muujinayo."
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ዊጀት ኣየናይ ዝተዓቀበ መዕረፊ ከም ዘርኢ ምረጽ።"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Виберіть, яку збережену зупинку показує віджет."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chọn trạm dừng đã lưu mà tiện ích hiển thị."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "选择小组件显示哪个已保存的站点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "選擇小工具要顯示哪個已儲存的站牌。"
           }
         }
       }
@@ -14358,6 +14826,161 @@
         }
       }
     },
+    "Next Buses" : {
+      "comment" : "The widget’s name in the widget gallery.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ቀጣይ አውቶቡሶች"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "الحافلات القادمة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next Buses"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Próximos autobuses"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اتوبوس‌های بعدی"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mga Susunod na Bus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prochains bus"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अगली बसें"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pwochen Bis yo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "次のバス"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ឡានក្រុងបន្ទាប់"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다음 버스"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ລົດເມຖັດໄປ"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Awtobusoota Itti Aanan"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਅਗਲੀਆਂ ਬੱਸਾਂ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Najbliższe autobusy"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Próximos ônibus"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ближайшие автобусы"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pasi o Sosoo Mai"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Basaska Xiga"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ዝቕጽሉ ኣውቶቡሳት"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Найближчі автобуси"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Xe buýt sắp tới"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "下一班公交"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "下一班公車"
+          }
+        }
+      }
+    },
     "No buses in the next %lld minutes." : {
       "comment" : "No arrivals at a stop soon. The variable is a number of minutes.",
       "localizations" : {
@@ -17161,6 +17784,161 @@
         }
       }
     },
+    "Open OBA Pocket to set up your city" : {
+      "comment" : "Widget, before an agency is set up. Keep “OBA Pocket” (the app’s name) as is.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ከተማዎን ለማዋቀር OBA Pocket ይክፈቱ"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "افتح OBA Pocket لإعداد مدينتك"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open OBA Pocket to set up your city"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abre OBA Pocket para configurar tu ciudad"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "برای راه‌اندازی شهرتان OBA Pocket را باز کنید"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buksan ang OBA Pocket para i-set up ang iyong lungsod"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ouvrez OBA Pocket pour configurer votre ville"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अपना शहर सेट अप करने के लिए OBA Pocket खोलें"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Louvri OBA Pocket pou konfigire vil ou"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket を開いて都市を設定してください"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "បើក OBA Pocket ដើម្បីរៀបចំទីក្រុងរបស់អ្នក"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket을 열어 도시를 설정하세요"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ເປີດ OBA Pocket ເພື່ອຕັ້ງຄ່າເມືອງຂອງທ່ານ"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Magaalaa kee qopheessuuf OBA Pocket bani"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਆਪਣਾ ਸ਼ਹਿਰ ਸੈੱਟ ਅੱਪ ਕਰਨ ਲਈ OBA Pocket ਖੋਲ੍ਹੋ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otwórz OBA Pocket, aby skonfigurować swoje miasto"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Abra o OBA Pocket para configurar sua cidade"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Откройте OBA Pocket, чтобы выбрать свой город"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tatala OBA Pocket e faʻatulaga ai lou aai"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fur OBA Pocket si aad u dejiso magaaladaada"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ከተማኻ ንምድላው OBA Pocket ክፈት"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Відкрийте OBA Pocket, щоб вибрати своє місто"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mở OBA Pocket để thiết lập thành phố của bạn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "打开 OBA Pocket 设置你的城市"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "打開 OBA Pocket 設定你的城市"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "comment" : "Alert button: open the iPhone’s Settings app.",
       "localizations" : {
@@ -19021,6 +19799,161 @@
         }
       }
     },
+    "Save a stop in OBA Pocket to see it here" : {
+      "comment" : "Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "እዚህ ለማየት በOBA Pocket ውስጥ ማቆሚያ ያስቀምጡ"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "احفظ محطة في OBA Pocket لتظهر هنا"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save a stop in OBA Pocket to see it here"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Guarda una parada en OBA Pocket para verla aquí"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "برای دیدن یک ایستگاه در اینجا، آن را در OBA Pocket ذخیره کنید"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mag-save ng hintuan sa OBA Pocket para makita ito rito"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enregistrez un arrêt dans OBA Pocket pour le voir ici"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "यहाँ देखने के लिए OBA Pocket में कोई स्टॉप सहेजें"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anrejistre yon arè nan OBA Pocket pou w wè l isit la"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket で停留所を保存すると、ここに表示されます"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "រក្សាទុកចំណតមួយក្នុង OBA Pocket ដើម្បីមើលវានៅទីនេះ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket에서 정류장을 저장하면 여기에 표시됩니다"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ບັນທຶກປ້າຍໃນ OBA Pocket ເພື່ອເບິ່ງມັນຢູ່ບ່ອນນີ້"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Asitti arguuf dhaabbii tokko OBA Pocket keessatti olkaa'i"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਇੱਥੇ ਦੇਖਣ ਲਈ OBA Pocket ਵਿੱਚ ਕੋਈ ਸਟਾਪ ਸੰਭਾਲੋ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zapisz przystanek w OBA Pocket, aby zobaczyć go tutaj"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Salve uma parada no OBA Pocket para vê-la aqui"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сохраните остановку в OBA Pocket, чтобы видеть её здесь"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Teu se nofoaga taofi i OBA Pocket e vaai ai iinei"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ku keydi joogsi OBA Pocket si aad halkan ugu aragto"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ኣብዚ ንምርኣዩ ኣብ OBA Pocket መዕረፊ ዓቅብ"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Збережіть зупинку в OBA Pocket, щоб бачити її тут"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lưu một trạm dừng trong OBA Pocket để xem tại đây"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在 OBA Pocket 中保存站点后，即可在此查看"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在 OBA Pocket 儲存站牌後，即可在此查看"
+          }
+        }
+      }
+    },
     "Saved" : {
       "comment" : "Button: the stop is in My Stops; tap to remove it.",
       "localizations" : {
@@ -19172,6 +20105,161 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "已儲存"
+          }
+        }
+      }
+    },
+    "Saved Stop" : {
+      "comment" : "Editing the widget: what its setting chooses, a stop the rider saved.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "የተቀመጠ ማቆሚያ"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "محطة محفوظة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved Stop"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Parada guardada"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ایستگاه ذخیره‌شده"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Naka-save na Hintuan"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Arrêt enregistré"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सहेजा गया स्टॉप"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Arè Anrejistre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "保存した停留所"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ចំណតដែលបានរក្សាទុក"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "저장된 정류장"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ປ້າຍທີ່ບັນທຶກໄວ້"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dhaabbii Olkaa'ame"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਸੰਭਾਲਿਆ ਸਟਾਪ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zapisany przystanek"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Parada salva"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сохранённая остановка"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nofoaga Taofi ua Teu"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Joogsi La Keydiyay"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ዝተዓቀበ መዕረፊ"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Збережена зупинка"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trạm dừng đã lưu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "已保存的站点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "已儲存的站牌"
           }
         }
       }
@@ -22894,6 +23982,161 @@
         }
       }
     },
+    "Stop" : {
+      "comment" : "Editing the widget: the setting for which saved stop it shows.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ማቆሚያ"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "المحطة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Parada"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ایستگاه"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hintuan"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Arrêt"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्टॉप"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Arè"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "停留所"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ចំណត"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "정류장"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ປ້າຍ"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dhaabbii"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਸਟਾਪ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Przystanek"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Parada"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Остановка"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nofoaga Taofi"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Joogsi"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "መዕረፊ"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Зупинка"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trạm dừng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "站点"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "站牌"
+          }
+        }
+      }
+    },
     "Stop %@" : {
       "comment" : "A stop’s number (or ID), as riders see it on the sign.",
       "localizations" : {
@@ -23974,6 +25217,161 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "無法讀取客運業者的時刻表：%@。"
+          }
+        }
+      }
+    },
+    "The header “%@” can’t be sent. Check its name and value for spaces or line breaks." : {
+      "comment" : "A custom header in Your Agency’s Feeds has characters it can’t have. The variable is the header’s name, as the rider typed it.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“%@” የተባለው ራስጌ መላክ አይችልም። ስሙንና እሴቱን ለክፍተቶች ወይም ለመስመር መቋረጦች ያረጋግጡ።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لا يمكن إرسال الترويسة “%@”. تحقق من خلو اسمها وقيمتها من المسافات أو فواصل الأسطر."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The header “%@” can’t be sent. Check its name and value for spaces or line breaks."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se puede enviar el encabezado “%@”. Revisa que su nombre y su valor no tengan espacios ni saltos de línea."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سرآیند «%@» قابل ارسال نیست. نام و مقدار آن را از نظر فاصله یا شکستن خط بررسی کنید."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hindi maipadala ang header na “%@”. Tingnan kung may espasyo o line break ang pangalan at value nito."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’en-tête « %@ » ne peut pas être envoyé. Vérifiez que son nom et sa valeur ne contiennent ni espaces ni sauts de ligne."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "हेडर “%@” भेजा नहीं जा सकता। इसके नाम और मान में स्पेस या लाइन ब्रेक जाँचें।"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nou pa ka voye antèt “%@” la. Verifye non l ak valè l pou espas oswa chanjman liy."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ヘッダー「%@」は送信できません。名前と値にスペースや改行がないか確認してください。"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "មិនអាចផ្ញើក្បាល “%@” បានទេ។ សូមពិនិត្យឈ្មោះ និងតម្លៃរបស់វាសម្រាប់ចន្លោះ ឬការចុះបន្ទាត់។"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "헤더 “%@”을(를) 보낼 수 없습니다. 이름과 값에 공백이나 줄바꿈이 있는지 확인하세요."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ບໍ່ສາມາດສົ່ງສ່ວນຫົວ “%@” ໄດ້. ກວດເບິ່ງຊື່ ແລະ ຄ່າຂອງມັນວ່າມີຍະຫວ່າງ ຫຼື ການຂຶ້ນແຖວໃໝ່ບໍ່."
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mataa duree “%@” erguun hin danda'amu. Maqaa fi gatii isaa keessatti iddoo duwwaa ykn sarara cituu jiraachuu isaa mirkaneessi."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਹੈਡਰ “%@” ਭੇਜਿਆ ਨਹੀਂ ਜਾ ਸਕਦਾ। ਇਸਦੇ ਨਾਮ ਅਤੇ ਮੁੱਲ ਵਿੱਚ ਸਪੇਸ ਜਾਂ ਲਾਈਨ ਬ੍ਰੇਕ ਜਾਂਚੋ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie można wysłać nagłówka „%@”. Sprawdź, czy jego nazwa i wartość nie zawierają spacji ani podziałów wiersza."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não é possível enviar o cabeçalho “%@”. Verifique se o nome e o valor têm espaços ou quebras de linha."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Заголовок «%@» нельзя отправить. Проверьте, нет ли в его имени и значении пробелов или переносов строк."
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "E le mafai ona lafo le ulutala “%@”. Siaki lona igoa ma lona tau mo ni avanoa po o ni laina fou."
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Madaxa “%@” lama diri karo. Ka hubi magaciisa iyo qiimihiisa meelo bannaan ama xariiq-jabin."
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "እቲ “%@” ዝብል ርእሲ ክለኣኽ ኣይክእልን። ኣብ ስሙን ዋጋኡን ባዶ ቦታ ወይ ምብታኽ መስመር ከም ዘየለ ኣረጋግጽ።"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Заголовок «%@» не можна надіслати. Перевірте, чи немає в його назві та значенні пробілів або розривів рядка."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không thể gửi tiêu đề “%@”. Hãy kiểm tra tên và giá trị của nó xem có dấu cách hoặc ngắt dòng không."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "无法发送标头“%@”。请检查其名称和值中是否有空格或换行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "無法傳送標頭「%@」。請檢查其名稱和值中是否有空格或換行。"
           }
         }
       }
@@ -27696,6 +29094,161 @@
         }
       }
     },
+    "Your first stop is also a Home Screen widget." : {
+      "comment" : "My Stops: the first saved stop can be added to the Home Screen as a widget.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "የመጀመሪያ ማቆሚያዎ በመነሻ ማያ ገጽ ላይ ዊጀትም ነው።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "محطتك الأولى متاحة أيضًا كأداة على الشاشة الرئيسية."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your first stop is also a Home Screen widget."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu primera parada también es un widget de la pantalla de inicio."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اولین ایستگاه شما یک ابزارک صفحهٔ اصلی هم هست."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Widget din sa Home Screen ang iyong unang hintuan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre premier arrêt est aussi un widget de l’écran d’accueil."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "आपका पहला स्टॉप होम स्क्रीन विजेट भी है।"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Premye arè ou a se yon widget sou Ekran Akèy la tou."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "最初の停留所はホーム画面のウィジェットにもなります。"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ចំណតដំបូងរបស់អ្នកក៏ជាវិដជិតលើអេក្រង់ដើមផងដែរ។"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "첫 번째 정류장은 홈 화면 위젯으로도 볼 수 있습니다."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ປ້າຍທຳອິດຂອງທ່ານຍັງເປັນວິດເຈັດໃນໜ້າຈໍຫຼັກນຳ."
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dhaabbiin kee jalqabaa wiijeta Iskiriinii Manaa irrattis ni argama."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਤੁਹਾਡਾ ਪਹਿਲਾ ਸਟਾਪ ਹੋਮ ਸਕ੍ਰੀਨ ਵਿਜੇਟ ਵੀ ਹੈ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Twój pierwszy przystanek jest też widżetem na ekranie początkowym."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua primeira parada também é um widget da Tela de Início."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ваша первая остановка — ещё и виджет на экране «Домой»."
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O lau nofoaga taofi muamua o se widget foʻi i le Lau Autu."
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Joogsigaaga ugu horreeya waa sidoo kale widget ku yaal Shaashadda Hore."
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ቀዳማይ መዕረፊኻ ኣብ መበገሲ ስክሪን ዊጀት እውን እዩ።"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ваша перша зупинка — це ще й віджет на початковому екрані."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trạm dừng đầu tiên của bạn cũng là một tiện ích trên Màn hình chính."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "你的第一个站点也是主屏幕小组件。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "你的第一個站牌也是主畫面小工具。"
+          }
+        }
+      }
+    },
     "Your key" : {
       "comment" : "Placeholder in the API key field.",
       "localizations" : {
@@ -28002,6 +29555,161 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "您的地圖已準備就緒。"
+          }
+        }
+      }
+    },
+    "Your saved stop’s next buses, from OBA Pocket." : {
+      "comment" : "The widget’s description in the widget gallery. Keep “OBA Pocket” (the app’s name) as is.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "የተቀመጠው ማቆሚያዎ ቀጣይ አውቶቡሶች፣ ከOBA Pocket።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "الحافلات القادمة إلى محطتك المحفوظة، من OBA Pocket."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved stop’s next buses, from OBA Pocket."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Los próximos autobuses de tu parada guardada, de OBA Pocket."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اتوبوس‌های بعدی ایستگاه ذخیره‌شدهٔ شما، از OBA Pocket."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ang mga susunod na bus sa iyong naka-save na hintuan, mula sa OBA Pocket."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les prochains bus à votre arrêt enregistré, par OBA Pocket."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "आपके सहेजे गए स्टॉप की अगली बसें, OBA Pocket से।"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pwochen bis yo nan arè ou anrejistre a, nan OBA Pocket."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "保存した停留所の次のバス（OBA Pocket）。"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ឡានក្រុងបន្ទាប់នៅចំណតដែលអ្នកបានរក្សាទុក ពី OBA Pocket។"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "저장한 정류장의 다음 버스, OBA Pocket 제공."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ລົດເມຖັດໄປຢູ່ປ້າຍທີ່ທ່ານບັນທຶກໄວ້, ຈາກ OBA Pocket."
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Awtobusoota dhaabbii kee olkaa'ame irratti itti aanan, OBA Pocket irraa."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਤੁਹਾਡੇ ਸੰਭਾਲੇ ਸਟਾਪ ਦੀਆਂ ਅਗਲੀਆਂ ਬੱਸਾਂ, OBA Pocket ਤੋਂ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Najbliższe autobusy na zapisanym przystanku, z OBA Pocket."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Os próximos ônibus da sua parada salva, do OBA Pocket."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ближайшие автобусы на сохранённой остановке, от OBA Pocket."
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pasi o sosoo mai i lau nofoaga taofi na teu, mai OBA Pocket."
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Basaska xiga ee joogsigaaga la keydiyay, oo ka yimid OBA Pocket."
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ኣብ ዝዓቀብካዮ መዕረፊ ዝቕጽሉ ኣውቶቡሳት፣ ካብ OBA Pocket።"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Найближчі автобуси на збереженій зупинці, від OBA Pocket."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Các xe buýt sắp tới tại trạm dừng bạn đã lưu, từ OBA Pocket."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "你保存的站点的下一班公交，来自 OBA Pocket。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "你儲存的站牌的下一班公車，來自 OBA Pocket。"
           }
         }
       }

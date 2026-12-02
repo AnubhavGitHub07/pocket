@@ -28,6 +28,14 @@ targets:
     dependencies:
       - package: OBAPocketCore
         product: OBAPocketCore
+      - target: OBAPocketWidget
+    # The App Group holds the schedule and saved stops the widget reads
+    # (Services/StorageLocation.swift).
+    entitlements:
+      path: OBAPocket/Support/OBAPocket.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.org.onebusaway.pocket
     settings:
       base:
         PRODUCT_NAME: OBA Pocket
@@ -47,6 +55,45 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  # The Home Screen and Lock Screen widget: a saved stop's next buses. Its
+  # timeline, views and links are in OBAPocket/Widget (so the app's tests
+  # cover them), with the few app files they need.
+  OBAPocketWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: OBAPocketWidget
+      - path: OBAPocket/Widget
+      - path: OBAPocket/Models/ArrivalRow.swift
+      - path: OBAPocket/Models/RiderText.swift
+      - path: OBAPocket/Models/StopText.swift
+      - path: OBAPocket/Services/PocketService.swift
+      - path: OBAPocket/Services/SavedStops.swift
+      - path: OBAPocket/Services/StorageLocation.swift
+      - path: OBAPocket/Views/ArrivalRowView.swift
+      - path: OBAPocket/Views/Palette.swift
+      - path: OBAPocket/Support/Assets.xcassets
+      - path: OBAPocket/Support/Localizable.xcstrings
+    dependencies:
+      - package: OBAPocketCore
+        product: OBAPocketCore
+    entitlements:
+      path: OBAPocketWidget/OBAPocketWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.org.onebusaway.pocket
+    settings:
+      base:
+        PRODUCT_NAME: OBAPocketWidget
+        PRODUCT_BUNDLE_IDENTIFIER: org.onebusaway.pocket.widget
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: OBAPocketWidget/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: OBA Pocket
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SKIP_INSTALL: YES
   OBAPocketTests:
     type: bundle.unit-test
     platform: iOS
