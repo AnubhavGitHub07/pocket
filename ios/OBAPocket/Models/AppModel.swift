@@ -200,14 +200,6 @@ final class AppModel {
         await map.open(stopID)
     }
 
-    func arrivalsModel(for stop: StopSummary) -> ArrivalsModel {
-        ArrivalsModel(
-            stop: stop, service: service, savedStops: savedStops,
-            formatter: formatter,
-            sleep: sleep, now: now
-        )
-    }
-
     // MARK: Settings
 
     func openSettings() {

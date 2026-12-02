@@ -102,7 +102,7 @@ struct MapModelTests {
 
     // MARK: Selection
 
-    @Test func selectingAStopShowsItsNextThreeBuses() async {
+    @Test func selectingAStopShowsAllItsBuses() async {
         service.state.withLock {
             $0.arrivals["431"] = (0..<5).map { item(minutes: Int64($0 * 4), status: .onTime) }
         }
@@ -110,9 +110,64 @@ struct MapModelTests {
         map.select(pike)
         await map.pendingSelection?.value
         #expect(map.selected == pike)
-        #expect(map.selectedRows?.count == 3)
+        #expect(map.selectedRows?.count == 5)
         #expect(map.selectedRows?.first?.minutes == "now")
         #expect(map.selectedMeta == "Southbound · Stop 431")
+        #expect(map.selectedRealtimeNote == nil)
+    }
+
+    @Test func withoutRealtimeTheSelectedStopSaysWhy() async {
+        service.state.withLock {
+            $0.arrivals["431"] = [item(minutes: 4)]
+            $0.realtime = .unavailable(message: "Live times aren’t available right now.")
+        }
+        let map = model()
+        map.select(pike)
+        await map.pendingSelection?.value
+        #expect(map.selectedRealtimeNote == "Live times aren’t available right now.")
+    }
+
+    @Test func theSelectedStopsRoutesInOrderOfArrivalAndFilteringByOne() async {
+        service.state.withLock {
+            $0.arrivals["431"] = [
+                item(route: "10", headsign: "Capitol Hill", minutes: 4),
+                item(route: "11", headsign: "Madison Park", minutes: 9),
+                item(route: "49", headsign: "University District", minutes: 16),
+                item(route: "10", headsign: "Capitol Hill", minutes: 19),
+            ]
+        }
+        let map = model()
+        map.select(pike)
+        await map.pendingSelection?.value
+        #expect(map.selectedRoutes == ["10", "11", "49"])
+        #expect(map.selectedFilter == nil)
+        map.selectedFilter = "10"
+        #expect(map.filteredSelectedRows.map(\.headsign) == ["Capitol Hill", "Capitol Hill"])
+        map.selectedFilter = nil
+        #expect(map.filteredSelectedRows.count == 4)
+    }
+
+    @Test func aFilterForARouteThatsGoneIsDropped() async {
+        service.state.withLock { $0.arrivals["431"] = [item(route: "49", minutes: 4), item(route: "10", minutes: 6)] }
+        let map = model()
+        map.select(pike)
+        await map.pendingSelection?.value
+        map.selectedFilter = "49"
+        service.state.withLock { $0.arrivals["431"] = [item(route: "10", minutes: 1)] }
+        map.select(pike)
+        await map.pendingSelection?.value
+        #expect(map.selectedFilter == nil)
+        #expect(map.filteredSelectedRows.count == 1)
+    }
+
+    @Test func anotherStopStartsUnfiltered() async {
+        service.state.withLock { $0.arrivals["431"] = [item(route: "49", minutes: 4)] }
+        let map = model()
+        map.select(pike)
+        await map.pendingSelection?.value
+        map.selectedFilter = "49"
+        map.select(fourth)
+        #expect(map.selectedFilter == nil)
     }
 
     @Test func selectionSaysWhenItsArrivalsHaveLoaded() async {
@@ -137,6 +192,19 @@ struct MapModelTests {
         map.closeSelection()
         #expect(map.selected == nil)
         #expect(map.selectedRows == nil)
+    }
+
+    @Test func closingAStopPulledAllTheWayUpBringsThePanelHalfWay() {
+        let map = model()
+        map.select(pike)
+        map.sheetDetent = .large
+        map.closeSelection()
+        #expect(map.sheetDetent == .medium)
+        // Pulled down, it stays down.
+        map.select(pike)
+        map.sheetDetent = .collapsed
+        map.closeSelection()
+        #expect(map.sheetDetent == .collapsed)
     }
 
     @Test func stopMetaSpellsOutDirections() {

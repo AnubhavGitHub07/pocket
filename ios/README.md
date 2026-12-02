@@ -51,8 +51,11 @@ The app opens on Welcome until an agency is set up, then on the stop map.
 - `Models/SetupModel.swift`: "Building your map", turning setup's progress
   into three steps. Settings' Update Now reuses it.
 - `Models/MapModel.swift`: the map's stops (loaded for the viewport once it
-  rests), search, the selected stop, and My Stops.
-- `Models/ArrivalsModel.swift`: All Arrivals and its route filter.
+  rests), search, the selected stop (every bus in the next 35 minutes, and
+  its route filter), and My Stops.
+- `Views/MapPanel.swift`: the panel under the map
+  ([FloatingPanel](https://github.com/scenee/FloatingPanel)): its three
+  sizes, and its glass.
 - `Models/ArrivalRow.swift`: an arrival as a rider reads it: "9:01 PM · 3 min
   late", "now", route colours, and its VoiceOver label.
 - `Services/PocketService.swift`: everything the models ask of the core, as

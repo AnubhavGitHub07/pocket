@@ -52,17 +52,17 @@ final class ScreenshotUITests: XCTestCase {
         sleep(2)
         shoot("3-map")
         pin.tap()
-        XCTAssertTrue(app.buttons["all-arrivals"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["save-stop"].waitForExistence(timeout: 10))
         sleep(2)
         shoot("4-selected-stop")
         let save = app.buttons["save-stop"]
         if !save.isSelected { save.tap() }
 
-        app.buttons["all-arrivals"].tap()
-        XCTAssertTrue(app.buttons["route-all"].waitForExistence(timeout: 10))
+        // Every bus: the panel pulled all the way up, by its header.
+        save.coordinate(withNormalizedOffset: CGVector(dx: -3, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
         sleep(2)
         shoot("5-all-arrivals")
-        app.navigationBars.buttons.firstMatch.tap()
 
         app.buttons["close-stop"].tap()
         sleep(2)
