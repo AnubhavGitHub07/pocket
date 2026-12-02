@@ -204,6 +204,14 @@ impl Pocket {
         // if canceled, so the saved links always match the schedule. Queries
         // keep the previous schedule and links until both are swapped below.
         let db = FeedDb::open(&self.dir.join(DB_FILE))?;
+        // Save the new links before the real-time check (up to 20 s), so an
+        // app killed during it doesn't relaunch with the new schedule and
+        // the previous agency's links.
+        State {
+            config: config.clone(),
+            last_realtime: None,
+        }
+        .save(&self.dir)?;
 
         listener.on_progress(SetupProgress::CheckingRealtime);
         let status = match &config.trip_updates_url {
@@ -403,8 +411,9 @@ impl Pocket {
     }
 
     /// The Trip Updates feed (cached for 30 s), or why there isn't one, and
-    /// whether this call actually fetched it; `None` if the agency has none.
-    fn trip_updates(&self) -> Option<(realtime::Fetched, bool)> {
+    /// whether this call actually fetched it, and its link; `None` if the
+    /// agency has none.
+    fn trip_updates(&self) -> Option<(realtime::Fetched, bool, String)> {
         let (link, headers) = lock(&self.state).as_ref().and_then(|s| {
             let link = s.config.trip_updates_url.clone()?;
             Some((link, s.config.headers.clone()))
@@ -414,13 +423,18 @@ impl Pocket {
             fetched = true;
             realtime::fetch(&link, &headers)
         });
-        Some((feed, fetched))
+        Some((feed, fetched, link))
     }
 
     /// Records `status`, the outcome of an actual fetch (and decode), for
     /// [`feed_status`](Self::feed_status).
-    fn record_realtime(&self, status: &RealtimeStatus) {
-        if let Some(state) = lock(&self.state).as_mut() {
+    /// Skipped if the agency's link changed since `link` was fetched (a
+    /// setup finished meanwhile).
+    fn record_realtime(&self, link: &str, status: &RealtimeStatus) {
+        if let Some(state) = lock(&self.state)
+            .as_mut()
+            .filter(|s| s.config.trip_updates_url.as_deref() == Some(link))
+        {
             state.last_realtime = Some(RealtimeCheck {
                 checked_at: unix_now(),
                 status: status.clone(),
@@ -439,13 +453,13 @@ impl Pocket {
     ) -> Vec<StopArrivals> {
         let (rt, status) = match self.trip_updates() {
             None => (Realtime::default(), RealtimeStatus::NotConfigured),
-            Some((feed, fetched)) => {
+            Some((feed, fetched, link)) => {
                 let decoded = feed.and_then(|bytes| realtime::decode_for(&bytes, index));
                 let status = realtime::status(&decoded);
                 // A feed that downloads but can't be read is unavailable
                 // too, as setup's check says.
                 if fetched {
-                    self.record_realtime(&status);
+                    self.record_realtime(&link, &status);
                 }
                 (decoded.unwrap_or_default(), status)
             }

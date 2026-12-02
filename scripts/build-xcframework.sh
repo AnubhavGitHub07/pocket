@@ -46,12 +46,12 @@ cargo run --locked -p oba-pocket-ffi --features bindgen --bin uniffi-bindgen-swi
 
 echo "Assembling $ffi_name.xcframework …"
 rm -rf "$package/$ffi_name.xcframework"
-args=""
+# Built up in "$@" so paths with spaces stay whole.
+set --
 for target in $targets; do
-    args="$args -library $root/target/$target/release/$lib -headers $work/headers"
+    set -- "$@" -library "$root/target/$target/release/$lib" -headers "$work/headers"
 done
-# shellcheck disable=SC2086
-xcodebuild -create-xcframework $args -output "$package/$ffi_name.xcframework" >/dev/null
+xcodebuild -create-xcframework "$@" -output "$package/$ffi_name.xcframework" >/dev/null
 
 generated="$package/Sources/OBAPocketCore/Generated"
 rm -rf "$generated"

@@ -19,15 +19,27 @@ pub enum Source {
 impl Source {
     pub fn parse(link: &str) -> Result<Source, PocketError> {
         let link = link.trim();
-        if let Some(path) = link.strip_prefix("file://") {
+        let lower = link.to_ascii_lowercase();
+        if lower.starts_with("file://") {
             // A file URL (Swift's `URL.absoluteString`) percent-encodes
-            // spaces and the like.
+            // spaces and the like, and may name the host `localhost`.
+            let path = &link["file://".len()..];
+            let path = if path
+                .get(.."localhost/".len())
+                .is_some_and(|host| host.eq_ignore_ascii_case("localhost/"))
+            {
+                &path["localhost".len()..]
+            } else {
+                path
+            };
+            if !path.starts_with('/') {
+                return Err(PocketError::InvalidUrl { url: link.into() });
+            }
             return Ok(Source::File(PathBuf::from(percent_decode(path))));
         }
         if link.starts_with('/') {
             return Ok(Source::File(PathBuf::from(link)));
         }
-        let lower = link.to_ascii_lowercase();
         let host = ["https://", "http://"]
             .iter()
             .find_map(|scheme| lower.strip_prefix(scheme));
@@ -104,8 +116,11 @@ pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Bod
                 .iter()
                 .fold(agent.get(url), |req, h| req.header(&h.name, &h.value));
             let res = req.call()?;
+            // Content-Length counts the encoded bytes; the reader yields
+            // decoded ones, so with an encoding the length is unknown.
+            let encoded = res.headers().contains_key("content-encoding");
             let body = res.into_body();
-            let len = body.content_length();
+            let len = body.content_length().filter(|_| !encoded);
             Ok(Body {
                 reader: Box::new(body.into_reader()),
                 len,
@@ -171,6 +186,10 @@ mod tests {
             Source::File("/tmp/My Feeds/gtfs.zip".into())
         );
         assert_eq!(
+            Source::parse("FILE://localhost/tmp/gtfs.zip").unwrap(),
+            Source::File("/tmp/gtfs.zip".into())
+        );
+        assert_eq!(
             Source::parse("/tmp/gtfs.zip").unwrap(),
             Source::File("/tmp/gtfs.zip".into())
         );
@@ -180,6 +199,7 @@ mod tests {
             "https://",
             "ftp://x/y",
             "https:///x",
+            "file://host/x",
         ] {
             assert!(
                 matches!(Source::parse(bad), Err(PocketError::InvalidUrl { .. })),
