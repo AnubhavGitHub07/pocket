@@ -28,7 +28,7 @@ use std::path::Path;
 use chrono::{Datelike, NaiveDate};
 use chrono_tz::Tz;
 use rusqlite::types::Value;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 pub use error::Error;
 pub use import::{ImportProgress, ImportStage, import};
@@ -91,6 +91,17 @@ impl FeedDb {
     pub fn meta(&self) -> &FeedMeta {
         &self.meta
     }
+
+    /// The first agency's `agency_name`, if it has one: what a rider would
+    /// call the feed.
+    pub fn agency_name(&self) -> Result<Option<String>, Error> {
+        let name: Option<String> = self
+            .conn
+            .prepare_cached("SELECT name FROM agency ORDER BY rowid LIMIT 1")?
+            .query_row([], |r| r.get(0))
+            .optional()?;
+        Ok(name.filter(|n| !n.trim().is_empty()))
+    }
 }
 
 fn read_meta(conn: &Connection) -> Result<FeedMeta, Error> {
@@ -143,4 +154,31 @@ fn read_meta(conn: &Connection) -> Result<FeedMeta, Error> {
 /// A date as the database stores it: a `YYYYMMDD` integer.
 fn date_key(date: NaiveDate) -> i64 {
     i64::from(date.year()) * 10_000 + i64::from(date.month()) * 100 + i64::from(date.day())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testutil::{FILES, db_of, fixture_db};
+
+    #[test]
+    fn agency_name_is_the_first_agencys() {
+        let (_dir, db) = fixture_db();
+        assert_eq!(db.agency_name().unwrap().as_deref(), Some("Metro Transit"));
+    }
+
+    #[test]
+    fn agency_name_is_none_without_one() {
+        let files: Vec<_> = FILES
+            .iter()
+            .map(|&(n, b)| {
+                if n == "agency.txt" {
+                    (n, "agency_timezone\nAmerica/Los_Angeles\n")
+                } else {
+                    (n, b)
+                }
+            })
+            .collect();
+        let (_dir, db) = db_of(&files);
+        assert_eq!(db.agency_name().unwrap(), None);
+    }
 }
