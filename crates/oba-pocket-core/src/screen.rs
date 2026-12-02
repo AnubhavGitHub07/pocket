@@ -638,7 +638,8 @@ impl Board {
                 let route = fit(&l.bold, &r.route, route_room);
                 pen.text(&l.bold, &route, l.margin, baseline(y), Role::Ink, false)?;
                 let head_x = l.margin + route_w + l.gap;
-                let head_w = right - time_w - l.gap - head_x;
+                // Clear of the time's alert box, too, whatever the gap.
+                let head_w = right - time_w - l.gap.max(box_pad) - head_x;
                 if head_w >= l.min_headsign_w {
                     let head = fit(&l.regular, &r.headsign, head_w);
                     pen.text(&l.regular, &head, head_x, baseline(y), Role::Ink, false)?;

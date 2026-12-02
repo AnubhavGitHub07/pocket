@@ -82,10 +82,20 @@ enum Command {
     },
     /// Print the screens a character LCD steps through.
     Lcd {
-        /// Columns and rows, e.g. 20x4.
-        #[arg(long, value_name = "COLSxROWS", default_value = "16x2", value_parser = parse_size)]
+        /// Columns and rows (at least 2), e.g. 20x4.
+        #[arg(long, value_name = "COLSxROWS", default_value = "16x2", value_parser = parse_lcd_size)]
         size: (u32, u32),
     },
+}
+
+/// `COLSxROWS` with at least 2 rows: the layout always uses a row for the
+/// stop's name and one for a route.
+fn parse_lcd_size(s: &str) -> Result<(u32, u32), String> {
+    let (cols, rows) = parse_size(s)?;
+    if rows < 2 {
+        return Err(format!("a character LCD needs at least 2 rows, not {rows}"));
+    }
+    Ok((cols, rows))
 }
 
 /// `WxH` (or `COLSxROWS`) as two positive numbers.

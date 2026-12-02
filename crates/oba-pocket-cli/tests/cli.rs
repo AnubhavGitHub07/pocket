@@ -391,4 +391,7 @@ fn lcd_prints_its_screens_at_any_size() {
     let out = String::from_utf8(out).unwrap();
     assert!(out.contains("|3rd Ave & Pike St   |\n|7  7m"), "{out}");
     assert!(out.lines().all(|l| l.chars().count() == 22), "{out}");
+    run_with(&s, &["lcd", "--size", "16x1"])
+        .failure()
+        .stderr(predicate::str::contains("at least 2 rows"));
 }

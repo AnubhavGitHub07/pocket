@@ -59,8 +59,8 @@ jobs:
           buildtargets: esp32
           ldproxy: true
           version: "1.97.0.0"
-      # ESP-IDF and its tools (~1 GB; the first build takes 10-20 min). The
-      # board feature doesn't change ESP-IDF, so both boards share it.
+      # ESP-IDF and its tools (~1 GB; the first build takes 10-20 min), with
+      # each board's build cached under its own key.
       - uses: actions/cache@v4
         with:
           path: |
