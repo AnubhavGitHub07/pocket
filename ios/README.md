@@ -99,6 +99,9 @@ xcodebuild test -project OBAPocket.xcodeproj -scheme "OBA Pocket" \
   -testLanguage ar WIDGET_SCREENSHOTS=/tmp/widget
 ```
 
+`WidgetUITests` puts the real widget on the simulator's Home Screen with the
+King County Metro feed, then taps it (needs the network; see its comment).
+
 Launch with `-demo` for made-up downtown Seattle stops and buses, with no
 network (the UI test does this).
 
