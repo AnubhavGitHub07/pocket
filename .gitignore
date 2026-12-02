@@ -1,3 +1,8 @@
 /target
 /pocket.toml
 /crates/oba-pocket-core/tests/golden/*.actual.txt
+# Built by `mise run ios-xcframework`.
+/ios/OBAPocketCore/OBAPocketCoreFFI.xcframework/
+/ios/OBAPocketCore/Sources/OBAPocketCore/Generated/
+/ios/OBAPocketCore/.build/
+/ios/OBAPocketCore/.swiftpm/

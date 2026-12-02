@@ -1,0 +1,7 @@
+# Names for the generated Swift: `import OBAPocketCore` in the app.
+[bindings.swift]
+module_name = "OBAPocketCore"
+ffi_module_name = "OBAPocketCoreFFI"
+# PocketError's rider-facing LocalizedError conformance is hand-written
+# (ios/OBAPocketCore/Sources/OBAPocketCore/PocketError+Message.swift).
+omit_localized_error_conformance = true
