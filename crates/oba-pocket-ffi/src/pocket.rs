@@ -42,6 +42,9 @@ const DOWNLOAD_FILE: &str = "schedule.zip.part";
 /// Where `oba_pocket_db::import` builds `DB_FILE`.
 const IMPORTING_FILE: &str = "feed.sqlite.importing";
 const LOCK_FILE: &str = "setup.lock";
+/// Where `move_file` copies `DB_FILE` into the shared directory when it
+/// can't rename it there (a different volume).
+const COPYING_FILE: &str = "feed.sqlite.copying";
 
 /// Told how setup is going. Called on the thread running `setup`.
 #[uniffi::export(with_foreign)]
@@ -165,7 +168,11 @@ impl Pocket {
         if let Ok(file) = lock_file(&work)
             && file.try_lock().is_ok()
         {
-            for leftover in work_files(&work, &shared) {
+            // The links' temp file too: only setup saves them.
+            for leftover in work_files(&work, &shared)
+                .into_iter()
+                .chain([State::tmp_path(&shared)])
+            {
                 let _ = std::fs::remove_file(leftover);
             }
             drop(file);
@@ -570,6 +577,13 @@ impl Pocket {
             let mut state = lock(&self.state);
             self.reload_state(&mut state);
             *db = state.as_ref().and_then(|s| open_db(&self.shared, s));
+            // A reader may have read the links and the database either side
+            // of the app's setup replacing them, so they don't match: read
+            // the links again (setup saves them right after the database).
+            if db.is_none() && !self.writable && state.is_some() {
+                *state = State::load(&self.shared);
+                *db = state.as_ref().and_then(|s| open_db(&self.shared, s));
+            }
         }
         f(db.as_ref().ok_or(PocketError::NotSetUp)?)
     }
@@ -675,13 +689,15 @@ fn open_db(dir: &std::path::Path, state: &State) -> Option<FeedDb> {
     })
 }
 
-/// Setup's files in `work`, all gone once a setup finishes: the download,
-/// the database being built, and (when `work` isn't `shared`, where it
-/// would be the installed one) the built database not yet moved.
+/// Setup's files, all gone once a setup finishes: the download, the
+/// database being built, and (when `work` isn't `shared`, where it would be
+/// the installed one) the built database not yet moved, and its copy into
+/// `shared` under way.
 fn work_files(work: &Path, shared: &Path) -> Vec<PathBuf> {
     let mut files = vec![work.join(DOWNLOAD_FILE), work.join(IMPORTING_FILE)];
     if work != shared {
         files.push(work.join(DB_FILE));
+        files.push(shared.join(COPYING_FILE));
     }
     files
 }
@@ -692,9 +708,7 @@ fn move_file(from: &Path, to: &Path) -> Result<(), PocketError> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    let mut name = to.as_os_str().to_owned();
-    name.push(".copying");
-    let tmp = PathBuf::from(name);
+    let tmp = to.with_file_name(COPYING_FILE);
     let copied = (|| {
         std::fs::copy(from, &tmp)?;
         std::fs::File::open(&tmp)?.sync_all()?;

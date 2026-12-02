@@ -75,6 +75,9 @@ final class AppModel {
         if await service.isSetUp() {
             await showMap()
         } else {
+            // A link (a widget showing a schedule since deleted) has no stop
+            // to show, and mustn't open one in the agency set up next.
+            linkedStopID = nil
             screen = .welcome
         }
     }

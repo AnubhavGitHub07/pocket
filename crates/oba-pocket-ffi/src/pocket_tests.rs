@@ -690,6 +690,25 @@ fn a_reader_shows_the_shared_schedule_with_realtime() {
 }
 
 #[test]
+fn a_reader_catches_up_with_links_saved_after_the_schedule() {
+    // Update Now moves the new schedule in, then saves its links: a widget
+    // reading in between pairs the old links with the new schedule.
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    let (_server, config) = feed_server();
+    open_split(&dir).setup(config, quiet()).unwrap();
+    let links = std::fs::read(State::path(&shared)).unwrap();
+    let mut old = State::load(&shared).unwrap();
+    old.source_hash = Some("the previous schedule".into());
+    old.save(&shared).unwrap();
+
+    let widget = reader(&dir);
+    assert!(!widget.is_set_up());
+    std::fs::write(State::path(&shared), links).unwrap();
+    assert!(widget.is_set_up());
+}
+
+#[test]
 fn a_reader_never_writes() {
     let dir = tempfile::tempdir().unwrap();
     let shared = dir.path().join("shared");
