@@ -120,7 +120,13 @@ final class AppModel {
         let setup = SetupModel(config: config, service: service, locale: locale)
         self.setup = setup
         screen = .building
-        setupTask = Task { await setup.run() }
+        // A canceled setup's undo may be resetting: let it finish first, or
+        // the reset would cancel this setup.
+        let cleanup = cleanupTask
+        setupTask = Task {
+            await cleanup?.value
+            await setup.run()
+        }
     }
 
     // MARK: The map
@@ -160,6 +166,7 @@ final class AppModel {
     // MARK: Settings
 
     func openSettings() {
+        problem = nil
         let settings = SettingsModel(service: service, now: now, locale: locale)
         settings.onUpdated = { [weak self] in
             Task { await self?.map?.load() }

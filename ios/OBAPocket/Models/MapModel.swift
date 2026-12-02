@@ -55,6 +55,8 @@ final class MapModel {
     private(set) var selected: StopSummary?
     /// The selected stop's next three buses; nil until they load.
     private(set) var selectedRows: [ArrivalRow]?
+    /// Why the selected stop's buses couldn't load.
+    private(set) var selectionProblem: String?
 
     private(set) var board: [BoardStop] = []
     private(set) var boardStatus = "None saved yet"
@@ -155,7 +157,10 @@ final class MapModel {
     // MARK: Selection
 
     func select(_ stop: StopSummary) {
-        if selected?.id != stop.id { selectedRows = nil }
+        if selected?.id != stop.id {
+            selectedRows = nil
+            selectionProblem = nil
+        }
         selected = stop
         sheetExpanded = false
         pendingSelection?.cancel()
@@ -166,6 +171,7 @@ final class MapModel {
         pendingSelection?.cancel()
         selected = nil
         selectedRows = nil
+        selectionProblem = nil
     }
 
     /// A saved stop tapped in My Stops: centre on it and select it.
@@ -178,10 +184,15 @@ final class MapModel {
 
     private func refreshSelection() async {
         guard let stop = selected else { return }
-        guard let board = try? await service.arrivals(stopID: stop.id, now: now(), windowMinutes: Self.windowMinutes),
-              selected?.id == stop.id
-        else { return }
-        selectedRows = board.arrivals.prefix(3).map(formatter.row)
+        do {
+            let board = try await service.arrivals(stopID: stop.id, now: now(), windowMinutes: Self.windowMinutes)
+            guard selected?.id == stop.id else { return }
+            selectedRows = board.arrivals.prefix(3).map(formatter.row)
+            selectionProblem = nil
+        } catch {
+            guard selected?.id == stop.id else { return }
+            selectionProblem = riderMessage(for: error)
+        }
     }
 
     // MARK: My Stops
@@ -207,7 +218,11 @@ final class MapModel {
         }
         let asOf = now()
         guard let boards = try? await service.arrivals(stopIDs: ids, now: asOf, windowMinutes: Self.windowMinutes)
-        else { return }
+        else {
+            // Not "None saved yet": there are saved stops, their times failed.
+            if savedStops.ids == ids { boardStatus = "Couldn’t get times" }
+            return
+        }
         var entries: [BoardStop] = []
         for arrivals in boards {
             let summary = await summary(of: arrivals.stopId)

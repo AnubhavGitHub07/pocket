@@ -172,7 +172,7 @@ struct SelectedStopPanel: View {
             VStack(spacing: 0) {
                 let rows = map.selectedRows ?? []
                 if rows.isEmpty {
-                    Text(map.selectedRows == nil ? "Finding the next buses…" : MapModel.noBuses)
+                    Text(map.selectionProblem ?? (map.selectedRows == nil ? "Finding the next buses…" : MapModel.noBuses))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)

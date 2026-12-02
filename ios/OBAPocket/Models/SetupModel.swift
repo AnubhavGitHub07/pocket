@@ -52,6 +52,8 @@ final class SetupModel {
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private var downloadedBytes: UInt64?
+    /// `run` is under way (a double tap on Try Again).
+    @ObservationIgnored private var isRunning = false
 
     init(config: FeedConfig, service: any PocketService, locale: Locale = .current) {
         self.config = config
@@ -68,8 +70,10 @@ final class SetupModel {
     /// Runs setup (again, after a failure) until it finishes, fails, or is
     /// canceled.
     func run() async {
-        // Canceled before it began.
-        guard phase != .canceled else { return }
+        // Canceled before it began, or already running.
+        guard phase != .canceled, !isRunning else { return }
+        isRunning = true
+        defer { isRunning = false }
         steps = Self.freshSteps()
         downloadedBytes = nil
         phase = .running

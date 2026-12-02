@@ -32,6 +32,10 @@ struct ArrivalsView: View {
                     if let note = model.realtimeNote {
                         Text(note)
                     }
+                    // The last refresh failed: the rows above are from before.
+                    if let problem = model.problem, !model.filteredRows.isEmpty {
+                        Text(problem)
+                    }
                 }
             }
 

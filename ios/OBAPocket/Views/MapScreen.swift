@@ -10,7 +10,9 @@ struct MapScreen: View {
 
     @State private var position: MapCameraPosition = .automatic
     @State private var path: [StopSummary] = []
-    @State private var location = LocationPermission()
+    /// Made once, on appear: a `@State` default would build a new location
+    /// manager every time this view is re-created.
+    @State private var location: LocationPermission?
     @State private var located = false
     @State private var showsLocationOff = false
     @State private var screenHeight: CGFloat = 800
@@ -40,6 +42,9 @@ struct MapScreen: View {
                 .navigationDestination(for: StopSummary.self) { stop in
                     ArrivalsScreen(app: app, stop: stop)
                 }
+        }
+        .onAppear {
+            if location == nil { location = LocationPermission() }
         }
         // Only while the map shows: All Arrivals refreshes itself.
         .task(id: path.isEmpty) {
@@ -121,6 +126,7 @@ struct MapScreen: View {
 
     /// Centres on the rider, asking for location the first time.
     private func locate() {
+        guard let location else { return }
         if location.status == .denied {
             showsLocationOff = true
             return
