@@ -122,10 +122,16 @@ impl Pocket {
         let dir = PathBuf::from(data_dir);
         std::fs::create_dir_all(&dir)?;
         let state = State::load(&dir);
-        // A database from an older app version can't be read: set up again.
-        let db = state
-            .as_ref()
-            .and_then(|_| FeedDb::open(&dir.join(DB_FILE)).ok());
+        // A database from an older app version can't be read, and one that
+        // isn't the schedule the links were saved with (a setup failed after
+        // its import) doesn't match them: set up again.
+        let db = state.as_ref().and_then(|s| {
+            FeedDb::open(&dir.join(DB_FILE)).ok().filter(|db| {
+                s.source_hash
+                    .as_ref()
+                    .is_none_or(|hash| *hash == db.meta().source_hash)
+            })
+        });
         Ok(Arc::new(Pocket {
             dir,
             db: Mutex::new(db),
@@ -165,6 +171,13 @@ impl Pocket {
         let cancels = self.cancels.load(Ordering::SeqCst);
         let canceled = || self.cancels.load(Ordering::SeqCst) != cancels;
         let _one_at_a_time = lock(&self.setup_lock);
+        // A blank optional link (an empty text field) means none.
+        let blank_is_none = |link: Option<String>| link.filter(|l| !l.trim().is_empty());
+        let config = FeedConfig {
+            trip_updates_url: blank_is_none(config.trip_updates_url),
+            vehicle_positions_url: blank_is_none(config.vehicle_positions_url),
+            ..config
+        };
         let source = Source::parse(&config.static_url)?;
         for link in [&config.trip_updates_url, &config.vehicle_positions_url]
             .into_iter()
@@ -211,9 +224,11 @@ impl Pocket {
         // Save the new links before the real-time check (up to 20 s), so an
         // app killed during it doesn't relaunch with the new schedule and
         // the previous agency's links.
+        let source_hash = Some(db.meta().source_hash.clone());
         State {
             config: config.clone(),
             last_realtime: None,
+            source_hash: source_hash.clone(),
         }
         .save(&self.dir)?;
 
@@ -245,6 +260,7 @@ impl Pocket {
                 checked_at: unix_now(),
                 status,
             }),
+            source_hash,
         };
         // The new links are already saved; failing to add the real-time
         // check to them mustn't leave the previous schedule in memory and
@@ -270,8 +286,12 @@ impl Pocket {
         let State {
             config,
             last_realtime,
+            ..
         } = lock(&self.state).clone().ok_or(PocketError::NotSetUp)?;
-        let (meta, agency_name) = self.with_db(|db| Ok((db.meta().clone(), db.agency_name()?)))?;
+        // The name is only a label: failing to read it mustn't fail setup,
+        // which returns this once the new schedule is saved.
+        let (meta, agency_name) =
+            self.with_db(|db| Ok((db.meta().clone(), db.agency_name().unwrap_or(None))))?;
         Ok(FeedStatus {
             config,
             agency_name,

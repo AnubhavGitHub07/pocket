@@ -459,3 +459,36 @@ fn cancel_stops_a_setup_still_waiting_for_another() {
     assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
     assert!(!pocket.is_set_up());
 }
+
+#[test]
+fn a_schedule_the_links_were_not_saved_with_is_set_up_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    // As if a later setup imported its schedule but couldn't save its links.
+    let mut state = State::load(&dir.path().join("data")).unwrap();
+    state.source_hash = Some("another schedule".into());
+    state.save(&dir.path().join("data")).unwrap();
+
+    let relaunched = open(&dir);
+    assert!(!relaunched.is_set_up());
+    assert_eq!(relaunched.saved_config(), Some(state.config));
+}
+
+#[test]
+fn blank_optional_links_mean_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let config = FeedConfig {
+        trip_updates_url: Some(" ".into()),
+        vehicle_positions_url: Some(String::new()),
+        ..file_config(&dir)
+    };
+    let status = pocket.setup(config, quiet()).unwrap();
+    assert_eq!(status.config.trip_updates_url, None);
+    assert_eq!(status.config.vehicle_positions_url, None);
+    assert_eq!(
+        status.last_realtime.unwrap().status,
+        RealtimeStatus::NotConfigured
+    );
+}

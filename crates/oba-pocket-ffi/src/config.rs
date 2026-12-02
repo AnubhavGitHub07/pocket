@@ -70,6 +70,11 @@ pub struct State {
     pub config: FeedConfig,
     #[serde(default)]
     pub last_realtime: Option<RealtimeCheck>,
+    /// The `source_hash` of the schedule these links were saved with, so a
+    /// database left by a setup that failed after the import (before the
+    /// links could be saved) isn't paired with the previous agency's links.
+    #[serde(default)]
+    pub source_hash: Option<String>,
 }
 
 impl State {
@@ -124,6 +129,7 @@ mod tests {
                     message: "down".into(),
                 },
             }),
+            source_hash: Some("abc".into()),
         };
         state.save(dir.path()).unwrap();
         assert_eq!(State::load(dir.path()), Some(state));
