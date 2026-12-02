@@ -1,0 +1,162 @@
+import Foundation
+import OBAPocketCore
+import Testing
+@testable import OBAPocket
+
+@MainActor
+struct AppModelTests {
+    let service = FakePocketService(stops: [pike, fourth])
+    let saved = SavedStops(defaults: .ephemeral())
+
+    func app() -> AppModel {
+        AppModel(service: service, savedStops: saved, sleep: noSleep, now: { Date(unixTime: evening) }, locale: us)
+    }
+
+    @Test func aNewInstallStartsOnWelcome() async {
+        let app = app()
+        #expect(app.screen == .launching)
+        await app.start()
+        #expect(app.screen == .welcome)
+    }
+
+    @Test func aSetUpAppOpensOnTheMap() async {
+        service.state.withLock { $0.setUp = true }
+        let app = app()
+        await app.start()
+        #expect(app.screen == .map)
+        #expect(app.map != nil)
+        #expect(app.formatter.timeZone.identifier == "America/Los_Angeles")
+    }
+
+    @Test func tryingSeattleBuildsTheMap() async {
+        let app = app()
+        await app.start()
+        app.trySeattle()
+        #expect(app.screen == .building)
+        #expect(app.setup?.config == seattlePreset())
+        await app.setupTask?.value
+        #expect(app.setup?.phase == .finished)
+        await app.showMap()
+        #expect(app.screen == .map)
+        #expect(app.setup == nil)
+    }
+
+    @Test func myFeedsNeedAValidForm() async {
+        let app = app()
+        await app.start()
+        app.showFeedForm()
+        #expect(app.screen == .feeds)
+        app.submitFeeds()
+        #expect(app.screen == .feeds)
+        #expect(app.showsFeedErrors)
+        app.feedForm.staticURL = "https://example.org/gtfs.zip"
+        app.submitFeeds()
+        #expect(app.screen == .building)
+        #expect(app.setup?.config.staticUrl == "https://example.org/gtfs.zip")
+    }
+
+    @Test func cancelingGoesBackWhereTheRiderCameFrom() async {
+        service.setupScript.withLock {
+            $0 = { [service] _, _ in
+                while service.cancels == 0 { await Task.yield() }
+                throw PocketError.Canceled(message: "Setup was canceled.")
+            }
+        }
+        let app = app()
+        await app.start()
+        app.showFeedForm()
+        app.feedForm.staticURL = "https://example.org/gtfs.zip"
+        app.submitFeeds()
+        app.cancelSetup()
+        #expect(app.screen == .feeds)
+        #expect(app.feedForm.staticURL == "https://example.org/gtfs.zip")
+        await app.setupTask?.value
+        #expect(service.cancels == 1)
+
+        app.backToWelcome()
+        app.trySeattle()
+        app.cancelSetup()
+        #expect(app.screen == .welcome)
+    }
+
+    @Test func aSetupThatFinishesDespiteCancelIsUndone() async {
+        // The core's final indexing can't be interrupted: it finishes.
+        service.setupScript.withLock {
+            $0 = { [service] _, _ in
+                while service.cancels == 0 { await Task.yield() }
+                return FakePocketService.status()
+            }
+        }
+        let app = app()
+        await app.start()
+        app.trySeattle()
+        let run = app.setupTask
+        while service.state.withLock({ $0.setupConfigs.isEmpty }) { await Task.yield() }
+        app.cancelSetup()
+        await run?.value
+        await app.cleanupTask?.value
+        #expect(service.state.withLock { $0.resets } == 1)
+        #expect(app.screen == .welcome)
+    }
+
+    @Test func aCanceledSetupIsNotUndoneOnceANewOneStarts() async {
+        service.setupScript.withLock {
+            $0 = { [service] _, _ in
+                while service.cancels == 0 { await Task.yield() }
+                return FakePocketService.status()
+            }
+        }
+        let app = app()
+        await app.start()
+        app.trySeattle()
+        let first = app.setupTask
+        while service.state.withLock({ $0.setupConfigs.isEmpty }) { await Task.yield() }
+        app.cancelSetup()
+        app.trySeattle()
+        await first?.value
+        await app.cleanupTask?.value
+        #expect(service.state.withLock { $0.resets } == 0)
+    }
+
+    @Test func tryAgainAfterAFailure() async {
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "Couldn't connect.") } }
+        let app = app()
+        await app.start()
+        app.trySeattle()
+        await app.setupTask?.value
+        #expect(app.setup?.phase == .failed(message: "Couldn't connect."))
+        service.setupScript.withLock { $0 = { _, _ in FakePocketService.status() } }
+        app.retrySetup()
+        await app.setupTask?.value
+        #expect(app.setup?.phase == .finished)
+        #expect(service.state.withLock { $0.setupConfigs.count } == 2)
+    }
+
+    @Test func changeAgencyStartsOver() async {
+        service.state.withLock { $0.setUp = true }
+        saved.toggle("431")
+        let app = app()
+        await app.start()
+        app.openSettings()
+        #expect(app.settings != nil)
+        await app.changeAgency()
+        #expect(service.state.withLock { $0.resets } == 1)
+        #expect(saved.ids.isEmpty)
+        #expect(app.screen == .welcome)
+        #expect(app.map == nil)
+        #expect(app.settings == nil)
+    }
+
+    @Test func wantMoreKnowsWhenTheAgencyIsSeattle() async {
+        let app = app()
+        await app.start()
+        #expect(app.isSeattle) // Welcome offers Seattle.
+        service.state.withLock {
+            $0.setUp = true
+            $0.feedStatus.config = FeedConfig(staticUrl: "https://example.org/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+        }
+        let other = self.app()
+        await other.start()
+        #expect(!other.isSeattle)
+    }
+}

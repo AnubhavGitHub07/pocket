@@ -1,0 +1,82 @@
+# The OneBusAway Pocket iPhone app. Generate OBAPocket.xcodeproj from this
+# with `mise run ios-project` (XcodeGen); the generated project isn't
+# committed. See README.md.
+name: OBAPocket
+options:
+  bundleIdPrefix: org.onebusaway
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+packages:
+  OBAPocketCore:
+    path: OBAPocketCore
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+targets:
+  OBA Pocket:
+    type: application
+    platform: iOS
+    sources:
+      - path: OBAPocket
+    dependencies:
+      - package: OBAPocketCore
+        product: OBAPocketCore
+    settings:
+      base:
+        PRODUCT_NAME: OBA Pocket
+        PRODUCT_MODULE_NAME: OBAPocket
+        PRODUCT_BUNDLE_IDENTIFIER: org.onebusaway.pocket
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: OBA Pocket
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.navigation
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "OBA Pocket uses your location to show the bus stops near you."
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  OBAPocketTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: OBAPocketTests
+    dependencies:
+      - target: OBA Pocket
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.onebusaway.pocket.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/OBA Pocket.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OBA Pocket"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  OBAPocketUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: OBAPocketUITests
+    dependencies:
+      - target: OBA Pocket
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.onebusaway.pocket.uitests
+schemes:
+  OBA Pocket:
+    build:
+      targets:
+        OBA Pocket: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - OBAPocketTests
+        - OBAPocketUITests

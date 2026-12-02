@@ -51,6 +51,22 @@ depends = ["ios-xcframework"]
 dir = "ios/OBAPocketCore"
 run = "swift test"
 
+[tasks.ios-project]
+description = "Generate ios/OBAPocket.xcodeproj (the iPhone app) from ios/project.yml with XcodeGen. macOS only."
+dir = "ios"
+run = "xcodegen generate --quiet"
+
+[tasks.ios-app-test]
+description = "Build the iPhone app and run its unit and UI tests on an iOS simulator. macOS with Xcode only; IOS_SIMULATOR picks the simulator."
+depends = ["ios-xcframework", "ios-project"]
+dir = "ios"
+run = """
+set -eu
+xcodebuild test -project OBAPocket.xcodeproj -scheme 'OBA Pocket' \
+  -destination "platform=iOS Simulator,name=${IOS_SIMULATOR:-iPhone 18 Pro}" \
+  -quiet
+"""
+
 [tasks.ci]
 description = "Everything CI runs"
 depends = ["fmt", "lint", "test", "nostd", "deny", "deny-firmware"]
