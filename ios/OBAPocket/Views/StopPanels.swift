@@ -121,7 +121,7 @@ private struct BoardCard: View {
 
             if rows.isEmpty {
                 Divider()
-                Text("No buses in the next 35 minutes.")
+                Text(MapModel.noBuses)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,13 +170,14 @@ struct SelectedStopPanel: View {
             }
 
             VStack(spacing: 0) {
-                if map.selectedRows.isEmpty {
-                    Text(map.selectedLoaded ? "No buses in the next 35 minutes." : "Finding the next buses…")
+                let rows = map.selectedRows ?? []
+                if rows.isEmpty {
+                    Text(map.selectedRows == nil ? "Finding the next buses…" : MapModel.noBuses)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 }
-                ForEach(Array(map.selectedRows.enumerated()), id: \.element.id) { index, row in
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { Divider() }
                     CompactArrivalRowView(row: row)
                 }

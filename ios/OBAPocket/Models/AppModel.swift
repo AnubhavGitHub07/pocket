@@ -31,12 +31,12 @@ final class AppModel {
     private(set) var problem: String?
 
     @ObservationIgnored private(set) var setupTask: Task<Void, Never>?
-    /// Undoes a canceled setup that finished anyway.
-    @ObservationIgnored private(set) var cleanupTask: Task<Void, Never>?
-    @ObservationIgnored let service: any PocketService
-    @ObservationIgnored let savedStops: SavedStops
-    @ObservationIgnored let sleep: Sleep
-    @ObservationIgnored let now: () -> Date
+    @ObservationIgnored private let service: any PocketService
+    @ObservationIgnored private let savedStops: SavedStops
+    @ObservationIgnored private let sleep: Sleep
+    @ObservationIgnored private let now: () -> Date
+    /// Times in the agency's time zone; set when the map shows.
+    @ObservationIgnored private(set) var formatter: ArrivalFormatter
     @ObservationIgnored private let locale: Locale
     /// Where Cancel on "Building your map" goes back to.
     @ObservationIgnored private var setupOrigin: Screen = .welcome
@@ -54,6 +54,7 @@ final class AppModel {
         self.sleep = sleep
         self.now = now
         self.locale = locale
+        formatter = ArrivalFormatter(locale: locale)
     }
 
     func start() async {
@@ -88,19 +89,9 @@ final class AppModel {
     }
 
     func cancelSetup() {
-        screen = setupOrigin
-        guard let canceled = setup else { return }
-        canceled.cancel()
+        setup?.cancel()
         setup = nil
-        let running = setupTask
-        // Past building the map, the core finishes a setup even when
-        // canceled. The rider asked to stop, so undo it, unless they've
-        // started another since (setup is only offered when not set up).
-        cleanupTask = Task {
-            await running?.value
-            guard canceled.finishedDespiteCancel, setup == nil, screen != .map else { return }
-            try? await service.reset()
-        }
+        screen = setupOrigin
     }
 
     func retrySetup() {
@@ -123,9 +114,10 @@ final class AppModel {
         let status = try? await service.feedStatus()
         feedConfig = status?.config
         let zone = status.flatMap { TimeZone(identifier: $0.timezone) } ?? .current
+        formatter = ArrivalFormatter(timeZone: zone, locale: locale)
         let map = MapModel(
             service: service, savedStops: savedStops,
-            formatter: ArrivalFormatter(timeZone: zone, locale: locale),
+            formatter: formatter,
             sleep: sleep, now: now
         )
         self.map = map
@@ -137,7 +129,7 @@ final class AppModel {
     func arrivalsModel(for stop: StopSummary) -> ArrivalsModel {
         ArrivalsModel(
             stop: stop, service: service, savedStops: savedStops,
-            formatter: map?.formatter ?? ArrivalFormatter(locale: locale),
+            formatter: formatter,
             sleep: sleep, now: now
         )
     }

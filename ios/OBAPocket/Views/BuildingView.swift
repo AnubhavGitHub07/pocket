@@ -53,7 +53,8 @@ struct BuildingView: View {
                     .primaryButton()
                     cancelButton
                 case .running, .canceled:
-                    cancelButton
+                    // Hidden once the map is built: setup finishes anyway.
+                    if setup.canCancel { cancelButton }
                 }
             }
             .padding(.horizontal, 24)

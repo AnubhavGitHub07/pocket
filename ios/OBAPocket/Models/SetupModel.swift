@@ -29,7 +29,8 @@ final class SetupModel {
     }
 
     struct Step: Identifiable, Equatable {
-        enum Kind { case download, build, realtime }
+        /// In order: the step's index in `steps`.
+        enum Kind: Int { case download, build, realtime }
         let id: Kind
         let title: String
         var state: StepState = .waiting
@@ -45,8 +46,6 @@ final class SetupModel {
     let config: FeedConfig
     private(set) var steps: [Step] = SetupModel.freshSteps()
     private(set) var phase: Phase = .running
-    /// Canceled too late: the core had already built the map and finished.
-    private(set) var finishedDespiteCancel = false
 
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let locale: Locale
@@ -82,11 +81,7 @@ final class SetupModel {
             _ = try await service.setup(config: config) { continuation.yield($0) }
             continuation.finish()
             await reports.value
-            if phase == .running {
-                phase = .finished
-            } else if phase == .canceled {
-                finishedDespiteCancel = true
-            }
+            if phase == .running { phase = .finished }
         } catch {
             continuation.finish()
             await reports.value
@@ -94,11 +89,32 @@ final class SetupModel {
         }
     }
 
+    /// Once the map is built, the core finishes setup even if canceled, so
+    /// Cancel is only offered before then.
+    var canCancel: Bool {
+        guard phase == .running else { return false }
+        if case .done = steps[Step.Kind.build.rawValue].state { return false }
+        return true
+    }
+
     /// Stops setup; the previous agency (if any) stays as it was.
     func cancel() {
-        guard phase == .running else { return }
+        guard canCancel else { return }
         phase = .canceled
         service.cancelSetup()
+    }
+
+    /// One line for the step under way: "Downloading the schedule · 4.2 of
+    /// 10.8 MB", "Building the stop map · 40%".
+    var statusLine: String {
+        for step in steps {
+            guard case let .active(detail, fraction) = step.state else { continue }
+            if step.id == .build, let fraction {
+                return "\(step.title) · \(fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale)))"
+            }
+            return "\(step.title) · \(detail)"
+        }
+        return "Starting…"
     }
 
     func apply(_ progress: SetupProgress) {
@@ -134,16 +150,13 @@ final class SetupModel {
     }
 
     private func finishDownload() {
-        guard case .done = steps[0].state else {
-            let detail = downloadedBytes.map { "\(megabytes($0)) MB downloaded" } ?? "Downloaded"
-            set(.download, .done(detail: detail))
-            return
-        }
+        if case .done = steps[Step.Kind.download.rawValue].state { return }
+        let detail = downloadedBytes.map { "\(megabytes($0)) MB downloaded" } ?? "Downloaded"
+        set(.download, .done(detail: detail))
     }
 
     private func set(_ kind: Step.Kind, _ state: StepState) {
-        guard let index = steps.firstIndex(where: { $0.id == kind }) else { return }
-        steps[index].state = state
+        steps[kind.rawValue].state = state
     }
 
     private func megabytes(_ bytes: UInt64) -> String {

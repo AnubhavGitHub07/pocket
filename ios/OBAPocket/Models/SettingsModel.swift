@@ -35,13 +35,10 @@ final class SettingsModel {
         self.calendar = calendar
     }
 
-    var isUpdating: Bool { update?.phase == .running }
+    var isUpdating: Bool { update != nil }
 
     /// Update Now's progress, or why it failed.
-    var updateStatus: String? {
-        if let update, update.phase == .running { return progressText(update) }
-        return updateFailure
-    }
+    var updateStatus: String? { update?.statusLine ?? updateFailure }
 
     func load() async {
         do {
@@ -73,18 +70,6 @@ final class SettingsModel {
         }
         update = nil
         await load()
-    }
-
-    /// "Downloading the schedule · 4.2 of 10.8 MB".
-    func progressText(_ setup: SetupModel) -> String? {
-        for step in setup.steps {
-            guard case let .active(detail, fraction) = step.state else { continue }
-            if step.id == .build, let fraction {
-                return "\(step.title) · \(fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale)))"
-            }
-            return "\(step.title) · \(detail)"
-        }
-        return "Starting…"
     }
 
     private func realtimeText(_ check: RealtimeCheck?) -> String {
@@ -126,3 +111,6 @@ final class SettingsModel {
         return "\(day), \(date.formatted(time))"
     }
 }
+
+/// Identified by instance, for `.sheet(item:)`.
+extension SettingsModel: Identifiable {}

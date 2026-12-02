@@ -25,7 +25,7 @@ struct AppModelTests {
         await app.start()
         #expect(app.screen == .map)
         #expect(app.map != nil)
-        #expect(app.map?.formatter.timeZone.identifier == "America/Los_Angeles")
+        #expect(app.formatter.timeZone.identifier == "America/Los_Angeles")
     }
 
     @Test func tryingSeattleBuildsTheMap() async {
@@ -77,45 +77,6 @@ struct AppModelTests {
         app.trySeattle()
         app.cancelSetup()
         #expect(app.screen == .welcome)
-    }
-
-    @Test func aSetupThatFinishesDespiteCancelIsUndone() async {
-        // Past building the map, the core finishes a canceled setup.
-        service.setupScript.withLock {
-            $0 = { [service] _, _ in
-                while service.cancels == 0 { await Task.yield() }
-                return FakePocketService.status()
-            }
-        }
-        let app = app()
-        await app.start()
-        app.trySeattle()
-        let run = app.setupTask
-        while service.state.withLock({ $0.setupConfigs.isEmpty }) { await Task.yield() }
-        app.cancelSetup()
-        await run?.value
-        await app.cleanupTask?.value
-        #expect(service.state.withLock { $0.resets } == 1)
-        #expect(app.screen == .welcome)
-    }
-
-    @Test func aCanceledSetupIsNotUndoneOnceANewOneStarts() async {
-        service.setupScript.withLock {
-            $0 = { [service] _, _ in
-                while service.cancels == 0 { await Task.yield() }
-                return FakePocketService.status()
-            }
-        }
-        let app = app()
-        await app.start()
-        app.trySeattle()
-        let first = app.setupTask
-        while service.state.withLock({ $0.setupConfigs.isEmpty }) { await Task.yield() }
-        app.cancelSetup()
-        app.trySeattle()
-        await first?.value
-        await app.cleanupTask?.value
-        #expect(service.state.withLock { $0.resets } == 0)
     }
 
     @Test func tryAgainAfterAFailure() async {

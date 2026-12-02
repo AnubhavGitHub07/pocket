@@ -110,18 +110,17 @@ struct MapModelTests {
         map.select(pike)
         await map.pendingSelection?.value
         #expect(map.selected == pike)
-        #expect(map.selectedRows.count == 3)
-        #expect(map.selectedRows.first?.minutes == "now")
+        #expect(map.selectedRows?.count == 3)
+        #expect(map.selectedRows?.first?.minutes == "now")
         #expect(map.selectedMeta == "Southbound · Stop 431")
     }
 
     @Test func selectionSaysWhenItsArrivalsHaveLoaded() async {
         let map = model()
         map.select(pike)
-        #expect(!map.selectedLoaded)
+        #expect(map.selectedRows == nil)
         await map.pendingSelection?.value
-        #expect(map.selectedLoaded)
-        #expect(map.selectedRows.isEmpty)
+        #expect(map.selectedRows == [])
     }
 
     @Test func openingASavedStopCentresAndSelectsIt() async {
@@ -137,7 +136,7 @@ struct MapModelTests {
         map.select(pike)
         map.closeSelection()
         #expect(map.selected == nil)
-        #expect(map.selectedRows.isEmpty)
+        #expect(map.selectedRows == nil)
     }
 
     @Test func stopMetaSpellsOutDirections() {

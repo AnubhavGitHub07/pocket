@@ -20,13 +20,14 @@ struct BoardStop: Identifiable, Equatable {
 
 /// "Southbound · Stop 431".
 func stopMeta(_ stop: StopSummary) -> String {
-    let directions = [
-        "N": "Northbound", "S": "Southbound", "E": "Eastbound", "W": "Westbound",
-        "NE": "Northeastbound", "NW": "Northwestbound", "SE": "Southeastbound", "SW": "Southwestbound",
-    ]
-    let direction = stop.direction.flatMap { directions[$0.uppercased()] }
+    let direction = stop.direction.flatMap { directionNames[$0.uppercased()] }
     return [direction, "Stop \(stop.code ?? stop.id)"].compactMap(\.self).joined(separator: " · ")
 }
+
+private let directionNames = [
+    "N": "Northbound", "S": "Southbound", "E": "Eastbound", "W": "Westbound",
+    "NE": "Northeastbound", "NW": "Northwestbound", "SE": "Southeastbound", "SW": "Southwestbound",
+]
 
 /// The home screen: the stop map, search, the selected stop, and My Stops.
 @MainActor
@@ -36,6 +37,7 @@ final class MapModel {
     static let windowMinutes: UInt32 = 35
     /// The most pins drawn at once.
     static let maxPins: UInt32 = 150
+    static let noBuses = "No buses in the next \(windowMinutes) minutes."
 
     private(set) var initialRegion: MapRegion?
     /// Stops in the viewport.
@@ -51,23 +53,22 @@ final class MapModel {
     private(set) var focus: MapFocus?
 
     private(set) var selected: StopSummary?
-    private(set) var selectedArrivals: [ArrivalRow] = []
-    /// The selected stop's arrivals have loaded (there may be none).
-    private(set) var selectedLoaded = false
+    /// The selected stop's next three buses; nil until they load.
+    private(set) var selectedRows: [ArrivalRow]?
 
     private(set) var board: [BoardStop] = []
     private(set) var boardStatus = "None saved yet"
     var sheetExpanded = false
-    /// Why loading failed, if it did.
-    private(set) var problem: String?
 
     @ObservationIgnored private(set) var pendingViewport: Task<Void, Never>?
     @ObservationIgnored private(set) var pendingSearch: Task<Void, Never>?
     @ObservationIgnored private(set) var pendingSelection: Task<Void, Never>?
 
     @ObservationIgnored private let service: any PocketService
-    @ObservationIgnored let savedStops: SavedStops
-    @ObservationIgnored var formatter: ArrivalFormatter
+    @ObservationIgnored private let savedStops: SavedStops
+    @ObservationIgnored private let formatter: ArrivalFormatter
+    /// Stop names and directions don't change between refreshes.
+    @ObservationIgnored private var knownStops: [String: StopSummary] = [:]
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var focusRequests = 0
@@ -110,9 +111,8 @@ final class MapModel {
                 try Task.checkCancellation()
                 stops = found.stops
                 showsZoomHint = found.limitExceeded
-            } catch is CancellationError {
             } catch {
-                problem = riderMessage(for: error)
+                // Canceled, or failed: keep the pins already drawn.
             }
         }
     }
@@ -153,10 +153,7 @@ final class MapModel {
     // MARK: Selection
 
     func select(_ stop: StopSummary) {
-        if selected?.id != stop.id {
-            selectedArrivals = []
-            selectedLoaded = false
-        }
+        if selected?.id != stop.id { selectedRows = nil }
         selected = stop
         sheetExpanded = false
         pendingSelection?.cancel()
@@ -166,8 +163,7 @@ final class MapModel {
     func closeSelection() {
         pendingSelection?.cancel()
         selected = nil
-        selectedArrivals = []
-        selectedLoaded = false
+        selectedRows = nil
     }
 
     /// A saved stop tapped in My Stops: centre on it and select it.
@@ -176,9 +172,6 @@ final class MapModel {
         choose(stop)
     }
 
-    /// The selected stop's next three buses.
-    var selectedRows: [ArrivalRow] { Array(selectedArrivals.prefix(3)) }
-
     var selectedMeta: String { selected.map(stopMeta) ?? "" }
 
     private func refreshSelection() async {
@@ -186,8 +179,7 @@ final class MapModel {
         guard let board = try? await service.arrivals(stopID: stop.id, now: now(), windowMinutes: Self.windowMinutes),
               selected?.id == stop.id
         else { return }
-        selectedArrivals = board.arrivals.map(formatter.row)
-        selectedLoaded = true
+        selectedRows = board.arrivals.prefix(3).map(formatter.row)
     }
 
     // MARK: My Stops
@@ -216,7 +208,7 @@ final class MapModel {
         else { return }
         var entries: [BoardStop] = []
         for arrivals in boards {
-            let summary = try? await service.stop(id: arrivals.stopId)
+            let summary = await summary(of: arrivals.stopId)
             entries.append(BoardStop(
                 id: arrivals.stopId,
                 title: summary?.name ?? arrivals.stopName,
@@ -229,6 +221,13 @@ final class MapModel {
         board = entries
         let live = boards.contains { $0.realtime == .available }
         boardStatus = "\(live ? "Live" : "Scheduled times") · \(formatter.time(asOf.unixTime))"
+    }
+
+    private func summary(of id: String) async -> StopSummary? {
+        if let known = knownStops[id] { return known }
+        let found = try? await service.stop(id: id)
+        knownStops[id] = found
+        return found
     }
 
     /// Refreshes My Stops and the selected stop every 30 seconds until

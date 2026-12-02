@@ -26,7 +26,7 @@ struct SettingsView: View {
                             Text("Schedule and map")
                             Text(settings.updateStatus ?? settings.scheduleLine)
                                 .font(.footnote)
-                                .foregroundStyle(settings.updateFailure != nil && !settings.isUpdating ? Color.statusEarly : .secondary)
+                                .foregroundStyle(settings.updateFailure != nil ? Color.statusEarly : .secondary)
                         }
                         .accessibilityElement(children: .combine)
                         Spacer()

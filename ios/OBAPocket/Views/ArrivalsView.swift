@@ -20,7 +20,7 @@ struct ArrivalsView: View {
 
             Section {
                 if model.filteredRows.isEmpty, model.hasLoaded {
-                    Text(model.problem ?? "No buses in the next 35 minutes.")
+                    Text(model.problem ?? MapModel.noBuses)
                         .foregroundStyle(.secondary)
                 }
                 ForEach(model.filteredRows) { row in
@@ -28,7 +28,7 @@ struct ArrivalsView: View {
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Buses from 5 minutes ago to 35 minutes from now.")
+                    Text("Buses from 5 minutes ago to \(MapModel.windowMinutes) minutes from now.")
                     if let note = model.realtimeNote {
                         Text(note)
                     }

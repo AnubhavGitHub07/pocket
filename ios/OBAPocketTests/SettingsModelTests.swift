@@ -72,12 +72,12 @@ struct SettingsModelTests {
     }
 
     @Test func updateProgressReadsLikeTheSetupSteps() {
-        let settings = settings()
         let setup = SetupModel(config: seattlePreset(), service: service, locale: us)
+        #expect(setup.statusLine == "Starting…")
         setup.apply(.downloading(bytes: 4_200_000, totalBytes: 10_800_000))
-        #expect(settings.progressText(setup) == "Downloading the schedule · 4.2 of 10.8 MB")
+        #expect(setup.statusLine == "Downloading the schedule · 4.2 of 10.8 MB")
         setup.apply(.building(fraction: 0.4))
-        #expect(settings.progressText(setup) == "Building the stop map · 40%")
+        #expect(setup.statusLine == "Building the stop map · 40%")
     }
 
     @Test func aFailedUpdateSaysWhy() async {

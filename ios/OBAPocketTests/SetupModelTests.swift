@@ -143,6 +143,18 @@ struct SetupModelTests {
         #expect(service.state.withLock { $0.setupConfigs }.isEmpty)
     }
 
+    @Test func cancelIsOnlyOfferedUntilTheMapIsBuilt() {
+        let setup = model()
+        #expect(setup.canCancel)
+        setup.apply(.building(fraction: 0.9))
+        #expect(setup.canCancel)
+        setup.apply(.built(stops: 10))
+        #expect(!setup.canCancel)
+        setup.cancel()
+        #expect(setup.phase == .running)
+        #expect(service.cancels == 0)
+    }
+
     @Test func kickerNamesTheAgency() {
         #expect(model().kicker == "King County Metro · Seattle")
         let custom = FeedConfig(staticUrl: "https://feeds.example.org/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])

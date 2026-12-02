@@ -5,7 +5,7 @@ import SwiftUI
 /// The home screen: the stop map, with search on top and My Stops (or the
 /// selected stop) below.
 struct MapScreen: View {
-    let app: AppModel
+    @Bindable var app: AppModel
     @Bindable var map: MapModel
 
     @State private var position: MapCameraPosition = .automatic
@@ -18,7 +18,7 @@ struct MapScreen: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            mapView
+            StopMap(map: map, position: $position)
                 .overlay(alignment: .top) {
                     if map.isSearching {
                         SearchResults(map: map) { searchFocused = false }
@@ -41,7 +41,10 @@ struct MapScreen: View {
                     ArrivalsScreen(app: app, stop: stop)
                 }
         }
-        .task { await map.autoRefresh() }
+        // Only while the map shows: All Arrivals refreshes itself.
+        .task(id: path.isEmpty) {
+            if path.isEmpty { await map.autoRefresh() }
+        }
         .onChange(of: map.initialRegion, initial: true) { _, region in
             guard let region, position == .automatic else { return }
             position = .region(MKCoordinateRegion(
@@ -62,13 +65,8 @@ struct MapScreen: View {
             // Back from All Arrivals: the rider may have saved the stop.
             if path.isEmpty { Task { await map.refreshBoard() } }
         }
-        .sheet(isPresented: Binding(
-            get: { app.settings != nil },
-            set: { if !$0 { app.settings = nil } }
-        )) {
-            if let settings = app.settings {
-                SettingsView(app: app, settings: settings)
-            }
+        .sheet(item: $app.settings) { settings in
+            SettingsView(app: app, settings: settings)
         }
         .alert("Location is off for OBA Pocket", isPresented: $showsLocationOff) {
             Button("Open Settings") {
@@ -79,44 +77,6 @@ struct MapScreen: View {
             Button("Not Now", role: .cancel) {}
         } message: {
             Text("To see the stops near you, allow location in Settings.")
-        }
-    }
-
-    private var pinItems: [PinItem] {
-        map.pins.map { stop in
-            PinItem(stop: stop, isSaved: map.isSaved(stop.id), isSelected: map.selected?.id == stop.id)
-        }
-    }
-
-    private var mapView: some View {
-        Map(position: $position) {
-            UserAnnotation()
-            // MapKit keeps an annotation's view while its identity holds, so
-            // the pin's look is part of its identity.
-            ForEach(pinItems) { pin in
-                Annotation(pin.stop.name, coordinate: CLLocationCoordinate2D(latitude: pin.stop.lat, longitude: pin.stop.lon), anchor: .center) {
-                    StopPin(stop: pin.stop, isSaved: pin.isSaved, isSelected: pin.isSelected) {
-                        map.select(pin.stop)
-                    }
-                }
-                .annotationTitles(.hidden)
-            }
-        }
-        .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        // The keyboard covers the map rather than shrinking it.
-        .ignoresSafeArea(.keyboard)
-        .mapControls {
-            MapCompass()
-            MapScaleView()
-        }
-        .onMapCameraChange(frequency: .onEnd) { context in
-            let region = context.region
-            map.viewportChanged(Bounds(
-                minLat: region.center.latitude - region.span.latitudeDelta / 2,
-                maxLat: region.center.latitude + region.span.latitudeDelta / 2,
-                minLon: region.center.longitude - region.span.longitudeDelta / 2,
-                maxLon: region.center.longitude + region.span.longitudeDelta / 2
-            ))
         }
     }
 
@@ -170,6 +130,51 @@ struct MapScreen: View {
             withAnimation {
                 position = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
             }
+        }
+    }
+}
+
+/// The map and its stop pins, in a view of its own so search typing and
+/// panel changes don't rebuild the pins.
+private struct StopMap: View {
+    let map: MapModel
+    @Binding var position: MapCameraPosition
+
+    var body: some View {
+        Map(position: $position) {
+            UserAnnotation()
+            // MapKit keeps an annotation's view while its identity holds, so
+            // the pin's look is part of its identity.
+            ForEach(pinItems) { pin in
+                Annotation(pin.stop.name, coordinate: CLLocationCoordinate2D(latitude: pin.stop.lat, longitude: pin.stop.lon), anchor: .center) {
+                    StopPin(stop: pin.stop, isSaved: pin.isSaved, isSelected: pin.isSelected) {
+                        map.select(pin.stop)
+                    }
+                }
+                .annotationTitles(.hidden)
+            }
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        // The keyboard covers the map rather than shrinking it.
+        .ignoresSafeArea(.keyboard)
+        .mapControls {
+            MapCompass()
+            MapScaleView()
+        }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            let region = context.region
+            map.viewportChanged(Bounds(
+                minLat: region.center.latitude - region.span.latitudeDelta / 2,
+                maxLat: region.center.latitude + region.span.latitudeDelta / 2,
+                minLon: region.center.longitude - region.span.longitudeDelta / 2,
+                maxLon: region.center.longitude + region.span.longitudeDelta / 2
+            ))
+        }
+    }
+
+    private var pinItems: [PinItem] {
+        map.pins.map { stop in
+            PinItem(stop: stop, isSaved: map.isSaved(stop.id), isSelected: map.selected?.id == stop.id)
         }
     }
 }

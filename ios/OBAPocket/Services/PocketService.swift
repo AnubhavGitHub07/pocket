@@ -23,7 +23,8 @@ protocol PocketService: Sendable {
         config: FeedConfig,
         onProgress: @escaping @Sendable (SetupProgress) -> Void
     ) async throws -> FeedStatus
-    /// Stops a setup in progress; it then throws `PocketError.Canceled`.
+    /// Stops a setup in progress, which then throws `PocketError.Canceled`
+    /// (unless it has already built the map: then it finishes).
     func cancelSetup()
     func feedStatus() async throws -> FeedStatus
     func mapRegion() async throws -> MapRegion?
