@@ -1,0 +1,81 @@
+name: Firmware
+
+# Builds the ESP32 firmware for every board, so a core change that breaks
+# it shows up here rather than on someone's desk. The firmware builds with
+# Espressif's Xtensa Rust fork and ESP-IDF, outside the Cargo workspace.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/oba-pocket-core/**
+      - crates/oba-pocket-esp32/**
+      - crates/oba-pocket-cli/**
+      - Cargo.lock
+      - mise.toml
+      - .github/workflows/firmware.yml
+  pull_request:
+    paths:
+      - crates/oba-pocket-core/**
+      - crates/oba-pocket-esp32/**
+      - crates/oba-pocket-cli/**
+      - Cargo.lock
+      - mise.toml
+      - .github/workflows/firmware.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: build (${{ matrix.board }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [feather-eink, wrover-lcd]
+    steps:
+      - uses: actions/checkout@v7
+      # Stable Rust (pinned in mise.toml) for the CLI that writes the index.
+      - uses: jdx/mise-action@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: firmware-index
+      - name: Fixture index and config
+        run: mise run firmware-fixture-index
+      # The version `espup install` gave the crate's MSRV check (1.97).
+      - uses: esp-rs/xtensa-toolchain@v1.7.0
+        with:
+          default: true
+          buildtargets: esp32
+          ldproxy: true
+          version: "1.97.0.0"
+      # ESP-IDF and its tools (~1 GB; the first build takes 10-20 min). The
+      # board feature doesn't change ESP-IDF, so both boards share it.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.espressif
+            crates/oba-pocket-esp32/.embuild
+            crates/oba-pocket-esp32/target
+          key: esp-idf-${{ matrix.board }}-${{ hashFiles('crates/oba-pocket-esp32/Cargo.lock', 'crates/oba-pocket-esp32/sdkconfig.defaults', 'crates/oba-pocket-esp32/.cargo/config.toml') }}
+          restore-keys: esp-idf-${{ matrix.board }}-
+      - name: Build and lint
+        working-directory: crates/oba-pocket-esp32
+        # Through the crate's mise env, as on a desk: it selects the `esp`
+        # toolchain and sources ~/export-esp.sh, where espup writes it.
+        run: |
+          cp "$ESPUP_EXPORT_FILE" ~/export-esp.sh
+          mise trust mise.toml
+          features="--no-default-features --features ${{ matrix.board }}"
+          mise exec -- cargo build --release --locked $features
+          mise exec -- cargo clippy --release --locked --all-targets $features -- -D warnings

@@ -22,6 +22,22 @@ run = "cargo build -p oba-pocket-core --features screen --target thumbv7em-none-
 description = "Check dependency licenses, bans, and sources"
 run = "cargo deny --locked check licenses bans sources"
 
+[tasks.deny-firmware]
+description = "Check the ESP32 firmware's dependency licenses, bans, and sources"
+run = "cargo deny --manifest-path crates/oba-pocket-esp32/Cargo.toml --config crates/oba-pocket-esp32/deny.toml --locked check licenses bans sources"
+
+[tasks.firmware-fixture-index]
+description = "Write a tiny index.obax and cfg.toml from the test fixtures, so the firmware builds without a real feed (CI). Leaves existing ones alone."
+run = """
+set -eu
+if [ -f crates/oba-pocket-esp32/index.obax ]; then echo "index.obax exists; leaving it"; exit 0; fi
+tmp=$(mktemp -d)
+(cd crates/oba-pocket-cli/tests/fixtures/gtfs && zip -qj "$tmp/gtfs.zip" *.txt)
+printf '[feeds]\nstatic = "%s/gtfs.zip"\n[[stops]]\nstop_id = "1000"\n' "$tmp" > "$tmp/pocket.toml"
+cargo run --release --locked -p oba-pocket -- --config "$tmp/pocket.toml" --cache-dir "$tmp/cache" export-index crates/oba-pocket-esp32/index.obax
+[ -f crates/oba-pocket-esp32/cfg.toml ] || cp crates/oba-pocket-esp32/cfg.example.toml crates/oba-pocket-esp32/cfg.toml
+"""
+
 [tasks.ci]
 description = "Everything CI runs"
-depends = ["fmt", "lint", "test", "nostd", "deny"]
+depends = ["fmt", "lint", "test", "nostd", "deny", "deny-firmware"]
