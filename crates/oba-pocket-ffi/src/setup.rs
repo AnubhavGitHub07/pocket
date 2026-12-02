@@ -4,7 +4,6 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use oba_pocket_db::FeedMeta;
 
@@ -15,12 +14,12 @@ use crate::net::Body;
 const REPORT_EVERY: u64 = 256 * 1024;
 
 /// Copies `body` to `dest`, calling `progress(bytes_so_far, total)` as it
-/// goes and stopping with [`PocketError::Canceled`] once `cancel` is set.
+/// goes and stopping with [`PocketError::Canceled`] once `canceled()`.
 /// `dest` is removed if the download doesn't finish.
 pub fn download(
     body: Body,
     dest: &Path,
-    cancel: &AtomicBool,
+    canceled: &dyn Fn() -> bool,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> Result<(), PocketError> {
     let result = (|| {
@@ -30,7 +29,7 @@ pub fn download(
         let (mut done, mut reported) = (0u64, 0u64);
         progress(0, body.len);
         loop {
-            if cancel.load(Ordering::Relaxed) {
+            if canceled() {
                 return Err(PocketError::Canceled);
             }
             let n = match reader.read(&mut buf) {
@@ -65,41 +64,41 @@ pub fn download(
 }
 
 /// Imports the zip at `zip` into the database at `db`, reporting the
-/// fraction read, and stopping with [`PocketError::Canceled`] once `cancel`
-/// is set (checked on every read of the zip; the final indexing step, a few
+/// fraction read, and stopping with [`PocketError::Canceled`] once
+/// `canceled()` (checked on every read of the zip; the final indexing step, a few
 /// seconds, can't be interrupted, and an import that finishes despite a
 /// cancel succeeds). A canceled or failed import leaves the previous
 /// database in place.
 pub fn import(
     zip: &Path,
     db: &Path,
-    cancel: &AtomicBool,
+    canceled: &dyn Fn() -> bool,
     mut progress: impl FnMut(f64),
 ) -> Result<FeedMeta, PocketError> {
     let file = File::open(zip)?;
     let reader = CancelReader {
         inner: BufReader::new(file),
-        cancel,
+        canceled,
     };
     let result = oba_pocket_db::import(reader, db, |p| progress(p.fraction()));
     match result {
         // Finished: the new database is in place, even if a cancel came
         // during the final indexing.
         Ok(meta) => Ok(meta),
-        Err(_) if cancel.load(Ordering::Relaxed) => Err(PocketError::Canceled),
+        Err(_) if canceled() => Err(PocketError::Canceled),
         Err(e) => Err(e.into()),
     }
 }
 
-/// A reader that fails once `cancel` is set, so a long import stops.
+/// A reader that fails once `canceled()`, so a long import stops.
 struct CancelReader<'a, R> {
     inner: R,
-    cancel: &'a AtomicBool,
+    canceled: &'a dyn Fn() -> bool,
 }
 
 impl<R> CancelReader<'_, R> {
     fn check(&self) -> std::io::Result<()> {
-        if self.cancel.load(Ordering::Relaxed) {
+        if (self.canceled)() {
             Err(std::io::Error::other("canceled"))
         } else {
             Ok(())
@@ -125,6 +124,11 @@ impl<R: Seek> Seek for CancelReader<'_, R> {
 mod tests {
     use super::*;
     use crate::testutil::gtfs_zip_file;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn never() -> bool {
+        false
+    }
 
     fn body(bytes: Vec<u8>, len: Option<u64>) -> Body {
         Body {
@@ -142,7 +146,7 @@ mod tests {
         download(
             body(data.clone(), Some(data.len() as u64)),
             &dest,
-            &AtomicBool::new(false),
+            &never,
             |n, total| seen.push((n, total)),
         )
         .unwrap();
@@ -163,7 +167,7 @@ mod tests {
         let result = download(
             body(vec![0; 4 * 1024 * 1024], None),
             &dest,
-            &cancel,
+            &|| cancel.load(Ordering::Relaxed),
             |n, _| {
                 if n > 0 {
                     cancel.store(true, Ordering::Relaxed);
@@ -180,7 +184,7 @@ mod tests {
         let zip = gtfs_zip_file(dir.path());
         let db = dir.path().join("feed.sqlite");
         let mut fractions = Vec::new();
-        let meta = import(&zip, &db, &AtomicBool::new(false), |f| fractions.push(f)).unwrap();
+        let meta = import(&zip, &db, &never, |f| fractions.push(f)).unwrap();
         assert!(meta.stops > 0);
         assert_eq!(fractions.last(), Some(&1.0));
     }
@@ -190,9 +194,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let zip = gtfs_zip_file(dir.path());
         let db = dir.path().join("feed.sqlite");
-        import(&zip, &db, &AtomicBool::new(false), |_| {}).unwrap();
+        import(&zip, &db, &never, |_| {}).unwrap();
         let before = std::fs::read(&db).unwrap();
-        let result = import(&zip, &db, &AtomicBool::new(true), |_| {});
+        let result = import(&zip, &db, &|| true, |_| {});
         assert!(matches!(result, Err(PocketError::Canceled)));
         assert_eq!(std::fs::read(&db).unwrap(), before);
     }
@@ -202,12 +206,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let page = dir.path().join("page.html");
         std::fs::write(&page, "<html>Not found</html>").unwrap();
-        let result = import(
-            &page,
-            &dir.path().join("feed.sqlite"),
-            &AtomicBool::new(false),
-            |_| {},
-        );
+        let result = import(&page, &dir.path().join("feed.sqlite"), &never, |_| {});
         assert!(matches!(result, Err(PocketError::NotAGtfsZip)));
     }
 }

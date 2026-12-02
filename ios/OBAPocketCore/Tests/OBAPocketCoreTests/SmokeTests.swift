@@ -31,8 +31,8 @@ private func fixtureZip(in dir: URL) throws -> URL {
     let process = Process()
     process.executableURL = URL(filePath: "/usr/bin/zip")
     process.currentDirectoryURL = gtfs
-    let files = try FileManager.default.contentsOfDirectory(atPath: gtfs.path())
-    process.arguments = ["-q", zip.path()] + files.filter { $0.hasSuffix(".txt") }
+    let files = try FileManager.default.contentsOfDirectory(atPath: gtfs.path(percentEncoded: false))
+    process.arguments = ["-q", zip.path(percentEncoded: false)] + files.filter { $0.hasSuffix(".txt") }
     try process.run()
     process.waitUntilExit()
     #expect(process.terminationStatus == 0)
@@ -54,7 +54,7 @@ private func temporaryDirectory() throws -> URL {
     let dir = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
     let zip = try fixtureZip(in: dir)
-    let dataDir = dir.appending(path: "data").path()
+    let dataDir = dir.appending(path: "data").path(percentEncoded: false)
 
     let pocket = try Pocket(dataDir: dataDir)
     #expect(!pocket.isSetUp())
@@ -100,7 +100,7 @@ private func temporaryDirectory() throws -> URL {
 @Test func errorsCarryRiderMessages() throws {
     let dir = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let pocket = try Pocket(dataDir: dir.path())
+    let pocket = try Pocket(dataDir: dir.path(percentEncoded: false))
     let config = FeedConfig(
         staticUrl: "metro.example.com/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil,
         headers: [])

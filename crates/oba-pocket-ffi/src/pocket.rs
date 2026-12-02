@@ -4,7 +4,7 @@
 //!
 //! - `feed.sqlite`: the imported feed (`oba-pocket-db`), for the map,
 //!   search, and arrivals.
-//! - `state.json`: the feed links and the last real-time check. Written once
+//! - `state.json`: the feed links and setup's real-time check. Written once
 //!   setup succeeds: with the database, it means the app is set up.
 //! - `schedule.zip.part`: the schedule while it downloads; deleted once
 //!   imported.
@@ -12,7 +12,7 @@
 //!   `feed.sqlite` once complete.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -67,7 +67,7 @@ pub struct FeedStatus {
     pub route_count: u64,
     /// Bytes used by the data directory ("Storage used").
     pub storage_bytes: u64,
-    /// The last real-time fetch, if any.
+    /// The last real-time fetch: the latest since launch, else setup's.
     pub last_realtime: Option<RealtimeCheck>,
 }
 
@@ -95,7 +95,9 @@ pub struct Pocket {
     state: Mutex<Option<State>>,
     /// Held for the whole of `setup` and `reset`: one at a time.
     setup_lock: Mutex<()>,
-    cancel: AtomicBool,
+    /// Counts calls to `cancel_setup`: a setup stops once it changes from
+    /// what it was when that setup was called.
+    cancels: AtomicU64,
     realtime: Mutex<realtime::Cache>,
 }
 
@@ -129,7 +131,7 @@ impl Pocket {
             db: Mutex::new(db),
             state: Mutex::new(state),
             setup_lock: Mutex::new(()),
-            cancel: AtomicBool::new(false),
+            cancels: AtomicU64::new(0),
             realtime: Mutex::default(),
         }))
     }
@@ -158,8 +160,11 @@ impl Pocket {
         config: FeedConfig,
         listener: Arc<dyn SetupListener>,
     ) -> Result<FeedStatus, PocketError> {
+        // Read before waiting for another setup, so a cancel made while
+        // this one waits stops it too.
+        let cancels = self.cancels.load(Ordering::SeqCst);
+        let canceled = || self.cancels.load(Ordering::SeqCst) != cancels;
         let _one_at_a_time = lock(&self.setup_lock);
-        self.cancel.store(false, Ordering::Relaxed);
         let source = Source::parse(&config.static_url)?;
         for link in [&config.trip_updates_url, &config.vehicle_positions_url]
             .into_iter()
@@ -181,13 +186,13 @@ impl Pocket {
             Source::Http(_) => {
                 let dest = self.dir.join(DOWNLOAD_FILE);
                 let body = net::open(&source, &config.headers, Timeout::Download)?;
-                setup::download(body, &dest, &self.cancel, |bytes, total_bytes| {
+                setup::download(body, &dest, &canceled, |bytes, total_bytes| {
                     listener.on_progress(SetupProgress::Downloading { bytes, total_bytes });
                 })?;
                 (dest, true)
             }
         };
-        let imported = setup::import(&zip, &self.dir.join(DB_FILE), &self.cancel, |fraction| {
+        let imported = setup::import(&zip, &self.dir.join(DB_FILE), &canceled, |fraction| {
             listener.on_progress(SetupProgress::Building { fraction });
         });
         if downloaded {
@@ -196,8 +201,9 @@ impl Pocket {
         let meta = imported?;
         listener.on_progress(SetupProgress::Built { stops: meta.stops });
         // From here the new schedule is in place: finish setting it up even
-        // if canceled, so the saved links always match the schedule.
-        *lock(&self.db) = Some(FeedDb::open(&self.dir.join(DB_FILE))?);
+        // if canceled, so the saved links always match the schedule. Queries
+        // keep the previous schedule and links until both are swapped below.
+        let db = FeedDb::open(&self.dir.join(DB_FILE))?;
 
         listener.on_progress(SetupProgress::CheckingRealtime);
         let status = match &config.trip_updates_url {
@@ -229,15 +235,19 @@ impl Pocket {
             }),
         };
         state.save(&self.dir)?;
-        *lock(&self.state) = Some(state);
+        {
+            let mut db_slot = lock(&self.db);
+            *db_slot = Some(db);
+            *lock(&self.state) = Some(state);
+        }
         self.feed_status()
     }
 
-    /// Stops a running setup (it returns [`PocketError::Canceled`]). Does
-    /// nothing if none is running. A setup already past building the map
-    /// finishes.
+    /// Stops every setup running or waiting to run (each returns
+    /// [`PocketError::Canceled`]); setups called afterwards run as usual.
+    /// A setup already past building the map finishes.
     pub fn cancel_setup(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        self.cancels.fetch_add(1, Ordering::SeqCst);
     }
 
     /// The agency and schedule, for Settings.
@@ -392,10 +402,9 @@ impl Pocket {
         f(db.as_ref().ok_or(PocketError::NotSetUp)?)
     }
 
-    /// The Trip Updates feed (cached for 30 s), or why there isn't one;
-    /// `None` if the agency has none. Records the outcome of each actual
-    /// fetch for [`feed_status`](Self::feed_status).
-    fn trip_updates(&self) -> Option<realtime::Fetched> {
+    /// The Trip Updates feed (cached for 30 s), or why there isn't one, and
+    /// whether this call actually fetched it; `None` if the agency has none.
+    fn trip_updates(&self) -> Option<(realtime::Fetched, bool)> {
         let (link, headers) = lock(&self.state).as_ref().and_then(|s| {
             let link = s.config.trip_updates_url.clone()?;
             Some((link, s.config.headers.clone()))
@@ -405,13 +414,18 @@ impl Pocket {
             fetched = true;
             realtime::fetch(&link, &headers)
         });
-        if fetched && let Some(state) = lock(&self.state).as_mut() {
+        Some((feed, fetched))
+    }
+
+    /// Records `status`, the outcome of an actual fetch (and decode), for
+    /// [`feed_status`](Self::feed_status).
+    fn record_realtime(&self, status: &RealtimeStatus) {
+        if let Some(state) = lock(&self.state).as_mut() {
             state.last_realtime = Some(RealtimeCheck {
                 checked_at: unix_now(),
-                status: realtime::status(&feed),
+                status: status.clone(),
             });
         }
-        Some(feed)
     }
 
     /// Arrivals at each of `stop_ids`, all in `index`, decoding real-time
@@ -425,9 +439,14 @@ impl Pocket {
     ) -> Vec<StopArrivals> {
         let (rt, status) = match self.trip_updates() {
             None => (Realtime::default(), RealtimeStatus::NotConfigured),
-            Some(feed) => {
+            Some((feed, fetched)) => {
                 let decoded = feed.and_then(|bytes| realtime::decode_for(&bytes, index));
                 let status = realtime::status(&decoded);
+                // A feed that downloads but can't be read is unavailable
+                // too, as setup's check says.
+                if fetched {
+                    self.record_realtime(&status);
+                }
                 (decoded.unwrap_or_default(), status)
             }
         };

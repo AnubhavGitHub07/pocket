@@ -20,7 +20,9 @@ impl Source {
     pub fn parse(link: &str) -> Result<Source, PocketError> {
         let link = link.trim();
         if let Some(path) = link.strip_prefix("file://") {
-            return Ok(Source::File(PathBuf::from(path)));
+            // A file URL (Swift's `URL.absoluteString`) percent-encodes
+            // spaces and the like.
+            return Ok(Source::File(PathBuf::from(percent_decode(path))));
         }
         if link.starts_with('/') {
             return Ok(Source::File(PathBuf::from(link)));
@@ -36,6 +38,27 @@ impl Source {
             _ => Err(PocketError::InvalidUrl { url: link.into() }),
         }
     }
+}
+
+/// `s` with each `%XX` escape decoded; malformed escapes are kept as is.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(&h), Some(&l)) = (bytes.get(i + 1), bytes.get(i + 2))
+            && let (Some(h), Some(l)) = (hex(h), hex(l))
+        {
+            out.push((h * 16 + l) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A response body being read, and its length if the server said.
@@ -115,7 +138,10 @@ fn build_agent(global: Option<Duration>, stall: Duration) -> ureq::Agent {
         .timeout_global(global)
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(stall))
-        .timeout_recv_body(global.or(Some(Duration::from_secs(60 * 60))))
+        // `recv_body` caps the whole body, so it's only the overall limit;
+        // a stall is caught per read, which also lets a cancel take effect.
+        .timeout_recv_body(global)
+        .timeout_per_read(Some(stall))
         .user_agent(concat!("oba-pocket-ios/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
@@ -139,6 +165,10 @@ mod tests {
         assert_eq!(
             Source::parse("file:///tmp/gtfs.zip").unwrap(),
             Source::File("/tmp/gtfs.zip".into())
+        );
+        assert_eq!(
+            Source::parse("file:///tmp/My%20Feeds/gtfs.zip").unwrap(),
+            Source::File("/tmp/My Feeds/gtfs.zip".into())
         );
         assert_eq!(
             Source::parse("/tmp/gtfs.zip").unwrap(),

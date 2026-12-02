@@ -440,3 +440,22 @@ fn updating_the_schedule_swaps_in_the_new_one() {
         second.imported_at
     );
 }
+
+#[test]
+fn cancel_stops_a_setup_still_waiting_for_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let config = file_config(&dir);
+    // Another setup holds the lock.
+    let held = lock(&pocket.setup_lock);
+    let waiting = {
+        let pocket = Arc::clone(&pocket);
+        std::thread::spawn(move || pocket.setup(config, quiet()))
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    pocket.cancel_setup();
+    drop(held);
+    let result = waiting.join().unwrap();
+    assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
+    assert!(!pocket.is_set_up());
+}
