@@ -37,6 +37,17 @@ struct SetupModelTests {
         #expect(setup.steps[0].state == .active(detail: "3 MB", fraction: nil))
     }
 
+    @Test func aDownloadStartsAtANumberNotAWord() {
+        let setup = model()
+        setup.apply(.downloading(bytes: 0, totalBytes: 10_800_000))
+        guard case let .active(detail, _) = setup.steps[0].state else {
+            Issue.record("\(setup.steps[0].state)")
+            return
+        }
+        #expect(!detail.localizedCaseInsensitiveContains("zero"))
+        #expect(detail.hasSuffix("of 10.8 MB"))
+    }
+
     @Test func buildingFinishesTheDownload() {
         let setup = model()
         setup.apply(.downloading(bytes: 10_800_000, totalBytes: 10_800_000))

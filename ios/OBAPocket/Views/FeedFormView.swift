@@ -22,7 +22,7 @@ struct FeedFormView: View {
                 }
                 Section {
                     LinkField(Text("Static GTFS (.zip)", comment: "Feed form field: the link to the schedule’s zip file. Keep “GTFS” as is."),
-                              text: $app.feedForm.staticURL, prompt: "https://…/gtfs.zip", error: errors[.staticURL])
+                              text: $app.feedForm.staticURL, prompt: "https://…/gtfs.zip", error: errors[.staticURL]) { advance(from: .staticURL) }
                         .focused($focus, equals: .staticURL)
                 } header: {
                     Text("Schedule (required)", comment: "Feed form section header.")
@@ -30,10 +30,10 @@ struct FeedFormView: View {
                 }
                 Section {
                     LinkField(Text("Trip Updates", comment: "Feed form field: the GTFS-realtime trip updates link."),
-                              text: $app.feedForm.tripUpdatesURL, prompt: "https://…/tripupdates.pb", error: errors[.tripUpdatesURL])
+                              text: $app.feedForm.tripUpdatesURL, prompt: "https://…/tripupdates.pb", error: errors[.tripUpdatesURL]) { advance(from: .tripUpdatesURL) }
                         .focused($focus, equals: .tripUpdatesURL)
                     LinkField(Text("Vehicle Positions (optional)", comment: "Feed form field: the GTFS-realtime vehicle positions link."),
-                              text: $app.feedForm.vehiclePositionsURL, prompt: "https://…/vehiclepositions.pb", error: errors[.vehiclePositionsURL])
+                              text: $app.feedForm.vehiclePositionsURL, prompt: "https://…/vehiclepositions.pb", error: errors[.vehiclePositionsURL]) { advance(from: .vehiclePositionsURL) }
                         .focused($focus, equals: .vehiclePositionsURL)
                 } header: {
                     Text("Real-time (recommended)", comment: "Feed form section header.")
@@ -45,12 +45,12 @@ struct FeedFormView: View {
                 }
                 Section {
                     LinkField(Text("Key name", comment: "Feed form field: the name of the HTTP header that carries an API key."),
-                              text: $app.feedForm.headerName, prompt: "x-api-key", error: errors[.headerName], isURL: false)
+                              text: $app.feedForm.headerName, prompt: "x-api-key", error: errors[.headerName], isURL: false) { advance(from: .headerName) }
                         .focused($focus, equals: .headerName)
                     LinkField(Text("Key", comment: "Feed form field: the API key itself."),
                               text: $app.feedForm.headerValue,
                               prompt: String(localized: "Your key", comment: "Placeholder in the API key field."),
-                              error: errors[.headerValue], isURL: false)
+                              error: errors[.headerValue], isURL: false) { advance(from: .headerValue) }
                         .focused($focus, equals: .headerValue)
                 } header: {
                     Text("API key (optional)", comment: "Feed form section header.")
@@ -86,6 +86,17 @@ struct FeedFormView: View {
         }
     }
 
+    /// Return in a field: the next one, or, after the last, the keyboard
+    /// closes.
+    private func advance(from field: FeedForm.Field) {
+        let fields = FeedForm.Field.allCases
+        guard let index = fields.firstIndex(of: field), index + 1 < fields.count else {
+            focus = nil
+            return
+        }
+        focus = fields[index + 1]
+    }
+
     /// Submits, or moves to the first field with a problem and says it.
     private func submit() {
         app.submitFeeds()
@@ -106,22 +117,28 @@ private struct LinkField: View {
     let prompt: String
     let error: String?
     var isURL = true
+    /// Return: on to the next field.
+    var onReturn: () -> Void = {}
 
-    init(_ label: Text, text: Binding<String>, prompt: String, error: String?, isURL: Bool = true) {
+    init(_ label: Text, text: Binding<String>, prompt: String, error: String?, isURL: Bool = true, onReturn: @escaping () -> Void = {}) {
         self.label = label
         _text = text
         self.prompt = prompt
         self.error = error
         self.isURL = isURL
+        self.onReturn = onReturn
     }
 
     private var singleLine: Binding<String> {
         Binding {
             text
-        } set: { [$text] newValue in
-            $text.wrappedValue = newValue.contains(where: \.isNewline)
-                ? newValue.filter { !$0.isNewline }
-                : newValue
+        } set: { [$text, onReturn] newValue in
+            if newValue.contains(where: \.isNewline) {
+                $text.wrappedValue = newValue.filter { !$0.isNewline }
+                onReturn()
+            } else {
+                $text.wrappedValue = newValue
+            }
         }
     }
 
@@ -133,7 +150,7 @@ private struct LinkField: View {
                 .accessibilityHidden(true)
             // Long links wrap rather than run off the edge.
             // Return (a newline in a wrapping field) mustn't end up inside a
-            // link or key, where trimming wouldn't remove it.
+            // link or key, where trimming wouldn't remove it: it moves on.
             TextField(text: singleLine, prompt: Text(verbatim: prompt), axis: .vertical) { label }
                 .lineLimit(1...4)
                 .keyboardType(isURL ? .URL : .default)

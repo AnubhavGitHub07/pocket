@@ -4,9 +4,10 @@ import OBAPocketCore
 typealias Words = LocalizedStringResource
 
 extension Locale {
-    /// "4.2 MB", in this locale.
+    /// "4.2 MB", in this locale. Zero as a number ("0 bytes"), not "Zero
+    /// KB": a download starts at zero.
     func fileSize(_ bytes: UInt64) -> String {
-        Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(self))
+        Int64(clamping: bytes).formatted(.byteCount(style: .file, spellsOutZero: false).locale(self))
     }
 
     /// `words` in this locale's language, its numbers written this locale's
