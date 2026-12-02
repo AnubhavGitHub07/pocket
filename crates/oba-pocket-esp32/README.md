@@ -89,10 +89,12 @@ refreshes. The serial port still gets the full text board every 30 s.
 The fonts are X11 bitmap Helvetica (via U8g2), whose license requires its
 copyright and permission notice to ship with the firmware: see
 [NOTICE](../../NOTICE). Adding a font means checking its license there and in
-`deny.toml`.
+both `deny.toml` files (the repo's and this crate's).
 
 To preview the board on a desktop, `oba-pocket screen board.png` (from the
 repo root) draws it from live data with the same code, scaled up 3×.
+Characters the fonts lack are folded (an en dash to `-`, `Ł` to `L`) or
+shown as `?`.
 `FLIP_DISPLAY` in `src/board_feather.rs` turns the image 180° for an upside-down
 mount.
 
@@ -115,7 +117,17 @@ marks a headway estimate; `canc` and `skip` mark a canceled trip and a
 skipped stop. Route names longer than 4 characters shorten to their first
 word (`C Line` shows as `C`). The LCD rotates on its own thread, so it keeps
 counting through a poll's download, and the serial log prints its screens
-after each poll. Characters outside ASCII show as `?`.
+after each poll. Text is folded to ASCII (`Côte` shows as `Cote`, an en
+dash as `-`); anything left outside ASCII shows as `?`. `oba-pocket lcd`
+(from the repo root) prints the screens from live data.
+
+## Other displays and boards
+
+See [Adapting OneBusAway Pocket to your display](../../docs/adapting.md):
+previewing a layout on a desktop, rewiring the LCD, adding a pixel display
+with an embedded-graphics driver, and registering a new board. Each board
+module (`src/board_*.rs`) implements the `Display` trait in
+`src/display.rs`, which is all `main.rs` uses.
 
 ## Setup
 

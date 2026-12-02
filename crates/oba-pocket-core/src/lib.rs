@@ -5,9 +5,12 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+#[cfg(test)]
+extern crate std;
 
 pub mod arrivals;
 pub mod csv;
+pub mod display;
 mod error;
 pub mod index;
 mod io;
@@ -20,6 +23,7 @@ pub mod screen;
 pub mod store;
 #[cfg(test)]
 mod testutil;
+pub mod text;
 pub mod time;
 
 pub use arrivals::{Arrival, ArrivalFrequency, ArrivalStatus, Query, TimeKind, arrivals};

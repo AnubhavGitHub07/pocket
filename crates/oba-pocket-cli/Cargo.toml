@@ -13,6 +13,7 @@ chrono = "0.4.45"
 chrono-tz = "0.10.4"
 clap = { version = "4.6.10", features = ["derive"] }
 dirs = "7.0.0"
+embedded-graphics-core = "0.4.1"
 oba-pocket-core = { version = "0.1.0", path = "../oba-pocket-core", features = ["screen"] }
 png = "0.18.1"
 serde = { version = "1.0.229", features = ["derive"] }

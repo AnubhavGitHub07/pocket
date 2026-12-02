@@ -14,9 +14,13 @@ use esp_idf_svc::hal::gpio::{InputPin, OutputPin};
 use esp_idf_svc::hal::i2c::{I2C0, I2cConfig, I2cDriver};
 use esp_idf_svc::hal::units::FromValueType;
 use log::info;
-use oba_pocket_core::lcd::COLS;
+use oba_pocket_core::lcd::Geometry;
 
-const ROWS: usize = 2;
+/// The size this driver handles: the 1602. A 20×4 module would also need
+/// its row addresses (`0x00, 0x40, 0x14, 0x54`) in `ROW_START`.
+pub const SIZE: Geometry = Geometry::LCD_1602;
+const COLS: usize = SIZE.cols;
+const ROWS: usize = SIZE.rows;
 
 const RS: u8 = 0x01;
 const E: u8 = 0x04;

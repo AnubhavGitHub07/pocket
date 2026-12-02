@@ -1,2 +1,3 @@
 /target
 /pocket.toml
+/crates/oba-pocket-core/tests/golden/*.actual.txt
