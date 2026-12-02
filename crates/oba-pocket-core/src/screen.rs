@@ -477,6 +477,106 @@ mod tests {
         }
     }
 
+    /// The frame as text, one character per pixel: `.` white, `#` black,
+    /// `r` red.
+    fn ascii(f: &Frame) -> String {
+        let mut out = String::new();
+        for y in 0..HEIGHT as i32 {
+            for x in 0..WIDTH as i32 {
+                out.push(match f.get(x, y) {
+                    Ink::White => '.',
+                    Ink::Black => '#',
+                    Ink::Red => 'r',
+                });
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    /// Compares `f` with `tests/golden/<name>.txt`. `UPDATE_GOLDEN=1`
+    /// rewrites the file; a mismatch writes `<name>.actual.txt` beside it.
+    fn golden(name: &str, f: &Frame) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let path = dir.join(alloc::format!("{name}.txt"));
+        let got = ascii(f);
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(&path, &got).unwrap();
+            return;
+        }
+        let want = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{}: {e}; run with UPDATE_GOLDEN=1", path.display()));
+        if got != want {
+            let actual = dir.join(alloc::format!("{name}.actual.txt"));
+            std::fs::write(&actual, &got).unwrap();
+            panic!(
+                "{name} differs from {}; see {}",
+                path.display(),
+                actual.display()
+            );
+        }
+    }
+
+    /// Two stops with every kind of row, and one with nothing coming.
+    fn mixed_stops<'a>(one: &'a mut Vec<Arrival<'a>>, two: &'a [Arrival<'a>]) -> Board {
+        let mut c = arrival("40", "Northgate", 9, None);
+        c.status = ArrivalStatus::Canceled;
+        let mut h = arrival("C Line", "Westwood Village", 12, None);
+        h.frequency = Some(ArrivalFrequency {
+            headway_secs: 600,
+            exact_times: false,
+            start_secs: 0,
+        });
+        one.extend([
+            arrival(
+                "C Line",
+                "Downtown Seattle via Alaska Junction",
+                3,
+                Some(30),
+            ),
+            arrival("C Line", "Downtown Seattle", 8, Some(240)),
+            c,
+            h,
+        ]);
+        let none: &[Arrival<'_>] = &[];
+        Board::new(
+            &[
+                ("Alaska Junction & California Ave SW", "1000", one),
+                ("SLU (NB)", "2", two),
+                ("Empty", "3", none),
+            ],
+            NOW,
+            Los_Angeles,
+            35,
+        )
+    }
+
+    #[test]
+    fn matches_the_golden_boards() {
+        let mut one = Vec::new();
+        let two = [arrival("RapidRide H", "Burien Transit Center", 6, None)];
+        let board = mixed_stops(&mut one, &two);
+        golden("screen_mixed", &board.draw(NOW + 60, false));
+        golden("screen_mixed_flipped", &board.draw(NOW + 60, true));
+
+        // One stop, one route: every line goes to it.
+        let many: Vec<_> = (0..9)
+            .map(|i| arrival("7", "Rainier Beach", i * 4 + 1, Some(20)))
+            .collect();
+        let board = Board::new(&[("3rd Ave & Pike St", "431", &many)], NOW, Los_Angeles, 35);
+        golden("screen_one_route", &board.draw(NOW, false));
+
+        // More titles than fit.
+        let a = [arrival("7", "x", 3, None)];
+        let stops: Vec<(&str, &str, &[Arrival<'_>])> =
+            (0..12).map(|_| ("Stop", "1", &a[..])).collect();
+        golden(
+            "screen_overflow",
+            &Board::new(&stops, NOW, Los_Angeles, 35).draw(NOW, false),
+        );
+    }
+
     #[test]
     fn pixels_land_where_adafruit_puts_them() {
         let mut f = Frame::new(false);
