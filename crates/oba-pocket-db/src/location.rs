@@ -11,7 +11,7 @@ use chrono::Datelike;
 use oba_pocket_core::time::local_date;
 use rusqlite::{Row, params, params_from_iter};
 
-use crate::{Error, FeedDb};
+use crate::{Error, FeedDb, date_key};
 
 /// OneBusAway's default search radius.
 const DEFAULT_RADIUS_M: f64 = 600.0;
@@ -167,25 +167,24 @@ impl FeedDb {
                     .into_iter()
                     .partition(|s| area.contains(s.lat, s.lon));
                 let away = |s: &Stop| distance((query.lat, query.lon), (s.lat, s.lon));
-                let closest = |mut v: Vec<Stop>| {
-                    v.sort_by(|a, b| away(a).total_cmp(&away(b)));
-                    v
-                };
-                let found = if within.is_empty() {
-                    (closest(outside).into_iter().take(1).collect(), false)
+                let (mut stops, exceeded) = if within.is_empty() {
+                    let closest = outside
+                        .into_iter()
+                        .min_by(|a, b| away(a).total_cmp(&away(b)));
+                    (closest.into_iter().collect(), false)
                 } else if within.len() > query.max_count {
-                    let mut v = closest(within);
+                    let mut v = within;
+                    v.sort_by(|a, b| away(a).total_cmp(&away(b)));
                     v.truncate(query.max_count);
                     (v, true)
                 } else {
                     (within, false)
                 };
-                let mut stops = found.0;
                 self.add_routes(&mut stops, None)?;
-                (stops, found.1)
+                (stops, exceeded)
             }
             None => {
-                let (mut stops, exceeded) = sample(self.served_stops_in(area)?, query.max_count);
+                let (mut stops, exceeded) = self.served_stops_in(area, query.max_count)?;
                 let date = local_date(query.time, self.timezone);
                 self.add_routes(&mut stops, Some(&self.services_on(date)?))?;
                 stops.retain(|s| !s.routes.is_empty());
@@ -208,7 +207,7 @@ impl FeedDb {
         bounds: Bounds,
         max_count: usize,
     ) -> Result<StopsForLocation, Error> {
-        let (mut stops, limit_exceeded) = sample(self.served_stops_in(bounds)?, max_count);
+        let (mut stops, limit_exceeded) = self.served_stops_in(bounds, max_count)?;
         self.add_routes(&mut stops, None)?;
         stops.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(StopsForLocation {
@@ -281,20 +280,32 @@ impl FeedDb {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Stops inside `area` that some route serves.
-    fn served_stops_in(&self, area: Bounds) -> Result<Vec<Stop>, Error> {
-        self.select_stops(
+    /// Up to `max` stops inside `area` that some route serves, and whether
+    /// there are more. The ones kept are a sample, like OneBusAway's shuffle,
+    /// but chosen by a hash of the stop ID, so the same area always gives the
+    /// same stops.
+    fn served_stops_in(&self, area: Bounds, max: usize) -> Result<(Vec<Stop>, bool), Error> {
+        let mut stops = self.select_stops(
             "lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4 \
-             AND EXISTS (SELECT 1 FROM stop_routes WHERE stop = stops.id)",
-            params![area.min_lat, area.max_lat, area.min_lon, area.max_lon],
-        )
+             AND EXISTS (SELECT 1 FROM stop_routes WHERE stop = stops.id) \
+             ORDER BY sample_key LIMIT ?5",
+            params![
+                area.min_lat,
+                area.max_lat,
+                area.min_lon,
+                area.max_lon,
+                max.saturating_add(1).min(i64::MAX as usize) as i64
+            ],
+        )?;
+        let exceeded = stops.len() > max;
+        stops.truncate(max);
+        Ok((stops, exceeded))
     }
 
     /// Services running on `date`, as the arrivals engine decides it:
     /// `calendar.txt`'s days and range, plus added dates, minus removed ones.
     fn services_on(&self, date: chrono::NaiveDate) -> Result<HashSet<String>, Error> {
-        let day =
-            i64::from(date.year()) * 10_000 + i64::from(date.month()) * 100 + i64::from(date.day());
+        let day = date_key(date);
         let weekday = 1 << date.weekday().num_days_from_monday();
         let mut stmt = self.conn.prepare_cached(
             "SELECT service_id FROM calendar
@@ -317,15 +328,22 @@ impl FeedDb {
         // Well under SQLite's limit on parameters.
         for chunk in stops.chunks(500) {
             let ph = vec!["?"; chunk.len()].join(",");
+            // Without a set of services, one row per route is enough.
+            let service = if services.is_some() {
+                "sr.service_id"
+            } else {
+                "NULL"
+            };
             let mut stmt = self.conn.prepare(&format!(
-                "SELECT DISTINCT s.stop_id, sr.service_id, r.short_name, r.long_name \
+                "SELECT DISTINCT s.stop_id, {service}, r.short_name, r.long_name \
                  FROM stops s JOIN stop_routes sr ON sr.stop = s.id \
                  JOIN routes r ON r.id = sr.route WHERE s.stop_id IN ({ph})"
             ))?;
             let mut rows = stmt.query(params_from_iter(chunk.iter().map(|s| &s.id)))?;
             while let Some(r) = rows.next()? {
-                let service: String = r.get(1)?;
-                if services.is_some_and(|set| !set.contains(&service)) {
+                if let Some(set) = services
+                    && !set.contains(r.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?)
+                {
                     continue;
                 }
                 let (short, long): (String, String) = (r.get(2)?, r.get(3)?);
@@ -341,23 +359,6 @@ impl FeedDb {
         }
         Ok(())
     }
-}
-
-/// At most `max` of `stops`, and whether some were left out. The ones kept
-/// are a sample, like OneBusAway's shuffle, but chosen by a hash of the stop
-/// ID, so the same area always gives the same stops.
-fn sample(mut stops: Vec<Stop>, max: usize) -> (Vec<Stop>, bool) {
-    if stops.len() <= max {
-        return (stops, false);
-    }
-    let fnv = |s: &str| {
-        s.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
-        })
-    };
-    stops.sort_by_cached_key(|s| fnv(&s.id));
-    stops.truncate(max);
-    (stops, true)
 }
 
 /// Great-circle distance in meters.

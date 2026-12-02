@@ -1,11 +1,10 @@
 //! Shared test fixtures: the feed in `tests/fixtures/gtfs`, zipped in memory.
 
-use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 
-use oba_pocket_core::{Error as CoreError, GtfsSource};
 use tempfile::TempDir;
 
+use crate::source::MiniFeed;
 use crate::{FeedDb, import};
 
 /// The fixture feed's files, by name.
@@ -96,19 +95,7 @@ pub fn with_stop_times_reordered(
         .collect()
 }
 
-/// The fixture feed in memory, as `build_index` reads it straight from the zip.
-#[derive(Debug, Default)]
-pub struct MemGtfs(pub BTreeMap<&'static str, &'static str>);
-
-impl MemGtfs {
-    pub fn of(files: &[(&'static str, &'static str)]) -> Self {
-        MemGtfs(files.iter().copied().collect())
-    }
-}
-
-impl GtfsSource for MemGtfs {
-    type Reader<'a> = &'a [u8];
-    fn open(&mut self, file: &'static str) -> Result<Option<&[u8]>, CoreError> {
-        Ok(self.0.get(file).map(|s| s.as_bytes()))
-    }
+/// A feed in memory, as `build_index` reads it straight from the zip.
+pub fn mem_gtfs(files: &[(&'static str, &str)]) -> MiniFeed {
+    MiniFeed(files.iter().map(|&(n, b)| (n, b.to_owned())).collect())
 }

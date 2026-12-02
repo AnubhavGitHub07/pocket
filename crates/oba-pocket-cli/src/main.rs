@@ -87,32 +87,8 @@ enum Command {
         #[arg(long, value_name = "COLSxROWS", default_value = "16x2", value_parser = parse_lcd_size)]
         size: (u32, u32),
     },
-    /// Import the whole static feed into a database, for stops-near,
-    /// search-stops, and arrivals.
-    ImportDb {
-        #[command(flatten)]
-        db: feed_db::DbArg,
-    },
-    /// List stops near a point, like OneBusAway's stops-for-location.
-    StopsNear(feed_db::StopsNearArgs),
-    /// Find stops by name or stop number.
-    SearchStops {
-        /// Part of a stop's name, or the start of its number.
-        query: String,
-        /// List at most this many stops.
-        #[arg(long, default_value = "20")]
-        limit: usize,
-        #[command(flatten)]
-        db: feed_db::DbArg,
-    },
-    /// Show arrivals for any stops, from the feed database.
-    Arrivals {
-        /// A GTFS stop_id; repeat for more stops.
-        #[arg(long = "stop", value_name = "STOP_ID", required = true)]
-        stops: Vec<String>,
-        #[command(flatten)]
-        db: feed_db::DbArg,
-    },
+    #[command(flatten)]
+    Db(feed_db::DbCommand),
 }
 
 /// `COLSxROWS` with at least 2 rows: the layout always uses a row for the
@@ -146,12 +122,16 @@ fn main() {
 
 fn run(cli: Cli) -> Result<()> {
     let config = Config::load(&cli.config)?;
-    let cache_dir = match cli.cache_dir {
-        Some(dir) => dir,
+    let cache_dir = match &cli.cache_dir {
+        Some(dir) => dir.clone(),
         None => dirs::cache_dir()
             .context("no cache directory on this system; pass --cache-dir")?
             .join("oba-pocket"),
     };
+    // The feed database commands don't need the configured stops' index.
+    if let Some(Command::Db(command)) = &cli.command {
+        return run_db(command, &cli, &config, &cache_dir);
+    }
 
     let filters: Vec<StopFilter> = config
         .stops
@@ -163,41 +143,6 @@ fn run(cli: Cli) -> Result<()> {
         })
         .collect();
     let window = (config.window.minutes_before, config.window.minutes_after);
-
-    // The feed database commands don't need the configured stops' index.
-    if let Some(command) = &cli.command {
-        let db_path = |db: &feed_db::DbArg| db.path(&cache_dir, &config.feeds.static_gtfs);
-        let now = cli.now.unwrap_or_else(unix_now);
-        match command {
-            Command::ImportDb { db } => {
-                return feed_db::import(&config, &cache_dir, &db_path(db), cli.refresh);
-            }
-            Command::StopsNear(args) => {
-                let db = feed_db::open(&db_path(&args.db))?;
-                return feed_db::stops_near(&db, args, now, cli.json);
-            }
-            Command::SearchStops { query, limit, db } => {
-                let db = feed_db::open(&db_path(db))?;
-                return feed_db::search(&db, query, *limit, cli.json);
-            }
-            Command::Arrivals { stops, db } => {
-                let filters: Vec<StopFilter> = stops
-                    .iter()
-                    .map(|id| StopFilter {
-                        stop_id: id.clone(),
-                        routes: Vec::new(),
-                        title: None,
-                    })
-                    .collect();
-                let index = feed_db::open(&db_path(db))?.index_for_stops(&filters)?;
-                let realtime = fetch_realtime(&config, &index);
-                let per_stop = arrivals::for_stops(&index, &realtime, now, window.0, window.1);
-                print!("{}", board(&index, &per_stop, now, window.1, cli.json)?);
-                return Ok(());
-            }
-            _ => {}
-        }
-    }
 
     let started = Instant::now();
     let source = schedule::Source {
@@ -288,11 +233,7 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{out}");
                 return Ok(());
             }
-            Command::ExportIndex { .. }
-            | Command::ImportDb { .. }
-            | Command::StopsNear(_)
-            | Command::SearchStops { .. }
-            | Command::Arrivals { .. } => unreachable!("handled above"),
+            Command::ExportIndex { .. } | Command::Db(_) => unreachable!("handled above"),
         }
     }
 
@@ -324,6 +265,43 @@ fn run(cli: Cli) -> Result<()> {
         match cli.watch {
             Some(secs) => std::thread::sleep(Duration::from_secs(secs.max(5))),
             None => return Ok(()),
+        }
+    }
+}
+
+/// Runs a feed database command.
+fn run_db(
+    command: &feed_db::DbCommand,
+    cli: &Cli,
+    config: &Config,
+    cache_dir: &std::path::Path,
+) -> Result<()> {
+    use feed_db::DbCommand;
+    let db_path = |db: &feed_db::DbArg| db.path(cache_dir, &config.feeds.static_gtfs);
+    let now = cli.now.unwrap_or_else(unix_now);
+    match command {
+        DbCommand::ImportDb { db } => feed_db::import(config, cache_dir, &db_path(db), cli.refresh),
+        DbCommand::StopsNear(args) => {
+            feed_db::stops_near(&feed_db::open(&db_path(&args.db))?, args, now, cli.json)
+        }
+        DbCommand::SearchStops { query, limit, db } => {
+            feed_db::search(&feed_db::open(&db_path(db))?, query, *limit, cli.json)
+        }
+        DbCommand::Arrivals { stops, db } => {
+            let filters: Vec<StopFilter> = stops
+                .iter()
+                .map(|id| StopFilter {
+                    stop_id: id.clone(),
+                    routes: Vec::new(),
+                    title: None,
+                })
+                .collect();
+            let index = feed_db::open(&db_path(db))?.index_for_stops(&filters)?;
+            let realtime = fetch_realtime(config, &index);
+            let (before, after) = (config.window.minutes_before, config.window.minutes_after);
+            let per_stop = arrivals::for_stops(&index, &realtime, now, before, after);
+            print!("{}", board(&index, &per_stop, now, after, cli.json)?);
+            Ok(())
         }
     }
 }

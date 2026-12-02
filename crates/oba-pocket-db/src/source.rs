@@ -7,8 +7,11 @@
 //! trips' routes, services, and frequencies). The core then builds the same
 //! index it would from the whole zip, in milliseconds.
 
+use std::collections::HashSet;
+use std::fmt::Write;
+
 use oba_pocket_core::{Error as CoreError, GtfsSource, Index, StopFilter, build_index};
-use rusqlite::types::ToSql;
+use rusqlite::types::ValueRef;
 use rusqlite::{Row, params_from_iter};
 
 use crate::{Error, FeedDb};
@@ -28,205 +31,145 @@ impl FeedDb {
     /// whole feed. A stop that isn't in the feed is an
     /// [`UnknownStop`](oba_pocket_core::Error::UnknownStop) error.
     pub fn index_for_stops(&self, filters: &[StopFilter]) -> Result<Index, Error> {
-        let mut feed = MiniFeed::default();
         let ids: Vec<&str> = filters.iter().map(|f| f.stop_id.as_str()).collect();
-        let ph = (1..=ids.len().max(1))
+        let ph = (1..=ids.len())
             .map(|i| format!("?{i}"))
             .collect::<Vec<_>>()
             .join(",");
         // Every trip with a visit at one of the stops, and all of those
         // trips' stop times, found through each trip's row range.
-        let wanted = format!(
+        let with = format!(
             "WITH wanted (trip) AS (SELECT DISTINCT st.trip FROM stop_times st \
              JOIN stops s ON s.id = st.stop WHERE s.stop_id IN ({ph})), \
-             visits AS (SELECT st.rowid AS row, st.* FROM wanted w \
-             JOIN trips t ON t.id = w.trip \
+             wanted_trips AS (SELECT t.* FROM wanted w JOIN trips t ON t.id = w.trip), \
+             visits AS (SELECT st.rowid AS row, st.* FROM wanted_trips t \
              JOIN stop_times st ON st.rowid BETWEEN t.first_row AND t.last_row \
              AND st.trip = t.id) "
         );
-        let params: Vec<&dyn ToSql> = if ids.is_empty() {
-            vec![&""]
-        } else {
-            ids.iter().map(|id| id as &dyn ToSql).collect()
-        };
-        let mut file = |name: &'static str, header: &str, sql: &str, row: RowFn| {
+        let mut feed = MiniFeed::default();
+        let mut file = |name: &'static str, header: &str, sql: &str| -> Result<(), Error> {
             let mut csv = Csv::new(header);
-            let mut stmt = self.conn.prepare(&format!("{wanted}{sql}"))?;
-            let mut rows = stmt.query(params_from_iter(&params))?;
-            while let Some(r) = rows.next()? {
-                row(r, &mut csv)?;
-            }
+            self.each_row(&format!("{with}{sql}"), &ids, |r| {
+                csv.row(r, r.as_ref().column_count())
+            })?;
             feed.0.push((name, csv.0));
-            Ok::<(), Error>(())
+            Ok(())
         };
-
-        file(
-            "stops.txt",
-            "stop_id,stop_name,stop_lat,stop_lon",
-            // The stops, and every stop of the trips: the core needs their
-            // coordinates to interpolate untimed visits.
-            &format!(
-                "SELECT stop_id, name, lat, lon FROM stops WHERE name IS NOT NULL \
-                 AND (stop_id IN ({ph}) OR id IN (SELECT stop FROM visits))"
-            ),
-            |r, csv| {
-                csv.row([text(r, 0)?, text(r, 1)?, num(r, 2)?, num(r, 3)?]);
-                Ok(())
-            },
-        )?;
         file(
             "trips.txt",
             "route_id,service_id,trip_id,trip_headsign,direction_id",
-            "SELECT route_id, service_id, trip_id, headsign, direction_id FROM trips \
-             WHERE id IN (SELECT trip FROM wanted)",
-            |r, csv| {
-                csv.row([
-                    text(r, 0)?,
-                    text(r, 1)?,
-                    text(r, 2)?,
-                    text(r, 3)?,
-                    num(r, 4)?,
-                ]);
-                Ok(())
-            },
+            "SELECT route_id, service_id, trip_id, headsign, direction_id FROM wanted_trips",
         )?;
-        file(
-            "stop_times.txt",
-            "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,\
-             pickup_type,drop_off_type,shape_dist_traveled",
-            "SELECT t.trip_id, v.arrival, v.departure, s.stop_id, v.seq, v.headsign, \
-             v.no_pickup, v.no_drop_off, v.dist FROM visits v \
-             JOIN trips t ON t.id = v.trip JOIN stops s ON s.id = v.stop \
-             ORDER BY v.trip, v.row",
-            |r, csv| {
-                csv.row([
-                    text(r, 0)?,
-                    time(r, 1)?,
-                    time(r, 2)?,
-                    text(r, 3)?,
-                    num(r, 4)?,
-                    text(r, 5)?,
-                    flag(r, 6)?,
-                    flag(r, 7)?,
-                    num(r, 8)?,
-                ]);
-                Ok(())
-            },
-        )?;
-        let services = "(SELECT service_id FROM trips WHERE id IN (SELECT trip FROM wanted))";
         file(
             "routes.txt",
             "route_id,route_short_name,route_long_name,route_type,route_color,route_text_color",
             "SELECT route_id, short_name, long_name, route_type, color, text_color FROM routes \
-             WHERE route_id IN (SELECT route_id FROM trips WHERE id IN (SELECT trip FROM wanted))",
-            |r, csv| {
-                csv.row([
-                    text(r, 0)?,
-                    text(r, 1)?,
-                    text(r, 2)?,
-                    num(r, 3)?,
-                    text(r, 4)?,
-                    text(r, 5)?,
-                ]);
-                Ok(())
-            },
+             WHERE route_id IN (SELECT route_id FROM wanted_trips)",
         )?;
         file(
             "calendar.txt",
             "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,\
              start_date,end_date",
-            &format!(
-                "SELECT service_id, days, start_date, end_date FROM calendar \
-                 WHERE service_id IN {services}"
-            ),
-            |r, csv| {
-                let days: u8 = r.get(1)?;
-                let day = |i: u8| if days & (1 << i) != 0 { "1" } else { "0" }.to_owned();
-                csv.row([
-                    text(r, 0)?,
-                    day(0),
-                    day(1),
-                    day(2),
-                    day(3),
-                    day(4),
-                    day(5),
-                    day(6),
-                    num(r, 2)?,
-                    num(r, 3)?,
-                ]);
-                Ok(())
-            },
+            "SELECT service_id, days & 1, days >> 1 & 1, days >> 2 & 1, days >> 3 & 1, \
+             days >> 4 & 1, days >> 5 & 1, days >> 6 & 1, start_date, end_date FROM calendar \
+             WHERE service_id IN (SELECT service_id FROM wanted_trips)",
         )?;
         file(
             "calendar_dates.txt",
             "service_id,date,exception_type",
-            &format!(
-                "SELECT service_id, date, exception_type FROM calendar_dates \
-                 WHERE service_id IN {services} ORDER BY rowid"
-            ),
-            |r, csv| {
-                csv.row([text(r, 0)?, num(r, 1)?, num(r, 2)?]);
-                Ok(())
-            },
+            "SELECT service_id, date, exception_type FROM calendar_dates \
+             WHERE service_id IN (SELECT service_id FROM wanted_trips) ORDER BY rowid",
         )?;
         file(
             "frequencies.txt",
             "trip_id,start_time,end_time,headway_secs,exact_times",
-            "SELECT t.trip_id, f.start, f.end, f.headway, f.exact FROM frequencies f \
-             JOIN trips t ON t.id = f.trip WHERE f.trip IN (SELECT trip FROM wanted) \
-             ORDER BY f.rowid",
-            |r, csv| {
-                csv.row([
-                    text(r, 0)?,
-                    time(r, 1)?,
-                    time(r, 2)?,
-                    num(r, 3)?,
-                    num(r, 4)?,
-                ]);
-                Ok(())
+            &format!(
+                "SELECT t.trip_id, {}, {}, f.headway, f.exact FROM frequencies f \
+                 JOIN wanted_trips t ON t.id = f.trip ORDER BY f.rowid",
+                time_sql("f.start"),
+                time_sql("f.end")
+            ),
+        )?;
+
+        // stop_times.txt, and stops.txt with every stop of the trips (the
+        // core needs their coordinates to interpolate untimed visits) as
+        // well as the requested ones.
+        let mut stop_times = Csv::new(
+            "trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,\
+             pickup_type,drop_off_type,shape_dist_traveled",
+        );
+        let mut stops = Csv::new("stop_id,stop_name,stop_lat,stop_lon");
+        let mut seen = HashSet::new();
+        // Columns 0-8 are the stop time; 9 is the stop's row, and 10-13 its
+        // stops.txt row (without a name if stops.txt lacks it).
+        let stop_columns = |r: &Row<'_>, seen: &mut HashSet<i64>, stops: &mut Csv| {
+            if seen.insert(r.get::<_, i64>(9)?) && r.get_ref(11)? != ValueRef::Null {
+                stops.row_from(r, 10, 4)?;
+            }
+            Ok(())
+        };
+        self.each_row(
+            &format!(
+                "{with}SELECT t.trip_id, {}, {}, s.stop_id, v.seq, v.headsign, \
+                 CASE WHEN v.no_pickup THEN 1 END, CASE WHEN v.no_drop_off THEN 1 END, v.dist, \
+                 s.id, s.stop_id, s.name, s.lat, s.lon FROM visits v \
+                 JOIN trips t ON t.id = v.trip JOIN stops s ON s.id = v.stop \
+                 ORDER BY v.trip, v.row",
+                time_sql("v.arrival"),
+                time_sql("v.departure")
+            ),
+            &ids,
+            |r| {
+                stop_times.row(r, 9)?;
+                stop_columns(r, &mut seen, &mut stops)
             },
         )?;
+        self.each_row(
+            &format!(
+                "SELECT NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
+                 id, stop_id, name, lat, lon FROM stops WHERE stop_id IN ({ph})"
+            ),
+            &ids,
+            |r| stop_columns(r, &mut seen, &mut stops),
+        )?;
+        feed.0.push(("stop_times.txt", stop_times.0));
+        feed.0.push(("stops.txt", stops.0));
         let mut agency = Csv::new("agency_timezone");
-        agency.row([self.meta.timezone.clone()]);
+        agency.field(ValueRef::Text(self.meta.timezone.as_bytes()));
+        agency.0.push('\n');
         feed.0.push(("agency.txt", agency.0));
 
         Ok(build_index(&mut feed, filters)?)
     }
+
+    /// Runs `sql` with `ids` as its parameters, calling `f` for each row.
+    fn each_row(
+        &self,
+        sql: &str,
+        ids: &[&str],
+        mut f: impl FnMut(&Row<'_>) -> rusqlite::Result<()>,
+    ) -> Result<(), Error> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let mut rows = stmt.query(params_from_iter(ids))?;
+        while let Some(r) = rows.next()? {
+            f(r)?;
+        }
+        Ok(())
+    }
 }
 
-/// Writes one database row as one CSV row.
-type RowFn = fn(&Row<'_>, &mut Csv) -> rusqlite::Result<()>;
-
-/// A text column, `""` for NULL.
-fn text(r: &Row<'_>, i: usize) -> rusqlite::Result<String> {
-    Ok(r.get::<_, Option<String>>(i)?.unwrap_or_default())
+/// Seconds since the start of the service day in `column` as `HH:MM:SS`,
+/// NULL for NULL.
+fn time_sql(column: &str) -> String {
+    format!(
+        "CASE WHEN {column} IS NOT NULL THEN \
+         printf('%02d:%02d:%02d', {column} / 3600, {column} / 60 % 60, {column} % 60) END"
+    )
 }
 
-/// A numeric column as the feed would write it, `""` for NULL.
-fn num(r: &Row<'_>, i: usize) -> rusqlite::Result<String> {
-    use rusqlite::types::ValueRef;
-    Ok(match r.get_ref(i)? {
-        ValueRef::Integer(n) => n.to_string(),
-        // Shortest text that parses back to the same value.
-        ValueRef::Real(x) => x.to_string(),
-        _ => String::new(),
-    })
-}
-
-/// Seconds since the start of the service day as `HH:MM:SS`, `""` for NULL.
-fn time(r: &Row<'_>, i: usize) -> rusqlite::Result<String> {
-    Ok(r.get::<_, Option<u32>>(i)?.map_or_else(String::new, |t| {
-        format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
-    }))
-}
-
-/// A `pickup_type` or `drop_off_type`: `1` (none) or blank (regular), all
-/// the core distinguishes.
-fn flag(r: &Row<'_>, i: usize) -> rusqlite::Result<String> {
-    Ok(if r.get::<_, bool>(i)? { "1" } else { "" }.to_owned())
-}
-
-/// A CSV file being written.
+/// A CSV file being written. Values are written as the feed would write
+/// them: NULL as a blank field, a number as the shortest text that parses
+/// back to it.
 struct Csv(String);
 
 impl Csv {
@@ -234,26 +177,45 @@ impl Csv {
         Csv(format!("{header}\n"))
     }
 
-    fn row<const N: usize>(&mut self, fields: [String; N]) {
-        for (i, f) in fields.iter().enumerate() {
-            if i > 0 {
+    /// Writes the first `n` columns of `r` as a row.
+    fn row(&mut self, r: &Row<'_>, n: usize) -> rusqlite::Result<()> {
+        self.row_from(r, 0, n)
+    }
+
+    /// Writes `n` columns of `r`, starting at `first`, as a row.
+    fn row_from(&mut self, r: &Row<'_>, first: usize, n: usize) -> rusqlite::Result<()> {
+        for i in first..first + n {
+            if i > first {
                 self.0.push(',');
             }
-            if f.contains([',', '"', '\n', '\r']) {
-                self.0.push('"');
-                self.0.push_str(&f.replace('"', "\"\""));
-                self.0.push('"');
-            } else {
-                self.0.push_str(f);
-            }
+            self.field(r.get_ref(i)?);
         }
         self.0.push('\n');
+        Ok(())
+    }
+
+    fn field(&mut self, value: ValueRef<'_>) {
+        // Writing to a String can't fail.
+        let _ = match value {
+            ValueRef::Integer(n) => write!(self.0, "{n}"),
+            ValueRef::Real(x) => write!(self.0, "{x}"),
+            ValueRef::Text(t) => {
+                let t = String::from_utf8_lossy(t);
+                if t.contains([',', '"', '\n', '\r']) {
+                    write!(self.0, "\"{}\"", t.replace('"', "\"\""))
+                } else {
+                    self.0.push_str(&t);
+                    Ok(())
+                }
+            }
+            ValueRef::Null | ValueRef::Blob(_) => Ok(()),
+        };
     }
 }
 
-/// GTFS files written from the database, by name.
+/// GTFS files held in memory, by name.
 #[derive(Debug, Default)]
-struct MiniFeed(Vec<(&'static str, String)>);
+pub(crate) struct MiniFeed(pub(crate) Vec<(&'static str, String)>);
 
 impl GtfsSource for MiniFeed {
     type Reader<'a> = &'a [u8];
@@ -278,7 +240,7 @@ mod tests {
 
     use super::*;
     use crate::testutil::{
-        FILES, MONDAY_2PM, MemGtfs, db_of, fixture_db, with_stop_times_reordered,
+        FILES, MONDAY_2PM, db_of, fixture_db, mem_gtfs, with_stop_times_reordered,
     };
 
     fn filter(stop_id: &str, routes: &[&str]) -> StopFilter {
@@ -384,7 +346,7 @@ mod tests {
 
     fn assert_parity_in(files: &[(&'static str, &'static str)], filters: &[StopFilter]) {
         let (_dir, db) = db_of(files);
-        let from_zip = build_index(&mut MemGtfs::of(files), filters).unwrap();
+        let from_zip = build_index(&mut mem_gtfs(files), filters).unwrap();
         let from_db = db.index_for_stops(filters).unwrap();
         assert_eq!(from_db.stops, from_zip.stops);
         let mut compared = 0;

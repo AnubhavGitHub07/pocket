@@ -7,11 +7,42 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
-use clap::Args;
+use clap::{Args, Subcommand};
 use oba_pocket_db::{FeedDb, ImportStage, LocationQuery, Stop};
 
 use crate::config::Config;
 use crate::{fetch, json};
+
+/// The feed database commands.
+#[derive(Debug, Subcommand)]
+pub enum DbCommand {
+    /// Import the whole static feed into a database, for stops-near,
+    /// search-stops, and arrivals.
+    ImportDb {
+        #[command(flatten)]
+        db: DbArg,
+    },
+    /// List stops near a point, like OneBusAway's stops-for-location.
+    StopsNear(StopsNearArgs),
+    /// Find stops by name or stop number.
+    SearchStops {
+        /// Part of a stop's name, or the start of its number.
+        query: String,
+        /// List at most this many stops.
+        #[arg(long, default_value = "20")]
+        limit: usize,
+        #[command(flatten)]
+        db: DbArg,
+    },
+    /// Show arrivals for any stops, from the feed database.
+    Arrivals {
+        /// A GTFS stop_id; repeat for more stops.
+        #[arg(long = "stop", value_name = "STOP_ID", required = true)]
+        stops: Vec<String>,
+        #[command(flatten)]
+        db: DbArg,
+    },
+}
 
 /// Where a feed database command reads or writes.
 #[derive(Debug, Args)]

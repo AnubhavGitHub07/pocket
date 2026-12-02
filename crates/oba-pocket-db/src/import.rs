@@ -12,7 +12,6 @@ use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::Datelike;
 use oba_pocket_core::csv::{CsvReader, Record};
 use oba_pocket_core::time::{parse_gtfs_date, parse_gtfs_time};
 use oba_pocket_core::{ByteSource, Error as CoreError};
@@ -20,7 +19,7 @@ use rusqlite::{Connection, Transaction, params};
 use zip::ZipArchive;
 use zip::read::ZipFile;
 
-use crate::{Error, FeedDb, FeedMeta, SCHEMA_VERSION};
+use crate::{Error, FeedDb, FeedMeta, SCHEMA_VERSION, date_key};
 
 /// What an import is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,10 +69,12 @@ const SCHEMA: &str = "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value) WITHOUT ROWID;
 CREATE TABLE agency (agency_id TEXT, name TEXT NOT NULL, timezone TEXT NOT NULL);
 -- name is NULL for a stop that stop_times.txt mentions but stops.txt lacks:
--- its visits still belong to their trips' schedules.
+-- its visits still belong to their trips' schedules. sample_key orders the
+-- stable sample of a crowded map area.
 CREATE TABLE stops (
     id INTEGER PRIMARY KEY,
     stop_id TEXT NOT NULL UNIQUE,
+    sample_key INTEGER NOT NULL,
     code TEXT,
     name TEXT,
     lat REAL,
@@ -138,6 +139,13 @@ CREATE TABLE frequencies (
     headway INTEGER NOT NULL,
     exact INTEGER NOT NULL
 );
+-- The routes at each stop, and the services they run on there.
+CREATE TABLE stop_routes (
+    stop INTEGER NOT NULL,
+    route INTEGER NOT NULL,
+    service_id TEXT NOT NULL,
+    PRIMARY KEY (stop, route, service_id)
+) WITHOUT ROWID;
 ";
 
 /// Indexes for the queries, and the routes (and services) at each stop.
@@ -145,17 +153,6 @@ const INDEXES: &str = "
 CREATE INDEX stop_times_by_stop ON stop_times (stop, trip);
 CREATE INDEX stops_by_lat ON stops (lat);
 CREATE INDEX frequencies_by_trip ON frequencies (trip);
-CREATE TABLE stop_routes (
-    stop INTEGER NOT NULL,
-    route INTEGER NOT NULL,
-    service_id TEXT NOT NULL,
-    PRIMARY KEY (stop, route, service_id)
-) WITHOUT ROWID;
-INSERT INTO stop_routes
-    SELECT DISTINCT st.stop, r.id, t.service_id
-    FROM stop_times st
-    JOIN trips t ON t.id = st.trip
-    JOIN routes r ON r.route_id = t.route_id;
 ";
 
 /// Imports the GTFS zip `zip` into a new database at `db_path`, replacing
@@ -245,19 +242,20 @@ fn source_hash<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<String, Er
         entries.push((entry.name()?.into_owned(), entry.size(), entry.crc32()));
     }
     entries.sort_unstable();
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for (name, size, crc) in entries {
-        let parts = [
-            name.as_bytes(),
-            &[0],
-            &size.to_le_bytes(),
-            &crc.to_le_bytes(),
-        ];
-        for b in parts.iter().flat_map(|p| p.iter()) {
-            h = (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
+    let h = entries.iter().fold(FNV_INIT, |h, (name, size, crc)| {
+        let h = fnv(fnv(h, name.as_bytes()), &[0]);
+        fnv(fnv(h, &size.to_le_bytes()), &crc.to_le_bytes())
+    });
     Ok(format!("{h:016x}"))
+}
+
+const FNV_INIT: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// FNV-1a, 64-bit, continuing from `h`: stable across runs and Rust versions.
+fn fnv(h: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(h, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 /// Reports progress as bytes are read.
@@ -347,10 +345,32 @@ fn invalid(file: &'static str, line: u64, column: &'static str) -> Error {
     Error::Gtfs(CoreError::InvalidField { file, line, column })
 }
 
-/// A date as a `YYYYMMDD` integer.
+/// A GTFS date as stored: a `YYYYMMDD` integer.
 fn date_int(file: &'static str, line: u64, column: &'static str, s: &str) -> Result<i64, Error> {
-    let d = parse_gtfs_date(s).ok_or(invalid(file, line, column))?;
-    Ok(i64::from(d.year()) * 10_000 + i64::from(d.month()) * 100 + i64::from(d.day()))
+    Ok(date_key(
+        parse_gtfs_date(s).ok_or(invalid(file, line, column))?,
+    ))
+}
+
+/// `INSERT … RETURNING id` into `table` with `columns`, the first being its
+/// GTFS ID. A repeated ID replaces the earlier row's columns but keeps its
+/// row ID, as the core keeps the last row with an ID.
+fn upsert(table: &str, columns: &[&str]) -> String {
+    let values = (1..=columns.len())
+        .map(|i| format!("?{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let set = columns[1..]
+        .iter()
+        .map(|c| format!("{c} = excluded.{c}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "INSERT INTO {table} ({}) VALUES ({values}) \
+         ON CONFLICT ({}) DO UPDATE SET {set} RETURNING id",
+        columns.join(", "),
+        columns[0]
+    )
 }
 
 fn write_db<R: Read + Seek>(
@@ -372,12 +392,12 @@ fn write_db<R: Read + Seek>(
     let tx = conn.transaction()?;
     let timezone = import_agency(feed, &tx)?;
     let mut stops = import_stops(feed, &tx)?;
-    import_routes(feed, &tx)?;
-    let trips = import_trips(feed, &tx)?;
+    let routes = import_routes(feed, &tx)?;
+    let trips = import_trips(feed, &tx, &routes)?;
     let untimed = trips_with_untimed_stops(feed, &trips)?;
     let grouped = import_stop_times(feed, &tx, &trips, &untimed, &mut stops)?;
     import_calendars(feed, &tx)?;
-    import_frequencies(feed, &tx, &trips)?;
+    import_frequencies(feed, &tx, &trips.ids)?;
     feed.progress.report(ImportStage::Indexing);
     tx.execute_batch(INDEXES)?;
     if !grouped {
@@ -388,22 +408,23 @@ fn write_db<R: Read + Seek>(
     let imported_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    let count = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, i64>(0));
-    let meta: [(&str, rusqlite::types::Value); 8] = [
-        ("schema_version", SCHEMA_VERSION.into()),
+    let one = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, rusqlite::types::Value>(0));
+    let served = "FROM stops WHERE id IN (SELECT stop FROM stop_routes)";
+    let meta: [(&str, rusqlite::types::Value); 11] = [
         ("imported_at", imported_at.into()),
         ("source_hash", hash.to_owned().into()),
         ("timezone", timezone.into()),
         (
             "stops",
-            count("SELECT count(*) FROM stops WHERE name IS NOT NULL")?.into(),
+            one("SELECT count(*) FROM stops WHERE name IS NOT NULL")?,
         ),
-        ("routes", count("SELECT count(*) FROM routes")?.into()),
-        ("trips", count("SELECT count(*) FROM trips")?.into()),
-        (
-            "stop_times",
-            count("SELECT count(*) FROM stop_times")?.into(),
-        ),
+        ("routes", one("SELECT count(*) FROM routes")?),
+        ("trips", one("SELECT count(*) FROM trips")?),
+        ("stop_times", one("SELECT count(*) FROM stop_times")?),
+        ("min_lat", one(&format!("SELECT min(lat) {served}"))?),
+        ("max_lat", one(&format!("SELECT max(lat) {served}"))?),
+        ("min_lon", one(&format!("SELECT min(lon) {served}"))?),
+        ("max_lon", one(&format!("SELECT max(lon) {served}"))?),
     ];
     for (key, value) in meta {
         tx.execute(
@@ -411,6 +432,7 @@ fn write_db<R: Read + Seek>(
             params![key, value],
         )?;
     }
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
     conn.close().map_err(|(_, e)| e)?;
     Ok(())
@@ -461,33 +483,48 @@ fn import_stops<R: Read + Seek>(
         "direction",
     ]
     .map(|c| csv.column(c));
-    let mut insert = tx.prepare(
-        "INSERT INTO stops (stop_id, code, name, lat, lon, location_type, parent_station, direction)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-         ON CONFLICT (stop_id) DO UPDATE SET code = excluded.code, name = excluded.name,
-             lat = excluded.lat, lon = excluded.lon, location_type = excluded.location_type,
-             parent_station = excluded.parent_station, direction = excluded.direction",
-    )?;
+    let mut insert = tx.prepare(&upsert(
+        "stops",
+        &[
+            "stop_id",
+            "sample_key",
+            "code",
+            "name",
+            "lat",
+            "lon",
+            "location_type",
+            "parent_station",
+            "direction",
+        ],
+    ))?;
     let mut ids = Ids::new();
     let mut rec = Record::default();
     while csv.next_record(&mut rec)? {
         let id = rec.get(id_col).trim();
         let num = |col| field(&rec, col).parse::<f64>().ok();
-        insert.execute(params![
-            id,
-            opt(&rec, code),
-            field(&rec, name),
-            num(lat),
-            num(lon),
-            field(&rec, kind).parse::<i64>().ok(),
-            opt(&rec, parent),
-            opt(&rec, direction).and_then(compass_point),
-        ])?;
-        if !ids.contains_key(id) {
-            ids.insert(id.to_owned(), tx.last_insert_rowid());
-        }
+        let row = insert.query_row(
+            params![
+                id,
+                sample_key(id),
+                opt(&rec, code),
+                field(&rec, name),
+                num(lat),
+                num(lon),
+                field(&rec, kind).parse::<i64>().ok(),
+                opt(&rec, parent),
+                opt(&rec, direction).and_then(compass_point),
+            ],
+            |r| r.get(0),
+        )?;
+        ids.insert(id.to_owned(), row);
     }
     Ok(ids)
+}
+
+/// A stop's place in the stable sample of a crowded area: a hash of its ID,
+/// so stops are spread evenly, and the same ones are kept every time.
+fn sample_key(stop_id: &str) -> i64 {
+    fnv(FNV_INIT, stop_id.as_bytes()) as i64
 }
 
 /// A stop's `direction` (an OneBusAway extension to `stops.txt`) as a compass
@@ -505,11 +542,11 @@ fn compass_point(direction: &str) -> Option<&'static str> {
         "west",
         "northwest",
     ];
-    let d = direction.trim().to_ascii_lowercase();
+    let d = direction.trim();
     if let Some(i) = NAMES
         .iter()
         .zip(POINTS)
-        .position(|(name, point)| d == *name || d == point.to_ascii_lowercase())
+        .position(|(name, point)| d.eq_ignore_ascii_case(name) || d.eq_ignore_ascii_case(point))
     {
         return Some(POINTS[i]);
     }
@@ -521,7 +558,7 @@ fn compass_point(direction: &str) -> Option<&'static str> {
 fn import_routes<R: Read + Seek>(
     feed: &mut Feed<'_, '_, R>,
     tx: &Transaction<'_>,
-) -> Result<(), Error> {
+) -> Result<Ids, Error> {
     let mut csv = feed.require("routes.txt")?;
     let id_col = csv.require("route_id")?;
     let [agency, short, long, kind, color, text] = [
@@ -533,93 +570,133 @@ fn import_routes<R: Read + Seek>(
         "route_text_color",
     ]
     .map(|c| csv.column(c));
-    let mut insert = tx.prepare(
-        "INSERT INTO routes (route_id, agency_id, short_name, long_name, route_type, color, text_color)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (route_id) DO UPDATE SET agency_id = excluded.agency_id,
-             short_name = excluded.short_name, long_name = excluded.long_name,
-             route_type = excluded.route_type, color = excluded.color,
-             text_color = excluded.text_color",
-    )?;
+    let mut insert = tx.prepare(&upsert(
+        "routes",
+        &[
+            "route_id",
+            "agency_id",
+            "short_name",
+            "long_name",
+            "route_type",
+            "color",
+            "text_color",
+        ],
+    ))?;
+    let mut ids = Ids::new();
     let mut rec = Record::default();
     while csv.next_record(&mut rec)? {
-        insert.execute(params![
-            rec.get(id_col).trim(),
-            opt(&rec, agency),
-            field(&rec, short),
-            field(&rec, long),
-            field(&rec, kind).parse::<u16>().unwrap_or(3),
-            opt(&rec, color),
-            opt(&rec, text),
-        ])?;
+        let id = rec.get(id_col).trim();
+        let row = insert.query_row(
+            params![
+                id,
+                opt(&rec, agency),
+                field(&rec, short),
+                field(&rec, long),
+                field(&rec, kind).parse::<u16>().unwrap_or(3),
+                opt(&rec, color),
+                opt(&rec, text),
+            ],
+            |r| r.get(0),
+        )?;
+        ids.insert(id.to_owned(), row);
     }
-    Ok(())
+    Ok(ids)
+}
+
+/// The trips, by `trip_id` and by row ID.
+struct Trips {
+    ids: Ids,
+    /// For each row ID, the trip's route (its row ID, if `routes.txt` has
+    /// it) and service (an index into `services`).
+    by_row: Vec<Option<(Option<i64>, usize)>>,
+    services: Vec<String>,
 }
 
 fn import_trips<R: Read + Seek>(
     feed: &mut Feed<'_, '_, R>,
     tx: &Transaction<'_>,
-) -> Result<Ids, Error> {
+    routes: &Ids,
+) -> Result<Trips, Error> {
     let mut csv = feed.require("trips.txt")?;
     let id_col = csv.require("trip_id")?;
     let route_col = csv.require("route_id")?;
     let service_col = csv.require("service_id")?;
     let (headsign, direction) = (csv.column("trip_headsign"), csv.column("direction_id"));
-    let mut insert = tx.prepare(
-        "INSERT INTO trips (trip_id, route_id, service_id, headsign, direction_id)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (trip_id) DO UPDATE SET route_id = excluded.route_id,
-             service_id = excluded.service_id, headsign = excluded.headsign,
-             direction_id = excluded.direction_id",
-    )?;
-    let mut ids = Ids::new();
+    let mut insert = tx.prepare(&upsert(
+        "trips",
+        &[
+            "trip_id",
+            "route_id",
+            "service_id",
+            "headsign",
+            "direction_id",
+        ],
+    ))?;
+    let mut trips = Trips {
+        ids: Ids::new(),
+        by_row: Vec::new(),
+        services: Vec::new(),
+    };
+    let mut service_index: HashMap<String, usize> = HashMap::new();
     let mut rec = Record::default();
     while csv.next_record(&mut rec)? {
         let id = rec.get(id_col).trim();
-        insert.execute(params![
-            id,
-            rec.get(route_col).trim(),
-            rec.get(service_col).trim(),
-            field(&rec, headsign),
-            field(&rec, direction).parse::<u8>().ok(),
-        ])?;
-        if !ids.contains_key(id) {
-            ids.insert(id.to_owned(), tx.last_insert_rowid());
+        let (route, service) = (rec.get(route_col).trim(), rec.get(service_col).trim());
+        let row: i64 = insert.query_row(
+            params![
+                id,
+                route,
+                service,
+                field(&rec, headsign),
+                field(&rec, direction).parse::<u8>().ok(),
+            ],
+            |r| r.get(0),
+        )?;
+        trips.ids.insert(id.to_owned(), row);
+        let service = *service_index.entry(service.to_owned()).or_insert_with(|| {
+            trips.services.push(service.to_owned());
+            trips.services.len() - 1
+        });
+        let row = row as usize;
+        if trips.by_row.len() <= row {
+            trips.by_row.resize(row + 1, None);
         }
+        trips.by_row[row] = Some((routes.get(route).copied(), service));
     }
-    Ok(ids)
+    Ok(trips)
 }
 
-/// Trips with a stop that has neither an arrival nor a departure time.
+/// Trips (by row ID) with a stop that has neither an arrival nor a
+/// departure time.
 fn trips_with_untimed_stops<R: Read + Seek>(
     feed: &mut Feed<'_, '_, R>,
-    trips: &Ids,
-) -> Result<HashSet<i64>, Error> {
+    trips: &Trips,
+) -> Result<Vec<bool>, Error> {
     let mut csv = feed.require("stop_times.txt")?;
     let trip_col = csv.require("trip_id")?;
     let arr_col = csv.require("arrival_time")?;
     let dep_col = csv.require("departure_time")?;
-    let mut out = HashSet::new();
+    let mut out = vec![false; trips.by_row.len()];
     let mut rec = Record::default();
     while csv.next_record(&mut rec)? {
         if rec.get(arr_col).trim().is_empty()
             && rec.get(dep_col).trim().is_empty()
-            && let Some(&trip) = trips.get(rec.get(trip_col).trim())
+            && let Some(&trip) = trips.ids.get(rec.get(trip_col).trim())
         {
-            out.insert(trip);
+            out[trip as usize] = true;
         }
     }
     Ok(out)
 }
 
-/// Stores `stop_times.txt` and each trip's row range. Returns whether the
-/// rows are grouped by trip closely enough for those ranges to find a trip's
-/// rows quickly.
+/// Stores `stop_times.txt`, each trip's row range, and the routes at each
+/// stop. Returns whether the rows are grouped by trip closely enough for
+/// those ranges to find a trip's rows quickly.
 fn import_stop_times<R: Read + Seek>(
     feed: &mut Feed<'_, '_, R>,
     tx: &Transaction<'_>,
-    trips: &Ids,
-    untimed: &HashSet<i64>,
+    trips: &Trips,
+    untimed: &[bool],
     stops: &mut Ids,
 ) -> Result<bool, Error> {
     const F: &str = "stop_times.txt";
@@ -641,14 +718,17 @@ fn import_stop_times<R: Read + Seek>(
              (trip, stop, seq, arrival, departure, headsign, no_pickup, no_drop_off, dist)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
-    let mut insert_unknown_stop = tx.prepare("INSERT INTO stops (stop_id) VALUES (?1)")?;
-    // Each trip's first and last rowid.
-    let mut ranges: HashMap<i64, (i64, i64)> = HashMap::new();
+    let mut insert_unknown_stop =
+        tx.prepare("INSERT INTO stops (stop_id, sample_key) VALUES (?1, ?2)")?;
+    // Each trip's first and last rowid, by trip row ID.
+    let mut ranges: Vec<Option<(i64, i64)>> = vec![None; trips.by_row.len()];
+    // (stop, route, service) of every visit.
+    let mut stop_routes: HashSet<(i64, i64, usize)> = HashSet::new();
     let mut rows = 0;
     let mut rec = Record::default();
     while csv.next_record(&mut rec)? {
         // The core drops visits of trips that aren't in trips.txt.
-        let Some(&trip) = trips.get(rec.get(trip_col).trim()) else {
+        let Some(&trip) = trips.ids.get(rec.get(trip_col).trim()) else {
             continue;
         };
         let line = csv.line();
@@ -671,13 +751,13 @@ fn import_stop_times<R: Read + Seek>(
         let stop = match stops.get(stop_id) {
             Some(&id) => id,
             None => {
-                insert_unknown_stop.execute([stop_id])?;
+                insert_unknown_stop.execute(params![stop_id, sample_key(stop_id)])?;
                 let id = tx.last_insert_rowid();
                 stops.insert(stop_id.to_owned(), id);
                 id
             }
         };
-        let dist = if untimed.contains(&trip) {
+        let dist = if untimed[trip as usize] {
             field(&rec, dist).parse::<f64>().ok()
         } else {
             None
@@ -695,16 +775,24 @@ fn import_stop_times<R: Read + Seek>(
         ])?;
         let row = tx.last_insert_rowid();
         rows += 1;
-        ranges
-            .entry(trip)
-            .and_modify(|r| r.1 = row)
-            .or_insert((row, row));
+        let range = &mut ranges[trip as usize];
+        *range = Some(range.map_or((row, row), |(first, _)| (first, row)));
+        if let Some((Some(route), service)) = trips.by_row[trip as usize] {
+            stop_routes.insert((stop, route, service));
+        }
     }
     let mut update = tx.prepare("UPDATE trips SET first_row = ?2, last_row = ?3 WHERE id = ?1")?;
     let mut spanned = 0;
-    for (trip, (first, last)) in &ranges {
-        update.execute(params![trip, first, last])?;
-        spanned += last - first + 1;
+    for (trip, range) in ranges.iter().enumerate() {
+        if let Some((first, last)) = range {
+            update.execute(params![trip as i64, first, last])?;
+            spanned += last - first + 1;
+        }
+    }
+    let mut insert_route =
+        tx.prepare("INSERT INTO stop_routes (stop, route, service_id) VALUES (?1, ?2, ?3)")?;
+    for (stop, route, service) in stop_routes {
+        insert_route.execute(params![stop, route, trips.services[service]])?;
     }
     Ok(spanned <= 2 * rows)
 }

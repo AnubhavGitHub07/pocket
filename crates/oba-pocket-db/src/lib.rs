@@ -22,10 +22,13 @@ mod source;
 #[cfg(test)]
 mod testutil;
 
+use std::collections::HashMap;
 use std::path::Path;
 
+use chrono::{Datelike, NaiveDate};
 use chrono_tz::Tz;
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OpenFlags};
 
 pub use error::Error;
 pub use import::{ImportProgress, ImportStage, import};
@@ -66,11 +69,13 @@ impl FeedDb {
     pub fn open(path: &Path) -> Result<FeedDb, Error> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = Connection::open_with_flags(path, flags)?;
-        let meta = read_meta(&conn).map_err(|e| match e {
-            // No meta table: some other SQLite file.
-            Error::Sqlite(rusqlite::Error::SqliteFailure(..)) => Error::NotAFeedDb,
-            e => e,
-        })?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version != SCHEMA_VERSION {
+            return Err(Error::NotAFeedDb);
+        }
+        // Room for every query's statement.
+        conn.set_prepared_statement_cache_capacity(32);
+        let meta = read_meta(&conn)?;
         let timezone = meta
             .timezone
             .parse()
@@ -89,44 +94,53 @@ impl FeedDb {
 }
 
 fn read_meta(conn: &Connection) -> Result<FeedMeta, Error> {
-    let get_int = |key: &str| -> Result<Option<i64>, Error> {
-        Ok(conn
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .optional()?)
+    let mut values: HashMap<String, Value> = conn
+        .prepare("SELECT key, value FROM meta")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut take = |key: &str| values.remove(key).unwrap_or(Value::Null);
+    let int = |v: Value| match v {
+        Value::Integer(n) => Ok(n),
+        _ => Err(Error::NotAFeedDb),
     };
-    if get_int("schema_version")? != Some(SCHEMA_VERSION) {
-        return Err(Error::NotAFeedDb);
-    }
-    let int = |key: &str| -> Result<i64, Error> { get_int(key)?.ok_or(Error::NotAFeedDb) };
-    let text = |key: &str| -> Result<String, Error> {
-        conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .optional()?
-            .ok_or(Error::NotAFeedDb)
+    let text = |v: Value| match v {
+        Value::Text(s) => Ok(s),
+        _ => Err(Error::NotAFeedDb),
     };
-    let count = |key: &str| int(key).map(|n| n as u64);
-    let bounds = conn
-        .query_row(
-            "SELECT min(lat), max(lat), min(lon), max(lon) FROM stops \
-             WHERE id IN (SELECT stop FROM stop_routes)",
-            [],
-            |r| {
-                Ok(Some(Bounds {
-                    min_lat: r.get::<_, Option<f64>>(0)?.unwrap_or(f64::NAN),
-                    max_lat: r.get::<_, Option<f64>>(1)?.unwrap_or(f64::NAN),
-                    min_lon: r.get::<_, Option<f64>>(2)?.unwrap_or(f64::NAN),
-                    max_lon: r.get::<_, Option<f64>>(3)?.unwrap_or(f64::NAN),
-                }))
-            },
-        )?
-        .filter(|b| !b.min_lat.is_nan());
+    let real = |v: Value| match v {
+        Value::Real(x) => Some(x),
+        Value::Integer(n) => Some(n as f64),
+        _ => None,
+    };
+    let bounds = match [
+        take("min_lat"),
+        take("max_lat"),
+        take("min_lon"),
+        take("max_lon"),
+    ]
+    .map(real)
+    {
+        [Some(min_lat), Some(max_lat), Some(min_lon), Some(max_lon)] => Some(Bounds {
+            min_lat,
+            max_lat,
+            min_lon,
+            max_lon,
+        }),
+        _ => None,
+    };
     Ok(FeedMeta {
-        imported_at: int("imported_at")?,
-        source_hash: text("source_hash")?,
-        timezone: text("timezone")?,
+        imported_at: int(take("imported_at"))?,
+        source_hash: text(take("source_hash"))?,
+        timezone: text(take("timezone"))?,
         bounds,
-        stops: count("stops")?,
-        routes: count("routes")?,
-        trips: count("trips")?,
-        stop_times: count("stop_times")?,
+        stops: int(take("stops"))? as u64,
+        routes: int(take("routes"))? as u64,
+        trips: int(take("trips"))? as u64,
+        stop_times: int(take("stop_times"))? as u64,
     })
+}
+
+/// A date as the database stores it: a `YYYYMMDD` integer.
+fn date_key(date: NaiveDate) -> i64 {
+    i64::from(date.year()) * 10_000 + i64::from(date.month()) * 100 + i64::from(date.day())
 }
