@@ -91,7 +91,12 @@ impl State {
         let json = serde_json::to_vec_pretty(self).map_err(|e| PocketError::Storage {
             detail: e.to_string(),
         })?;
-        std::fs::write(&tmp, json)?;
+        // Synced before the rename, so a power loss can't leave an empty
+        // state.json in place of the previous one.
+        let mut file = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, &json)?;
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(&tmp, &path)?;
         Ok(())
     }

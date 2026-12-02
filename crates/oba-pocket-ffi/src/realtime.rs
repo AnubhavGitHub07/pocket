@@ -64,12 +64,19 @@ pub fn fetch(link: &str, headers: &[Header]) -> Result<Vec<u8>, PocketError> {
     let source = Source::parse(link)?;
     let body = net::open(&source, headers, Timeout::Realtime)?;
     let mut bytes = Vec::new();
+    // One byte over the limit, to tell a feed that's too big from one that
+    // just fits: a truncated feed must not pass as a whole one.
     body.reader
-        .take(MAX_FEED_BYTES)
+        .take(MAX_FEED_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| PocketError::Offline {
             detail: e.to_string(),
         })?;
+    if bytes.len() as u64 > MAX_FEED_BYTES {
+        return Err(PocketError::Offline {
+            detail: format!("Trip Updates feed over {MAX_FEED_BYTES} bytes"),
+        });
+    }
     Ok(bytes)
 }
 
@@ -78,6 +85,11 @@ const UNREADABLE: &str = "The real-time feed couldn't be read.";
 
 /// Checks that `bytes` is a GTFS-RT feed, keeping none of it.
 pub fn validate(bytes: &[u8]) -> Result<(), String> {
+    // A feed always has a header, so an empty body (an empty file on the
+    // server, say) isn't one, though it decodes as an empty message.
+    if bytes.is_empty() {
+        return Err(UNREADABLE.to_owned());
+    }
     Realtime::default()
         .decode_feed(bytes, |_| false)
         .map_err(|_| UNREADABLE.to_owned())
@@ -85,6 +97,9 @@ pub fn validate(bytes: &[u8]) -> Result<(), String> {
 
 /// The trip updates in `bytes` for the stops in `index`.
 pub fn decode_for(bytes: &[u8], index: &Index) -> Result<Realtime, String> {
+    if bytes.is_empty() {
+        return Err(UNREADABLE.to_owned());
+    }
     let mut rt = Realtime::default();
     rt.decode_feed_for(bytes, index)
         .map_err(|_| UNREADABLE.to_owned())?;
@@ -160,5 +175,6 @@ mod tests {
         assert_eq!(validate(&bytes), Ok(()));
         let junk = fetch(&server.url("/junk"), &[]).unwrap();
         assert!(validate(&junk).is_err());
+        assert!(validate(&[]).is_err());
     }
 }

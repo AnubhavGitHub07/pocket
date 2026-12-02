@@ -176,7 +176,11 @@ impl Pocket {
 
         let (zip, downloaded) = match source {
             Source::File(path) => {
-                let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+                let size = std::fs::metadata(&path)
+                    .map_err(|e| PocketError::Storage {
+                        detail: format!("{}: {e}", path.display()),
+                    })?
+                    .len();
                 listener.on_progress(SetupProgress::Downloading {
                     bytes: size,
                     total_bytes: Some(size),
@@ -242,7 +246,10 @@ impl Pocket {
                 status,
             }),
         };
-        state.save(&self.dir)?;
+        // The new links are already saved; failing to add the real-time
+        // check to them mustn't leave the previous schedule in memory and
+        // the new one on disk.
+        let _ = state.save(&self.dir);
         {
             let mut db_slot = lock(&self.db);
             *db_slot = Some(db);

@@ -100,7 +100,7 @@ impl FeedDb {
             .prepare_cached("SELECT name FROM agency ORDER BY rowid LIMIT 1")?
             .query_row([], |r| r.get(0))
             .optional()?;
-        Ok(name.filter(|n| !n.trim().is_empty()))
+        Ok(name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()))
     }
 }
 
