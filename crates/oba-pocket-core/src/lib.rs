@@ -11,6 +11,7 @@ pub mod csv;
 mod error;
 pub mod index;
 mod io;
+pub mod lcd;
 pub mod realtime;
 pub mod render;
 pub mod schedule;

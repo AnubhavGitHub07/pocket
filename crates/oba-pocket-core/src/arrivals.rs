@@ -138,6 +138,12 @@ impl Arrival<'_> {
         self.predicted_time().is_some()
     }
 
+    /// True when the time is only an estimate: headway-based service with
+    /// no prediction.
+    pub fn is_estimate(&self) -> bool {
+        self.frequency.is_some_and(|f| !f.exact_times) && !self.is_predicted()
+    }
+
     /// Seconds late (positive) or early (negative), when predicted.
     pub fn deviation_secs(&self) -> Option<i64> {
         self.predicted_time().map(|p| p - self.scheduled_time())
