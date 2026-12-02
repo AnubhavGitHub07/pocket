@@ -145,13 +145,13 @@ final class WidgetUITests: XCTestCase {
         XCTAssertTrue(widget(containing: "Open OBA Pocket to set up your city").waitForExistence(timeout: 30), dump(springboard))
     }
 
-    private func shoot(_ name: String) {
+    @MainActor private func shoot(_ name: String) {
         step += 1
         let png = XCUIScreen.main.screenshot().pngRepresentation
         FileManager.default.createFile(atPath: String(format: "%@/%02d-%@.png", dir, step, name), contents: png)
     }
 
-    private func tap(_ app: XCUIApplication, _ labels: [String], _ name: String) throws {
+    @MainActor private func tap(_ app: XCUIApplication, _ labels: [String], _ name: String) throws {
         for label in labels {
             // Some labels start with a space (" Add Widget").
             let button = app.buttons.matching(NSPredicate(format: "label ==[c] %@ OR label ENDSWITH %@", label, " " + label)).firstMatch
@@ -166,7 +166,7 @@ final class WidgetUITests: XCTestCase {
         throw XCTSkip("Stopped at \(name)")
     }
 
-    private func dump(_ app: XCUIApplication) -> String {
+    @MainActor private func dump(_ app: XCUIApplication) -> String {
         let text = app.debugDescription
         FileManager.default.createFile(atPath: "\(dir)/hierarchy-\(step).txt", contents: Data(text.utf8))
         return "Hierarchy saved."
