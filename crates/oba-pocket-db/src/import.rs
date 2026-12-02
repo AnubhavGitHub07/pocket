@@ -161,7 +161,12 @@ CREATE INDEX frequencies_by_trip ON frequencies (trip);
 /// The database is written next to `db_path` and renamed into place only
 /// once complete, so a failed import leaves the previous database (or none)
 /// rather than a broken one. A [`FeedDb`] already open on the previous one
-/// keeps reading it; open `db_path` again to see the new feed.
+/// keeps reading it; open `db_path` again to see the new feed. Run one
+/// import at a time for a given `db_path`: they share the temp file.
+///
+/// The import is stricter than [`build_index`](oba_pocket_core::build_index):
+/// a malformed time, stop sequence, or calendar row anywhere in the feed
+/// fails it, where the core only notices the rows its stops use.
 pub fn import<R: Read + Seek>(
     zip: R,
     db_path: &Path,
@@ -196,8 +201,12 @@ pub fn import<R: Read + Seek>(
         },
     };
     let written = write_db(&mut feed, &tmp, &source_hash).and_then(|()| {
-        // Durable before it replaces the old one.
-        std::fs::File::open(&tmp)?.sync_all()?;
+        // Durable before it replaces the old one. Opened for writing:
+        // Windows can't flush a read-only handle.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&tmp)?
+            .sync_all()?;
         std::fs::rename(&tmp, db_path)?;
         Ok(())
     });
@@ -223,14 +232,16 @@ fn remove_if_present(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The zip entry for `file`, at the root or inside one folder.
+/// The zip entry for `file`, at the root or else inside one folder.
 fn entry_index<R: Read + Seek>(archive: &ZipArchive<R>, file: &str) -> Option<usize> {
-    let nested = format!("/{file}");
-    (0..archive.len()).find(|&i| {
-        archive
-            .name_for_index(i)
-            .is_some_and(|n| n.is_ok_and(|n| n == file || n.ends_with(&nested)))
-    })
+    let name = |i: usize| archive.name_for_index(i).and_then(Result::ok);
+    let in_one_folder = |n: &str| {
+        n.split_once('/')
+            .is_some_and(|(dir, rest)| !dir.is_empty() && rest == file)
+    };
+    (0..archive.len())
+        .find(|&i| name(i).is_some_and(|n| n == file))
+        .or_else(|| (0..archive.len()).find(|&i| name(i).is_some_and(|n| in_one_folder(&n))))
 }
 
 /// FNV-1a over every entry's name, size, and CRC, from the zip's directory:
@@ -720,8 +731,8 @@ fn import_stop_times<R: Read + Seek>(
     )?;
     let mut insert_unknown_stop =
         tx.prepare("INSERT INTO stops (stop_id, sample_key) VALUES (?1, ?2)")?;
-    // Each trip's first and last rowid, by trip row ID.
-    let mut ranges: Vec<Option<(i64, i64)>> = vec![None; trips.by_row.len()];
+    // Each trip's first and last rowid, and its row count, by trip row ID.
+    let mut ranges: Vec<Option<(i64, i64, i64)>> = vec![None; trips.by_row.len()];
     // (stop, route, service) of every visit.
     let mut stop_routes: HashSet<(i64, i64, usize)> = HashSet::new();
     let mut rows = 0;
@@ -776,17 +787,21 @@ fn import_stop_times<R: Read + Seek>(
         let row = tx.last_insert_rowid();
         rows += 1;
         let range = &mut ranges[trip as usize];
-        *range = Some(range.map_or((row, row), |(first, _)| (first, row)));
+        *range = Some(range.map_or((row, row, 1), |(first, _, n)| (first, row, n + 1)));
         if let Some((Some(route), service)) = trips.by_row[trip as usize] {
             stop_routes.insert((stop, route, service));
         }
     }
     let mut update = tx.prepare("UPDATE trips SET first_row = ?2, last_row = ?3 WHERE id = ?1")?;
     let mut spanned = 0;
+    // The most rows of other trips inside one trip's range: one stray row
+    // far from the rest would make every look at that trip a long scan.
+    let mut most_extra = 0;
     for (trip, range) in ranges.iter().enumerate() {
-        if let Some((first, last)) = range {
+        if let Some((first, last, n)) = range {
             update.execute(params![trip as i64, first, last])?;
             spanned += last - first + 1;
+            most_extra = most_extra.max(last - first + 1 - n);
         }
     }
     let mut insert_route =
@@ -794,8 +809,11 @@ fn import_stop_times<R: Read + Seek>(
     for (stop, route, service) in stop_routes {
         insert_route.execute(params![stop, route, trips.services[service]])?;
     }
-    Ok(spanned <= 2 * rows)
+    Ok(spanned <= 2 * rows && most_extra <= MAX_EXTRA_ROWS)
 }
+
+/// The most rows of other trips worth scanning past to find one trip's.
+const MAX_EXTRA_ROWS: i64 = 10_000;
 
 fn import_calendars<R: Read + Seek>(
     feed: &mut Feed<'_, '_, R>,
@@ -1051,6 +1069,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let meta = import(zip_of(&nested), &dir.path().join("f.sqlite"), |_| {}).unwrap();
         assert_eq!(meta.stops, 8);
+    }
+
+    #[test]
+    fn prefers_files_at_the_root_and_looks_only_one_folder_deep() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.sqlite");
+        let mut files = vec![("old/stops.txt", "stop_id,stop_name\nX,Old\n")];
+        files.extend(FILES);
+        assert_eq!(import(zip_of(&files), &path, |_| {}).unwrap().stops, 8);
+
+        let mut deep: Vec<(&str, &str)> = without("stops.txt");
+        deep.push(("a/b/stops.txt", "stop_id,stop_name\nX,Deep\n"));
+        assert!(matches!(
+            import(zip_of(&deep), &path, |_| {}),
+            Err(Error::Gtfs(CoreError::MissingFile("stops.txt")))
+        ));
     }
 
     #[test]

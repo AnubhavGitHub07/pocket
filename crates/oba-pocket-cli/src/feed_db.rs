@@ -172,8 +172,11 @@ fn print_stops(stops: &[Stop], limit_exceeded: Option<bool>, as_json: bool) -> R
     let width = |f: fn(&Stop) -> usize, title: &str| {
         stops.iter().map(f).max().unwrap_or(0).max(title.len())
     };
-    let id_w = width(|s| s.id.len(), "Stop");
-    let code_w = width(|s| s.code.as_deref().map_or(0, str::len), "Code");
+    let id_w = width(|s| s.id.chars().count(), "Stop");
+    let code_w = width(
+        |s| s.code.as_deref().map_or(0, |c| c.chars().count()),
+        "Code",
+    );
     let name_w = width(|s| s.name.chars().count(), "Name");
     println!(
         "{:id_w$}  {:code_w$}  Dir  {:name_w$}  Routes",
