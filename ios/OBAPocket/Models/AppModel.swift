@@ -26,6 +26,8 @@ final class AppModel {
     private(set) var map: MapModel?
     /// Settings, while it's open.
     var settings: SettingsModel?
+    /// The last Settings opened: reopened as is while its Update Now runs.
+    @ObservationIgnored private var lastSettings: SettingsModel?
     /// The "Want more?" sheet.
     var showsWantMore = false
     private(set) var problem: String?
@@ -101,11 +103,13 @@ final class AppModel {
         // screen a moment late and the core's final indexing can't be
         // interrupted, so a cancel can still come too late. The rider asked
         // to stop: undo it, unless they've started another setup since
-        // (setup is only offered when not set up).
+        // (setup is only offered when not set up). A tap that lands just
+        // after the map is built doesn't cancel at all, and finishes too.
         let running = setupTask
         cleanupTask = Task {
             await running?.value
-            guard canceled.finishedDespiteCancel, setup == nil, screen != .map else { return }
+            let finished = canceled.finishedDespiteCancel || canceled.phase == .finished
+            guard finished, setup == nil, screen != .map else { return }
             try? await service.reset()
         }
     }
@@ -167,11 +171,16 @@ final class AppModel {
 
     func openSettings() {
         problem = nil
+        if let lastSettings, lastSettings.isUpdating {
+            settings = lastSettings
+            return
+        }
         let settings = SettingsModel(service: service, now: now, locale: locale)
         settings.onUpdated = { [weak self] in
             Task { await self?.map?.load() }
         }
         self.settings = settings
+        lastSettings = settings
     }
 
     /// "Change Agency (Start Over)": deletes the schedule and saved stops.
@@ -185,6 +194,7 @@ final class AppModel {
         }
         savedStops.removeAll()
         settings = nil
+        lastSettings = nil
         map = nil
         feedConfig = nil
         feedForm = FeedForm()

@@ -49,7 +49,7 @@ struct FeedForm: Equatable {
         )
     }
 
-    private static let notALink = "Links start with https://."
+    private static let notALink = "Links start with https:// or http://."
 
     private func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -53,6 +53,8 @@ struct SettingsView: View {
                     Button("Change Agency (Start Over)", role: .destructive) {
                         confirmsStartOver = true
                     }
+                    // Not while Update Now is downloading.
+                    .disabled(settings.isUpdating)
                     .confirmationDialog(
                         "Start over with a different agency?",
                         isPresented: $confirmsStartOver,

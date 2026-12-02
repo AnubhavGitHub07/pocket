@@ -13,8 +13,8 @@ struct FeedFormTests {
         var form = FeedForm()
         form.staticURL = "metro.example.org/gtfs.zip"
         form.tripUpdatesURL = "ftp://example.org/tu.pb"
-        #expect(form.errors[.staticURL] == "Links start with https://.")
-        #expect(form.errors[.tripUpdatesURL] == "Links start with https://.")
+        #expect(form.errors[.staticURL] == "Links start with https:// or http://.")
+        #expect(form.errors[.tripUpdatesURL] == "Links start with https:// or http://.")
         #expect(form.config == nil)
     }
 

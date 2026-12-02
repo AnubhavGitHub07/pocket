@@ -74,6 +74,11 @@ final class MapModel {
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var focusRequests = 0
+    /// The viewport last asked for, to reload its pins after Update Now.
+    @ObservationIgnored private var lastBounds: Bounds?
+    /// When the shown My Stops times were asked for: an older refresh that
+    /// finishes late mustn't replace them.
+    @ObservationIgnored private var boardAsOf = Date.distantPast
 
     init(
         service: any PocketService,
@@ -94,7 +99,10 @@ final class MapModel {
         // After Update Now, stop names and directions may have changed.
         knownStops = [:]
         initialRegion = try? await service.mapRegion()
+        // The pins and the selected stop may be from the old schedule.
+        if let lastBounds { viewportChanged(lastBounds) }
         await refreshBoard()
+        await refreshSelection()
     }
 
     // MARK: The viewport
@@ -107,6 +115,7 @@ final class MapModel {
 
     /// Call as the map moves; loads its stops once it rests a moment.
     func viewportChanged(_ bounds: Bounds) {
+        lastBounds = bounds
         pendingViewport?.cancel()
         pendingViewport = Task {
             do {
@@ -129,6 +138,8 @@ final class MapModel {
 
     private func scheduleSearch() {
         pendingSearch?.cancel()
+        // "No stops match" was about the old text.
+        noResults = false
         let text = trimmedQuery
         guard !text.isEmpty else {
             searchResults = []
@@ -220,7 +231,11 @@ final class MapModel {
         guard let boards = try? await service.arrivals(stopIDs: ids, now: asOf, windowMinutes: Self.windowMinutes)
         else {
             // Not "None saved yet": there are saved stops, their times failed.
-            if savedStops.ids == ids { boardStatus = "Couldn’t get times" }
+            if savedStops.ids == ids {
+                boardStatus = "Couldn’t get times"
+                // Don't keep showing a stop the rider just unsaved.
+                board.removeAll { !ids.contains($0.id) }
+            }
             return
         }
         var entries: [BoardStop] = []
@@ -234,7 +249,8 @@ final class MapModel {
             ))
         }
         // The list may have changed while loading.
-        guard savedStops.ids == ids else { return }
+        guard savedStops.ids == ids, asOf >= boardAsOf else { return }
+        boardAsOf = asOf
         board = entries
         let live = boards.contains { $0.realtime == .available }
         boardStatus = "\(live ? "Live" : "Scheduled times") · \(formatter.time(asOf.unixTime))"

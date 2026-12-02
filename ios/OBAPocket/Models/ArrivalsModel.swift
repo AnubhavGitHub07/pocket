@@ -22,6 +22,9 @@ final class ArrivalsModel {
     @ObservationIgnored private let formatter: ArrivalFormatter
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let now: () -> Date
+    /// When the shown rows were asked for: an older refresh (pull to
+    /// refresh racing the timer) that finishes late mustn't replace them.
+    @ObservationIgnored private var rowsAsOf = Date.distantPast
 
     init(
         stop: StopSummary,
@@ -61,6 +64,8 @@ final class ArrivalsModel {
         let asOf = now()
         do {
             let board = try await service.arrivals(stopID: stop.id, now: asOf, windowMinutes: MapModel.windowMinutes)
+            guard asOf >= rowsAsOf else { return }
+            rowsAsOf = asOf
             rows = board.arrivals.map(formatter.row)
             if let filter, !routes.contains(filter) { self.filter = nil }
             let live = board.realtime == .available
