@@ -27,6 +27,8 @@ use crate::{FeedConfig, PocketError, RealtimeCheck, RealtimeStatus, realtime, se
 
 const DB_FILE: &str = "feed.sqlite";
 const DOWNLOAD_FILE: &str = "schedule.zip.part";
+/// Where `oba_pocket_db::import` builds `DB_FILE`.
+const IMPORTING_FILE: &str = "feed.sqlite.importing";
 
 /// Told how setup is going. Called on the thread running `setup`.
 #[uniffi::export(with_foreign)]
@@ -121,6 +123,10 @@ impl Pocket {
     pub fn new(data_dir: String) -> Result<Arc<Pocket>, PocketError> {
         let dir = PathBuf::from(data_dir);
         std::fs::create_dir_all(&dir)?;
+        // Left by a setup the app was killed during: only taking up space.
+        for leftover in [DOWNLOAD_FILE, IMPORTING_FILE] {
+            let _ = std::fs::remove_file(dir.join(leftover));
+        }
         let state = State::load(&dir);
         // A database from an older app version can't be read, and one that
         // isn't the schedule the links were saved with (a setup failed after
@@ -160,7 +166,12 @@ impl Pocket {
     /// Blocks until done; one setup runs at a time (a second call waits).
     /// [`cancel_setup`](Self::cancel_setup) stops it with
     /// [`PocketError::Canceled`]. A failed or canceled setup leaves the
-    /// previous agency and schedule as they were.
+    /// previous agency and schedule as they were, with one exception: if
+    /// saving fails (a full disk) or the app is killed in the moment
+    /// between the new schedule replacing the old and its links being
+    /// saved, the next launch isn't set up, and
+    /// [`saved_config`](Self::saved_config) has the previous links to set
+    /// up again with.
     pub fn setup(
         &self,
         config: FeedConfig,
@@ -171,6 +182,11 @@ impl Pocket {
         let cancels = self.cancels.load(Ordering::SeqCst);
         let canceled = || self.cancels.load(Ordering::SeqCst) != cancels;
         let _one_at_a_time = lock(&self.setup_lock);
+        // Canceled while waiting: don't start a download that can't be
+        // interrupted until the server answers.
+        if canceled() {
+            return Err(PocketError::Canceled);
+        }
         // A blank optional link (an empty text field) means none.
         let blank_is_none = |link: Option<String>| link.filter(|l| !l.trim().is_empty());
         let config = FeedConfig {
@@ -345,7 +361,7 @@ impl Pocket {
     pub fn search_stops(&self, query: String, limit: u32) -> Result<StopList, PocketError> {
         let limit = limit as usize;
         // One more than asked, to know whether there are more.
-        let mut stops = self.with_db(|db| Ok(db.search_stops(&query, limit + 1)?))?;
+        let mut stops = self.with_db(|db| Ok(db.search_stops(&query, limit.saturating_add(1))?))?;
         let limit_exceeded = stops.len() > limit;
         stops.truncate(limit);
         Ok(StopList {

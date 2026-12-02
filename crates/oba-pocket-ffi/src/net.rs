@@ -108,6 +108,12 @@ pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Bod
             })
         }
         Source::Http(url) => {
+            // A link ureq can't send (a space in it, say) is the rider's
+            // typo, not a connection problem.
+            let invalid = || PocketError::InvalidUrl { url: url.clone() };
+            if url.parse::<ureq::http::Uri>().is_err() {
+                return Err(invalid());
+            }
             let agent = match timeout {
                 Timeout::Download => download_agent(),
                 Timeout::Realtime => realtime_agent(),
@@ -115,7 +121,10 @@ pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Bod
             let req = headers
                 .iter()
                 .fold(agent.get(url), |req, h| req.header(&h.name, &h.value));
-            let res = req.call()?;
+            let res = req.call().map_err(|e| match e {
+                ureq::Error::BadUri(_) => invalid(),
+                e => e.into(),
+            })?;
             // Content-Length counts the encoded bytes; the reader yields
             // decoded ones, so with an encoding the length is unknown.
             let encoded = res.headers().contains_key("content-encoding");
@@ -254,6 +263,15 @@ mod tests {
         assert!(matches!(
             open(&source, &[], Timeout::Realtime),
             Err(PocketError::ServerError { status: 404 })
+        ));
+    }
+
+    #[test]
+    fn links_ureq_cannot_send_are_invalid() {
+        let source = Source::parse("https://example.com/my feed.zip").unwrap();
+        assert!(matches!(
+            open(&source, &[], Timeout::Realtime),
+            Err(PocketError::InvalidUrl { url }) if url == "https://example.com/my feed.zip"
         ));
     }
 
