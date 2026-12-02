@@ -50,6 +50,8 @@ final class MapModel {
     }
     private(set) var searchResults: [StopSummary] = []
     private(set) var noResults = false
+    /// Why the search failed.
+    private(set) var searchProblem: String?
     private(set) var focus: MapFocus?
 
     private(set) var selected: StopSummary?
@@ -140,8 +142,9 @@ final class MapModel {
 
     private func scheduleSearch() {
         pendingSearch?.cancel()
-        // "No stops match" was about the old text.
+        // "No stops match" (or its failure) was about the old text.
         noResults = false
+        searchProblem = nil
         let text = trimmedQuery
         guard !text.isEmpty else {
             searchResults = []
@@ -157,8 +160,12 @@ final class MapModel {
                 noResults = found.stops.isEmpty
             } catch {
                 // Failed, not replaced by newer text: don't leave the old
-                // text's results showing (and tappable) under this text.
-                if !Task.isCancelled { searchResults = [] }
+                // text's results showing (and tappable) under this text, and
+                // say why there are none.
+                if !Task.isCancelled {
+                    searchResults = []
+                    searchProblem = riderMessage(for: error)
+                }
             }
         }
     }

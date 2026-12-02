@@ -39,6 +39,8 @@ struct SettingsView: View {
                             }
                             .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
+                            // Not while Start Over is deleting the schedule.
+                            .disabled(app.isChangingAgency)
                         }
                     }
 
@@ -54,7 +56,7 @@ struct SettingsView: View {
                         confirmsStartOver = true
                     }
                     // Not while Update Now is downloading.
-                    .disabled(settings.isUpdating)
+                    .disabled(settings.isUpdating || app.isChangingAgency)
                     .confirmationDialog(
                         "Start over with a different agency?",
                         isPresented: $confirmsStartOver,

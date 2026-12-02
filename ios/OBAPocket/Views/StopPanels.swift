@@ -181,6 +181,14 @@ struct SelectedStopPanel: View {
                     if index > 0 { Divider() }
                     CompactArrivalRowView(row: row)
                 }
+                // The last refresh failed: the rows above are from before.
+                if let problem = map.selectionProblem, !rows.isEmpty {
+                    Text(problem)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 4)
+                }
             }
 
             // Side by side, or stacked when the text is very large.

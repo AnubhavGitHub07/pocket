@@ -31,6 +31,8 @@ final class AppModel {
     /// The "Want more?" sheet.
     var showsWantMore = false
     private(set) var problem: String?
+    /// Change Agency is deleting the schedule: don't start an update.
+    private(set) var isChangingAgency = false
 
     @ObservationIgnored private(set) var setupTask: Task<Void, Never>?
     /// Undoes a canceled setup that finished anyway.
@@ -175,7 +177,8 @@ final class AppModel {
 
     func openSettings() {
         problem = nil
-        if let lastSettings, lastSettings.isUpdating {
+        // Reopened as is while Update Now runs, or to show why it failed.
+        if let lastSettings, lastSettings.isUpdating || lastSettings.updateFailure != nil {
             settings = lastSettings
             return
         }
@@ -189,6 +192,9 @@ final class AppModel {
 
     /// "Change Agency (Start Over)": deletes the schedule and saved stops.
     func changeAgency() async {
+        guard !isChangingAgency else { return }
+        isChangingAgency = true
+        defer { isChangingAgency = false }
         problem = nil
         do {
             try await service.reset()

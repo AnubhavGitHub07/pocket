@@ -55,7 +55,11 @@ struct SearchResults: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if map.noResults {
+            if let problem = map.searchProblem {
+                Text(problem)
+                    .foregroundStyle(.secondary)
+                    .padding(16)
+            } else if map.noResults {
                 Text("No stops match “\(map.query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
                     .foregroundStyle(.secondary)
                     .padding(16)
