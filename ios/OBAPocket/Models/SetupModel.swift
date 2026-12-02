@@ -7,7 +7,8 @@ typealias Sleep = @Sendable (Duration) async throws -> Void
 
 let realSleep: Sleep = { try await Task.sleep(for: $0) }
 
-/// Something VoiceOver should say once. `id` tells two of the same apart.
+/// Something VoiceOver should say once. `id` (unique across setups) tells
+/// two of the same apart.
 struct Announcement: Equatable {
     let id: Int
     let text: String
@@ -192,8 +193,13 @@ final class SetupModel {
         steps[kind.rawValue].state = state
     }
 
+    /// Shared by every SetupModel, so a later Update Now's announcement
+    /// never equals an earlier one's and goes unsaid.
+    private static var lastAnnouncementID = 0
+
     private func announce(_ text: String) {
-        announcement = Announcement(id: (announcement?.id ?? 0) + 1, text: text)
+        Self.lastAnnouncementID += 1
+        announcement = Announcement(id: Self.lastAnnouncementID, text: text)
     }
 
     private func freshSteps() -> [Step] {

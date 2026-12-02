@@ -91,7 +91,11 @@ struct FeedFormView: View {
         app.submitFeeds()
         guard let first = FeedForm.Field.allCases.first(where: { errors[$0] != nil }), let message = errors[first] else { return }
         focus = first
-        AccessibilityNotification.Announcement(message).post()
+        // High priority: VoiceOver reading the newly focused field would
+        // otherwise cut the problem off.
+        var spoken = AttributedString(message)
+        spoken.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(spoken).post()
     }
 }
 
