@@ -23,6 +23,7 @@ pub mod screen;
 pub mod store;
 #[cfg(test)]
 mod testutil;
+pub mod text;
 pub mod time;
 
 pub use arrivals::{Arrival, ArrivalFrequency, ArrivalStatus, Query, TimeKind, arrivals};

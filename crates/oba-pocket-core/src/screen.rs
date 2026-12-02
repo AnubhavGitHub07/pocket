@@ -32,6 +32,7 @@ use u8g2_fonts::{FontRenderer, fonts};
 
 use crate::arrivals::round_minutes;
 use crate::display::{Departure, Snapshot};
+use crate::text::{Charset, fold, fold_title};
 use crate::{ArrivalStatus, Index};
 
 /// The FeatherWing panel's size in pixels, landscape.
@@ -448,8 +449,8 @@ fn row(d: &impl Departure, now: i64, tz: Tz, style: TimeStyle) -> Row {
         }
     };
     Row {
-        route: d.route().into(),
-        headsign: d.headsign().into(),
+        route: fold(d.route(), Charset::Latin1),
+        headsign: fold(d.headsign(), Charset::Latin1),
         time,
         alert,
         live: d.is_live(),
@@ -491,7 +492,8 @@ impl Board {
     /// The board for `stops` (name, ID and buses, soonest first) at `now`.
     /// Buses that have already left are dropped: a clock time already past
     /// is no use on a screen that refreshes every few minutes. The rows that
-    /// fit on `panel` are shared out among the stops in turn.
+    /// fit on `panel` are shared out among the stops in turn. Text is folded
+    /// to the fonts' Latin-1.
     pub fn new<D: Departure>(
         stops: &[(&str, &str, &[D])],
         now: i64,
@@ -528,8 +530,8 @@ impl Board {
             .zip(&upcoming)
             .zip(take.iter().zip(&note))
             .map(|(((name, id, _), list), (&n, &noted))| Section {
-                title: (*name).into(),
-                stop_id: (*id).into(),
+                title: fold_title(name, id, Charset::Latin1),
+                stop_id: fold(id, Charset::Latin1),
                 rows: list
                     .iter()
                     .take(n)
@@ -1101,6 +1103,18 @@ mod tests {
         let Ok(()) = m.draw_iter([Pixel(Point::new(1, 0), Role::Alert)]);
         assert_eq!(m.bounding_box().size, Size::new(4, 1));
         assert_eq!((c.get(0, 0), c.get(1, 0)), (Role::Paper, Role::Ink));
+    }
+
+    #[test]
+    fn folds_text_the_fonts_lack() {
+        let a = [arrival("C Line", "Downtown \u{2013} Westlake", 5, None)];
+        let b = board(&[
+            ("Côte\u{2011}Saint\u{2011}Luc", "1", &a),
+            ("新宿駅", "S12", &[]),
+        ]);
+        assert_eq!(b.sections[0].title, "Côte-Saint-Luc");
+        assert_eq!(b.sections[0].rows[0].headsign, "Downtown - Westlake");
+        assert_eq!(b.sections[1].title, "Stop S12");
     }
 
     #[test]

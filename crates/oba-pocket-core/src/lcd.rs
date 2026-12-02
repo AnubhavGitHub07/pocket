@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 
 use crate::ArrivalStatus;
 use crate::display::{Departure, Snapshot};
+use crate::text::{Charset, fold, fold_title};
 
 /// A character display's size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,8 @@ pub type Screen = Vec<String>;
 
 /// Every screen in one cycle at `now`: each stop with its routes in turn,
 /// soonest first, as many per screen as there are rows under the stop's
-/// name, or with a note when nothing's coming. Never empty.
+/// name, or with a note when nothing's coming. Never empty. Text is folded
+/// to ASCII, the LCD's character ROM.
 pub fn screens(snapshot: &Snapshot, now: i64, geometry: Geometry) -> Vec<Screen> {
     let Geometry { cols, rows } = geometry;
     let per_screen = rows.max(2) - 1;
@@ -49,10 +51,11 @@ pub fn screens(snapshot: &Snapshot, now: i64, geometry: Geometry) -> Vec<Screen>
     };
     let mut out = Vec::new();
     for stop in &snapshot.stops {
+        let title = fold_title(&stop.title, &stop.stop_id, Charset::Ascii);
         let upcoming: Vec<_> = stop.buses().filter(|b| b.minutes_away(now) >= 0).collect();
         if upcoming.is_empty() {
             let note = format!("No buses in {}m", snapshot.minutes_after);
-            out.push(screen(&stop.title, &[note]));
+            out.push(screen(&title, &[note]));
             continue;
         }
         // Routes in the order of their next bus.
@@ -73,7 +76,7 @@ pub fn screens(snapshot: &Snapshot, now: i64, geometry: Geometry) -> Vec<Screen>
             })
             .collect();
         for chunk in lines.chunks(per_screen) {
-            out.push(screen(&stop.title, chunk));
+            out.push(screen(&title, chunk));
         }
     }
     if out.is_empty() {
@@ -100,7 +103,7 @@ fn time(b: &impl Departure, now: i64) -> String {
 /// `C  8m 13m 23m`: the route, then as many of its times as fit whole in
 /// `cols`.
 fn line(route: &str, times: impl Iterator<Item = String>, cols: usize) -> String {
-    let route = short_route(route);
+    let route = short_route(&fold(route, Charset::Ascii));
     // A short route still lines up with two-character ones.
     let mut out = format!("{route:<2}");
     for t in times {
@@ -283,6 +286,17 @@ mod tests {
         let s = screens(&p, NOW, Geometry::LCD_1602);
         assert_eq!(s.len(), 2);
         assert_eq!(s[1][1], fit("40 30m", COLS));
+    }
+
+    #[test]
+    fn folds_text_to_ascii() {
+        let p = pages(&[
+            ("Côte\u{2013}Vertu", &[arrival("Ligne\u{A0}2", 3)]),
+            ("新宿駅", &[]),
+        ]);
+        let s = screens(&p, NOW, Geometry::LCD_1602);
+        assert_eq!(s[0], [fit("Cote-Vertu", COLS), fit("Lign 3m", COLS)]);
+        assert_eq!(s[1][0], fit("Stop 1", COLS));
     }
 
     #[test]
