@@ -1,0 +1,217 @@
+//! What the app's screens show: stops and arrivals, ready to display.
+
+use oba_pocket_core::arrivals::{Arrival, round_minutes};
+
+use crate::RealtimeStatus;
+
+/// A stop on the map or in search results.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StopSummary {
+    /// GTFS `stop_id`: pass it to `arrivals`, and save it for My Stops.
+    pub id: String,
+    /// The number on the stop's sign, if it has one.
+    pub code: Option<String>,
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+    /// The way buses at the stop head: `N`, `SW`, …
+    pub direction: Option<String>,
+    /// The short names of every route serving the stop.
+    pub routes: Vec<String>,
+}
+
+impl From<oba_pocket_db::Stop> for StopSummary {
+    fn from(s: oba_pocket_db::Stop) -> Self {
+        StopSummary {
+            id: s.id,
+            code: s.code,
+            name: s.name,
+            lat: s.lat,
+            lon: s.lon,
+            direction: s.direction,
+            routes: s.routes,
+        }
+    }
+}
+
+/// Stops found on the map or by a search.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StopList {
+    pub stops: Vec<StopSummary>,
+    /// More stops matched than were returned: zoom in, or narrow the search.
+    pub limit_exceeded: bool,
+}
+
+/// How a bus is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ArrivalStatus {
+    /// Predicted this many minutes early.
+    Early { minutes: u32 },
+    /// Predicted this many minutes late.
+    Late { minutes: u32 },
+    /// Predicted, and on time (within half a minute).
+    OnTime,
+    /// No prediction: the time is from the schedule.
+    Scheduled,
+    /// No prediction, and the route runs on a headway ("every 10 min"):
+    /// the time is only an estimate.
+    Frequent { every_minutes: u32 },
+    /// The trip is canceled.
+    Canceled,
+    /// The trip runs but won't stop here.
+    Skipped,
+}
+
+/// One bus arriving at (or leaving) a stop.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ArrivalItem {
+    pub trip_id: String,
+    pub route_id: String,
+    /// `route_short_name`, falling back to the long name: `7`, `E Line`.
+    pub route_name: String,
+    /// The route's color as `RRGGBB` hex, if the agency gives one.
+    pub route_color: Option<String>,
+    /// The text color to draw on `route_color`, as `RRGGBB` hex.
+    pub route_text_color: Option<String>,
+    /// Where the bus is going.
+    pub headsign: String,
+    /// Unix time from the schedule.
+    pub scheduled_time: i64,
+    /// Unix time from real-time data, when there is a prediction.
+    pub predicted_time: Option<i64>,
+    /// Whole minutes from now until the bus (predicted if known): 0 or less
+    /// means "now" (negative: it just left).
+    pub minutes_until: i64,
+    pub status: ArrivalStatus,
+}
+
+impl ArrivalItem {
+    pub fn new(a: &Arrival<'_>, now: i64) -> ArrivalItem {
+        ArrivalItem {
+            trip_id: a.trip_id.into(),
+            route_id: a.route_id.into(),
+            route_name: a.route_name.into(),
+            route_color: a.route_color.map(Into::into),
+            route_text_color: a.route_text_color.map(Into::into),
+            headsign: a.headsign.into(),
+            scheduled_time: a.scheduled_time(),
+            predicted_time: a.predicted_time(),
+            minutes_until: a.minutes_away(now),
+            status: status(a),
+        }
+    }
+}
+
+/// The same rules as the CLI's board (`render::status`).
+fn status(a: &Arrival<'_>) -> ArrivalStatus {
+    use oba_pocket_core::ArrivalStatus as Core;
+    match a.status {
+        Core::Canceled => return ArrivalStatus::Canceled,
+        Core::Skipped => return ArrivalStatus::Skipped,
+        Core::Scheduled => {}
+    }
+    let minutes = |m: i64| u32::try_from(m.unsigned_abs()).unwrap_or(u32::MAX);
+    match a.deviation_secs().map(round_minutes) {
+        None if a.is_estimate() => ArrivalStatus::Frequent {
+            every_minutes: a
+                .frequency
+                .map_or(0, |f| minutes(round_minutes(f.headway_secs.into()))),
+        },
+        None => ArrivalStatus::Scheduled,
+        Some(0) => ArrivalStatus::OnTime,
+        Some(m) if m > 0 => ArrivalStatus::Late {
+            minutes: minutes(m),
+        },
+        Some(m) => ArrivalStatus::Early {
+            minutes: minutes(m),
+        },
+    }
+}
+
+/// A stop's next buses.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct StopArrivals {
+    pub stop_id: String,
+    pub stop_name: String,
+    /// Soonest first.
+    pub arrivals: Vec<ArrivalItem>,
+    /// Whether these times include real-time predictions. When it's
+    /// `Unavailable`, every time is from the schedule.
+    pub realtime: RealtimeStatus,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oba_pocket_core::arrivals::{ArrivalFrequency, TimeKind};
+
+    fn arrival(predicted: Option<i64>) -> Arrival<'static> {
+        Arrival {
+            stop_id: "1000",
+            trip_id: "t",
+            route_id: "100",
+            route_name: "7",
+            route_color: Some("FDB71A"),
+            route_text_color: None,
+            headsign: "Rainier Beach",
+            service_date: chrono::NaiveDate::default(),
+            stop_sequence: 1,
+            scheduled_arrival: 1000,
+            scheduled_departure: 1000,
+            predicted_arrival: predicted,
+            predicted_departure: predicted,
+            vehicle_id: None,
+            stops_away: None,
+            status: oba_pocket_core::ArrivalStatus::Scheduled,
+            kind: TimeKind::Departure,
+            frequency: None,
+        }
+    }
+
+    #[test]
+    fn statuses() {
+        assert_eq!(status(&arrival(None)), ArrivalStatus::Scheduled);
+        assert_eq!(status(&arrival(Some(1020))), ArrivalStatus::OnTime);
+        assert_eq!(
+            status(&arrival(Some(1180))),
+            ArrivalStatus::Late { minutes: 3 }
+        );
+        assert_eq!(
+            status(&arrival(Some(880))),
+            ArrivalStatus::Early { minutes: 2 }
+        );
+        let canceled = Arrival {
+            status: oba_pocket_core::ArrivalStatus::Canceled,
+            ..arrival(Some(1180))
+        };
+        assert_eq!(status(&canceled), ArrivalStatus::Canceled);
+        let skipped = Arrival {
+            status: oba_pocket_core::ArrivalStatus::Skipped,
+            ..arrival(None)
+        };
+        assert_eq!(status(&skipped), ArrivalStatus::Skipped);
+        let frequent = Arrival {
+            frequency: Some(ArrivalFrequency {
+                headway_secs: 600,
+                exact_times: false,
+                start_secs: 0,
+            }),
+            ..arrival(None)
+        };
+        assert_eq!(
+            status(&frequent),
+            ArrivalStatus::Frequent { every_minutes: 10 }
+        );
+    }
+
+    #[test]
+    fn items_count_minutes_from_now() {
+        let item = ArrivalItem::new(&arrival(Some(1180)), 1000);
+        assert_eq!(item.minutes_until, 3);
+        assert_eq!(item.scheduled_time, 1000);
+        assert_eq!(item.predicted_time, Some(1180));
+        assert_eq!(item.route_color.as_deref(), Some("FDB71A"));
+        // A bus that just left.
+        assert_eq!(ArrivalItem::new(&arrival(None), 1100).minutes_until, -2);
+    }
+}

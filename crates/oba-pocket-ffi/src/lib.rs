@@ -1,0 +1,30 @@
+//! OneBusAway Pocket for phones: the stop map, arrivals, and setup, behind
+//! a [UniFFI](https://mozilla.github.io/uniffi-rs/) interface for Swift
+//! (and, later, Kotlin).
+//!
+//! The app holds one [`Pocket`] for its data directory. Setup downloads the
+//! agency's static GTFS zip and imports it with `oba-pocket-db`; arrivals
+//! build a compact index for the tapped stop and run the core's engine on
+//! it, with GTFS-Realtime Trip Updates when the agency publishes them.
+//!
+//! Everything here is plain Rust, tested without UniFFI; the `uniffi`
+//! attributes only describe it to the bindings generator.
+// UniFFI's generated scaffolding is `extern "C"` glue built on unsafe code.
+#![allow(unsafe_code)]
+
+uniffi::setup_scaffolding!();
+
+mod config;
+mod error;
+mod net;
+mod pocket;
+mod realtime;
+mod setup;
+#[cfg(test)]
+mod testutil;
+mod view;
+
+pub use config::{FeedConfig, Header, RealtimeCheck, RealtimeStatus, seattle_preset};
+pub use error::PocketError;
+pub use pocket::{FeedStatus, MapRegion, Pocket, SetupListener, SetupProgress};
+pub use view::{ArrivalItem, ArrivalStatus, StopArrivals, StopList, StopSummary};

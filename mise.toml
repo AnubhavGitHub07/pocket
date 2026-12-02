@@ -41,6 +41,16 @@ fi
 [ -f crates/oba-pocket-esp32/cfg.toml ] || cp crates/oba-pocket-esp32/cfg.example.toml crates/oba-pocket-esp32/cfg.toml
 """
 
+[tasks.ios-xcframework]
+description = "Build ios/OBAPocketCore (the Rust core as an XCFramework, plus Swift bindings) for the iPhone app. macOS with Xcode only."
+run = "scripts/build-xcframework.sh"
+
+[tasks.ios-test]
+description = "Build ios/OBAPocketCore and run its Swift smoke tests on this Mac"
+depends = ["ios-xcframework"]
+dir = "ios/OBAPocketCore"
+run = "swift test"
+
 [tasks.ci]
 description = "Everything CI runs"
 depends = ["fmt", "lint", "test", "nostd", "deny", "deny-firmware"]

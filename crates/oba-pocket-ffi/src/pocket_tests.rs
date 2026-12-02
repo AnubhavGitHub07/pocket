@@ -1,0 +1,494 @@
+use std::time::Duration;
+
+use super::*;
+use crate::ArrivalStatus;
+use crate::testutil::{MONDAY_2PM, Reply, Server, gtfs_zip, gtfs_zip_file, trip_updates};
+
+/// Records every progress report.
+#[derive(Debug, Default)]
+struct Recorder {
+    seen: Mutex<Vec<SetupProgress>>,
+}
+
+impl SetupListener for Recorder {
+    fn on_progress(&self, progress: SetupProgress) {
+        lock(&self.seen).push(progress);
+    }
+}
+
+impl Recorder {
+    fn seen(&self) -> Vec<SetupProgress> {
+        lock(&self.seen).clone()
+    }
+}
+
+/// Calls a closure on each report.
+struct OnProgress<F>(F);
+
+impl<F: Fn(&SetupProgress) + Send + Sync> SetupListener for OnProgress<F> {
+    fn on_progress(&self, progress: SetupProgress) {
+        (self.0)(&progress)
+    }
+}
+
+impl<F> std::fmt::Debug for OnProgress<F> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OnProgress")
+    }
+}
+
+fn open(dir: &tempfile::TempDir) -> Arc<Pocket> {
+    Pocket::new(dir.path().join("data").to_str().unwrap().into()).unwrap()
+}
+
+fn file_config(dir: &tempfile::TempDir) -> FeedConfig {
+    FeedConfig {
+        static_url: format!("file://{}", gtfs_zip_file(dir.path()).display()),
+        trip_updates_url: None,
+        vehicle_positions_url: None,
+        headers: Vec::new(),
+    }
+}
+
+/// A server with the fixture feed and its trip updates.
+fn feed_server() -> (Server, FeedConfig) {
+    let server = Server::start();
+    server.reply("/gtfs.zip", Reply::ok(gtfs_zip()));
+    server.reply("/tu.pb", Reply::ok(trip_updates()));
+    let config = FeedConfig {
+        static_url: server.url("/gtfs.zip"),
+        trip_updates_url: Some(server.url("/tu.pb")),
+        vehicle_positions_url: None,
+        headers: vec![crate::Header {
+            name: "X-Api-Key".into(),
+            value: "k".into(),
+        }],
+    };
+    (server, config)
+}
+
+fn quiet() -> Arc<dyn SetupListener> {
+    Arc::new(Recorder::default())
+}
+
+#[test]
+fn starts_not_set_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    assert!(!pocket.is_set_up());
+    assert_eq!(pocket.saved_config(), None);
+    assert!(matches!(pocket.feed_status(), Err(PocketError::NotSetUp)));
+    assert!(matches!(
+        pocket.arrivals("1000".into(), MONDAY_2PM, 35),
+        Err(PocketError::NotSetUp)
+    ));
+    assert!(matches!(
+        pocket.stops_in_bounds(47.0, 48.0, -123.0, -122.0, 10),
+        Err(PocketError::NotSetUp)
+    ));
+}
+
+#[test]
+fn sets_up_from_a_file_reporting_each_step() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let recorder = Arc::new(Recorder::default());
+    let status = pocket.setup(file_config(&dir), recorder.clone()).unwrap();
+    assert!(pocket.is_set_up());
+    assert_eq!(status.agency_name.as_deref(), Some("Metro Transit"));
+    assert_eq!(status.timezone, "America/Los_Angeles");
+    assert!(status.stop_count > 0);
+    assert!(status.storage_bytes > 0);
+    assert_eq!(
+        status.last_realtime.map(|c| c.status),
+        Some(RealtimeStatus::NotConfigured)
+    );
+
+    let seen = recorder.seen();
+    assert!(
+        matches!(seen[0], SetupProgress::Downloading { bytes, total_bytes: Some(t) } if bytes == t)
+    );
+    assert!(matches!(seen[1], SetupProgress::Building { .. }));
+    let tail = &seen[seen.len() - 3..];
+    assert_eq!(
+        tail,
+        [
+            SetupProgress::Built {
+                stops: status.stop_count
+            },
+            SetupProgress::CheckingRealtime,
+            SetupProgress::RealtimeChecked {
+                status: RealtimeStatus::NotConfigured
+            },
+        ]
+    );
+}
+
+#[test]
+fn sets_up_over_http_with_realtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, config) = feed_server();
+    let pocket = open(&dir);
+    let recorder = Arc::new(Recorder::default());
+    let status = pocket.setup(config, recorder.clone()).unwrap();
+    assert_eq!(
+        status.last_realtime.map(|c| c.status),
+        Some(RealtimeStatus::Available)
+    );
+    let size = gtfs_zip().len() as u64;
+    assert!(recorder.seen().contains(&SetupProgress::Downloading {
+        bytes: size,
+        total_bytes: Some(size)
+    }));
+    // The API key went with every request.
+    let requests = lock(&server.requests);
+    assert!(
+        requests
+            .iter()
+            .all(|(_, h)| h.contains(&"x-api-key: k".into()))
+    );
+    drop(requests);
+    // The download is gone once imported.
+    let left: Vec<_> = std::fs::read_dir(dir.path().join("data"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(!left.iter().any(|n| n.contains("zip")), "{left:?}");
+}
+
+#[test]
+fn arrivals_use_realtime_and_cache_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, config) = feed_server();
+    let pocket = open(&dir);
+    pocket.setup(config, quiet()).unwrap();
+    let hits_after_setup = server.hits("/tu.pb");
+
+    let board = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    assert_eq!(board.stop_name, "3rd Ave & Pike St");
+    assert_eq!(board.realtime, RealtimeStatus::Available);
+    let e1 = board.arrivals.iter().find(|a| a.trip_id == "E-1").unwrap();
+    assert_eq!(e1.route_name, "E Line");
+    assert_eq!(e1.route_color.as_deref(), Some("BE0000"));
+    assert_eq!(e1.status, ArrivalStatus::Late { minutes: 3 });
+    assert_eq!(e1.predicted_time, Some(e1.scheduled_time + 180));
+    assert_eq!(e1.minutes_until, 11);
+    let r7 = board.arrivals.iter().find(|a| a.trip_id == "7-1").unwrap();
+    assert_eq!(r7.status, ArrivalStatus::Canceled);
+    // Soonest first.
+    let times: Vec<i64> = board.arrivals.iter().map(|a| a.minutes_until).collect();
+    assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
+
+    // Setup's check is reused, and within 30 seconds the feed isn't fetched
+    // again.
+    pocket.arrivals("1001".into(), MONDAY_2PM, 35).unwrap();
+    pocket
+        .arrivals_for_stops(vec!["1000".into(), "1001".into()], MONDAY_2PM, 35)
+        .unwrap();
+    assert_eq!(server.hits("/tu.pb"), hits_after_setup);
+    // Once the cached copy expires, it is.
+    lock(&pocket.realtime).clear();
+    pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    assert_eq!(server.hits("/tu.pb"), hits_after_setup + 1);
+}
+
+#[test]
+fn a_realtime_failure_falls_back_to_the_schedule() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, config) = feed_server();
+    let pocket = open(&dir);
+    pocket.setup(config, quiet()).unwrap();
+    server.reply("/tu.pb", Reply::status(503));
+    // As if setup's fetch were over 30 seconds old.
+    lock(&pocket.realtime).clear();
+
+    let board = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    let RealtimeStatus::Unavailable { message } = &board.realtime else {
+        panic!("{:?}", board.realtime);
+    };
+    assert!(message.contains("503"), "{message}");
+    let e1 = board.arrivals.iter().find(|a| a.trip_id == "E-1").unwrap();
+    assert_eq!(e1.status, ArrivalStatus::Scheduled);
+    assert_eq!(e1.predicted_time, None);
+    // Settings shows the failed fetch.
+    let last = pocket.feed_status().unwrap().last_realtime.unwrap();
+    assert!(matches!(last.status, RealtimeStatus::Unavailable { .. }));
+}
+
+#[test]
+fn setup_succeeds_when_realtime_is_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, config) = feed_server();
+    server.reply("/tu.pb", Reply::status(500));
+    let pocket = open(&dir);
+    let status = pocket.setup(config, quiet()).unwrap();
+    assert!(matches!(
+        status.last_realtime.unwrap().status,
+        RealtimeStatus::Unavailable { .. }
+    ));
+    assert!(pocket.is_set_up());
+}
+
+#[test]
+fn setup_is_remembered_across_launches() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, config) = feed_server();
+    open(&dir).setup(config.clone(), quiet()).unwrap();
+
+    let pocket = open(&dir);
+    assert!(pocket.is_set_up());
+    assert_eq!(pocket.saved_config(), Some(config));
+    assert_eq!(
+        pocket.feed_status().unwrap().last_realtime.unwrap().status,
+        RealtimeStatus::Available
+    );
+    assert!(
+        !pocket
+            .search_stops("pike".into(), 5)
+            .unwrap()
+            .stops
+            .is_empty()
+    );
+}
+
+#[test]
+fn bad_links_fail_with_rider_messages_and_keep_the_previous_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let good = file_config(&dir);
+    pocket.setup(good.clone(), quiet()).unwrap();
+
+    let server = Server::start();
+    server.reply("/page", Reply::ok(b"<html>Hello</html>".to_vec()));
+    let try_link = |link: String| {
+        let config = FeedConfig {
+            static_url: link,
+            ..good.clone()
+        };
+        pocket.setup(config, quiet()).unwrap_err()
+    };
+    assert!(matches!(
+        try_link("metro.example.com/gtfs.zip".into()),
+        PocketError::InvalidUrl { .. }
+    ));
+    assert!(matches!(
+        try_link(server.url("/missing")),
+        PocketError::ServerError { status: 404 }
+    ));
+    assert!(matches!(
+        try_link(server.url("/page")),
+        PocketError::NotAGtfsZip
+    ));
+    assert!(matches!(
+        try_link("http://127.0.0.1:9/gtfs.zip".into()),
+        PocketError::Offline { .. }
+    ));
+    let bad_realtime = FeedConfig {
+        trip_updates_url: Some("not a link".into()),
+        ..good.clone()
+    };
+    assert!(matches!(
+        pocket.setup(bad_realtime, quiet()),
+        Err(PocketError::InvalidUrl { .. })
+    ));
+
+    assert!(pocket.is_set_up());
+    assert_eq!(pocket.saved_config(), Some(good));
+    assert!(pocket.arrivals("1000".into(), MONDAY_2PM, 35).is_ok());
+}
+
+#[test]
+fn cancel_stops_a_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start();
+    // 40 pieces, 50 ms apart: two seconds, if not canceled.
+    let mut big = gtfs_zip();
+    big.resize(4 * 1024 * 1024, 0);
+    server.reply("/gtfs.zip", Reply::slow(big, 40, Duration::from_millis(50)));
+    let pocket = open(&dir);
+    let canceler = Arc::clone(&pocket);
+    let listener = Arc::new(OnProgress(move |p: &SetupProgress| {
+        if matches!(p, SetupProgress::Downloading { bytes, .. } if *bytes > 0) {
+            canceler.cancel_setup();
+        }
+    }));
+    let config = FeedConfig {
+        static_url: server.url("/gtfs.zip"),
+        ..file_config(&dir)
+    };
+    let started = Instant::now();
+    let result = pocket.setup(config, listener);
+    assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
+    assert!(started.elapsed() < Duration::from_millis(1500));
+    assert!(!pocket.is_set_up());
+    assert!(!dir.path().join("data").join(DOWNLOAD_FILE).exists());
+
+    // Canceling doesn't stick: the next setup runs.
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    assert!(pocket.is_set_up());
+}
+
+#[test]
+fn cancel_from_another_thread_stops_building_the_map() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let canceler = Arc::clone(&pocket);
+    let listener = Arc::new(OnProgress(move |p: &SetupProgress| {
+        if matches!(p, SetupProgress::Building { .. }) {
+            let c = Arc::clone(&canceler);
+            std::thread::spawn(move || c.cancel_setup()).join().unwrap();
+        }
+    }));
+    let result = pocket.setup(file_config(&dir), listener);
+    assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
+    assert!(!pocket.is_set_up());
+}
+
+#[test]
+fn reset_forgets_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    pocket.reset().unwrap();
+    assert!(!pocket.is_set_up());
+    assert_eq!(pocket.saved_config(), None);
+    let data = dir.path().join("data");
+    assert_eq!(std::fs::read_dir(&data).unwrap().count(), 0);
+    assert!(!open(&dir).is_set_up());
+}
+
+#[test]
+fn finds_stops_on_the_map_and_by_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+
+    let region = pocket.map_region().unwrap().unwrap();
+    assert!(region.lat_span > 0.0 && region.lon_span > 0.0);
+    assert!((47.0..48.0).contains(&region.center_lat));
+
+    // Downtown: Pike, Pine, and Union.
+    let downtown = pocket
+        .stops_in_bounds(47.605, 47.615, -122.345, -122.33, 100)
+        .unwrap();
+    let ids: Vec<&str> = downtown.stops.iter().map(|s| s.id.as_str()).collect();
+    assert!(ids.contains(&"1000") && ids.contains(&"1001"), "{ids:?}");
+    assert!(!downtown.limit_exceeded);
+    let pike = downtown.stops.iter().find(|s| s.id == "1000").unwrap();
+    assert_eq!(pike.direction.as_deref(), Some("N"));
+    assert!(!pike.routes.is_empty());
+    let capped = pocket
+        .stops_in_bounds(47.605, 47.615, -122.345, -122.33, 1)
+        .unwrap();
+    assert_eq!(capped.stops.len(), 1);
+    assert!(capped.limit_exceeded);
+
+    let found = pocket.search_stops("3rd ave".into(), 1).unwrap();
+    assert_eq!(found.stops.len(), 1);
+    assert!(found.limit_exceeded);
+    let exact = pocket.search_stops("1001".into(), 5).unwrap();
+    assert_eq!(exact.stops[0].id, "1001");
+
+    assert_eq!(pocket.stop("1000".into()).unwrap().unwrap().name, pike.name);
+    assert_eq!(pocket.stop("nope".into()).unwrap(), None);
+}
+
+#[test]
+fn unknown_stops() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    assert!(matches!(
+        pocket.arrivals("nope".into(), MONDAY_2PM, 35),
+        Err(PocketError::UnknownStop { stop_id }) if stop_id == "nope"
+    ));
+    // My Stops: a stop gone from the schedule is left out.
+    let boards = pocket
+        .arrivals_for_stops(
+            vec!["nope".into(), "1001".into(), "1000".into(), "1001".into()],
+            MONDAY_2PM,
+            35,
+        )
+        .unwrap();
+    // In the order asked, each once.
+    let ids: Vec<&str> = boards.iter().map(|b| b.stop_id.as_str()).collect();
+    assert_eq!(ids, ["1001", "1000"]);
+    assert_eq!(boards[1].stop_name, "3rd Ave & Pike St");
+    assert_eq!(boards[0].realtime, RealtimeStatus::NotConfigured);
+    // The same buses as asking for the stop alone.
+    let alone = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    assert_eq!(boards[1], alone);
+    assert!(
+        pocket
+            .arrivals_for_stops(vec!["nope".into()], MONDAY_2PM, 35)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn updating_the_schedule_swaps_in_the_new_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let config = file_config(&dir);
+    let first = pocket.setup(config.clone(), quiet()).unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    let second = pocket.setup(config, quiet()).unwrap();
+    assert!(second.imported_at > first.imported_at);
+    assert_eq!(
+        pocket.feed_status().unwrap().imported_at,
+        second.imported_at
+    );
+}
+
+#[test]
+fn cancel_stops_a_setup_still_waiting_for_another() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let config = file_config(&dir);
+    // Another setup holds the lock.
+    let held = lock(&pocket.setup_lock);
+    let waiting = {
+        let pocket = Arc::clone(&pocket);
+        std::thread::spawn(move || pocket.setup(config, quiet()))
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    pocket.cancel_setup();
+    drop(held);
+    let result = waiting.join().unwrap();
+    assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
+    assert!(!pocket.is_set_up());
+}
+
+#[test]
+fn a_schedule_the_links_were_not_saved_with_is_set_up_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    // As if a later setup imported its schedule but couldn't save its links.
+    let mut state = State::load(&dir.path().join("data")).unwrap();
+    state.source_hash = Some("another schedule".into());
+    state.save(&dir.path().join("data")).unwrap();
+
+    let relaunched = open(&dir);
+    assert!(!relaunched.is_set_up());
+    assert_eq!(relaunched.saved_config(), Some(state.config));
+}
+
+#[test]
+fn blank_optional_links_mean_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let config = FeedConfig {
+        trip_updates_url: Some(" ".into()),
+        vehicle_positions_url: Some(String::new()),
+        ..file_config(&dir)
+    };
+    let status = pocket.setup(config, quiet()).unwrap();
+    assert_eq!(status.config.trip_updates_url, None);
+    assert_eq!(status.config.vehicle_positions_url, None);
+    assert_eq!(
+        status.last_realtime.unwrap().status,
+        RealtimeStatus::NotConfigured
+    );
+}

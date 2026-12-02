@@ -1,0 +1,552 @@
+//! [`Pocket`]: the app's one object, owning its data directory.
+//!
+//! The data directory holds:
+//!
+//! - `feed.sqlite`: the imported feed (`oba-pocket-db`), for the map,
+//!   search, and arrivals.
+//! - `state.json`: the feed links and setup's real-time check. Written once
+//!   setup succeeds: with the database, it means the app is set up.
+//! - `schedule.zip.part`: the schedule while it downloads; deleted once
+//!   imported.
+//! - `feed.sqlite.importing`: the database while it's built; renamed over
+//!   `feed.sqlite` once complete.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use oba_pocket_core::arrivals::Query;
+use oba_pocket_core::{Index, Realtime, StopFilter};
+use oba_pocket_db::{Bounds, FeedDb};
+
+use crate::config::State;
+use crate::net::{self, Source, Timeout};
+use crate::view::{ArrivalItem, StopArrivals, StopList, StopSummary};
+use crate::{FeedConfig, PocketError, RealtimeCheck, RealtimeStatus, realtime, setup};
+
+const DB_FILE: &str = "feed.sqlite";
+const DOWNLOAD_FILE: &str = "schedule.zip.part";
+/// Where `oba_pocket_db::import` builds `DB_FILE`.
+const IMPORTING_FILE: &str = "feed.sqlite.importing";
+
+/// Told how setup is going. Called on the thread running `setup`.
+#[uniffi::export(with_foreign)]
+pub trait SetupListener: Send + Sync {
+    fn on_progress(&self, progress: SetupProgress);
+}
+
+/// One step of setup ("Building your map").
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum SetupProgress {
+    /// Downloading the schedule: `bytes` so far, of `total_bytes` if the
+    /// server said.
+    Downloading {
+        bytes: u64,
+        total_bytes: Option<u64>,
+    },
+    /// Building the stop map: `fraction` from 0.0 to 1.0.
+    Building { fraction: f64 },
+    /// The stop map is built, with this many stops.
+    Built { stops: u64 },
+    /// Checking the real-time feed.
+    CheckingRealtime,
+    /// The real-time check is done.
+    RealtimeChecked { status: RealtimeStatus },
+}
+
+/// Settings' feed status.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct FeedStatus {
+    pub config: FeedConfig,
+    /// The agency, as it names itself: `Metro Transit`.
+    pub agency_name: Option<String>,
+    /// The agency's timezone, e.g. `America/Los_Angeles`: show times in it.
+    pub timezone: String,
+    /// Unix time the schedule was last imported ("Schedule updated").
+    pub imported_at: i64,
+    pub stop_count: u64,
+    pub route_count: u64,
+    /// Bytes used by the data directory ("Storage used").
+    pub storage_bytes: u64,
+    /// The last real-time fetch: the latest since launch, else setup's.
+    pub last_realtime: Option<RealtimeCheck>,
+}
+
+/// Where the map starts: the area the agency's stops cover.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct MapRegion {
+    pub center_lat: f64,
+    pub center_lon: f64,
+    /// Degrees of latitude the stops span.
+    pub lat_span: f64,
+    /// Degrees of longitude the stops span.
+    pub lon_span: f64,
+}
+
+/// OneBusAway Pocket's data: the stop map, arrivals, and setup.
+///
+/// Thread-safe: share one per data directory. Every method blocks (on disk
+/// or network) and should run off the main thread. Queries can run while
+/// `setup` updates the schedule: they read the previous schedule until the
+/// new one is ready.
+#[derive(Debug, uniffi::Object)]
+pub struct Pocket {
+    dir: PathBuf,
+    db: Mutex<Option<FeedDb>>,
+    state: Mutex<Option<State>>,
+    /// Held for the whole of `setup` and `reset`: one at a time.
+    setup_lock: Mutex<()>,
+    /// Counts calls to `cancel_setup`: a setup stops once it changes from
+    /// what it was when that setup was called.
+    cancels: AtomicU64,
+    realtime: Mutex<realtime::Cache>,
+}
+
+/// Locks `m`, carrying on if another thread panicked holding it: every
+/// value behind these locks is valid between statements.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+#[uniffi::export]
+impl Pocket {
+    /// Opens the app's data in `data_dir` (a directory of its own, created
+    /// if missing), picking up a previous setup.
+    #[uniffi::constructor]
+    pub fn new(data_dir: String) -> Result<Arc<Pocket>, PocketError> {
+        let dir = PathBuf::from(data_dir);
+        std::fs::create_dir_all(&dir)?;
+        // Left by a setup the app was killed during: only taking up space.
+        for leftover in [DOWNLOAD_FILE, IMPORTING_FILE] {
+            let _ = std::fs::remove_file(dir.join(leftover));
+        }
+        let state = State::load(&dir);
+        // A database from an older app version can't be read, and one that
+        // isn't the schedule the links were saved with (a setup failed after
+        // its import) doesn't match them: set up again.
+        let db = state.as_ref().and_then(|s| {
+            FeedDb::open(&dir.join(DB_FILE)).ok().filter(|db| {
+                s.source_hash
+                    .as_ref()
+                    .is_none_or(|hash| *hash == db.meta().source_hash)
+            })
+        });
+        Ok(Arc::new(Pocket {
+            dir,
+            db: Mutex::new(db),
+            state: Mutex::new(state),
+            setup_lock: Mutex::new(()),
+            cancels: AtomicU64::new(0),
+            realtime: Mutex::default(),
+        }))
+    }
+
+    /// True once setup has succeeded: the map and arrivals are ready.
+    pub fn is_set_up(&self) -> bool {
+        lock(&self.db).is_some() && lock(&self.state).is_some()
+    }
+
+    /// The feed links last set up, even if the schedule must be built again
+    /// (after an app update changed its format, say).
+    pub fn saved_config(&self) -> Option<FeedConfig> {
+        lock(&self.state).as_ref().map(|s| s.config.clone())
+    }
+
+    /// Sets up `config`'s agency: downloads the schedule, builds the stop
+    /// map, and checks real-time, telling `listener` how it's going. Also
+    /// how to update the schedule ("Update Now"), with the saved config.
+    ///
+    /// Blocks until done; one setup runs at a time (a second call waits).
+    /// [`cancel_setup`](Self::cancel_setup) stops it with
+    /// [`PocketError::Canceled`]. A failed or canceled setup leaves the
+    /// previous agency and schedule as they were, with one exception: if
+    /// saving fails (a full disk) or the app is killed in the moment
+    /// between the new schedule replacing the old and its links being
+    /// saved, the next launch isn't set up, and
+    /// [`saved_config`](Self::saved_config) has the previous links to set
+    /// up again with.
+    pub fn setup(
+        &self,
+        config: FeedConfig,
+        listener: Arc<dyn SetupListener>,
+    ) -> Result<FeedStatus, PocketError> {
+        // Read before waiting for another setup, so a cancel made while
+        // this one waits stops it too.
+        let cancels = self.cancels.load(Ordering::SeqCst);
+        let canceled = || self.cancels.load(Ordering::SeqCst) != cancels;
+        let _one_at_a_time = lock(&self.setup_lock);
+        // Canceled while waiting: don't start a download that can't be
+        // interrupted until the server answers.
+        if canceled() {
+            return Err(PocketError::Canceled);
+        }
+        // A blank optional link (an empty text field) means none.
+        let blank_is_none = |link: Option<String>| link.filter(|l| !l.trim().is_empty());
+        let config = FeedConfig {
+            trip_updates_url: blank_is_none(config.trip_updates_url),
+            vehicle_positions_url: blank_is_none(config.vehicle_positions_url),
+            ..config
+        };
+        let source = Source::parse(&config.static_url)?;
+        for link in [&config.trip_updates_url, &config.vehicle_positions_url]
+            .into_iter()
+            .flatten()
+        {
+            Source::parse(link)?;
+        }
+        std::fs::create_dir_all(&self.dir)?;
+
+        let (zip, downloaded) = match source {
+            Source::File(path) => {
+                let size = std::fs::metadata(&path)
+                    .map_err(|e| PocketError::Storage {
+                        detail: format!("{}: {e}", path.display()),
+                    })?
+                    .len();
+                listener.on_progress(SetupProgress::Downloading {
+                    bytes: size,
+                    total_bytes: Some(size),
+                });
+                (path, false)
+            }
+            Source::Http(_) => {
+                let dest = self.dir.join(DOWNLOAD_FILE);
+                let body = net::open(&source, &config.headers, Timeout::Download)?;
+                setup::download(body, &dest, &canceled, |bytes, total_bytes| {
+                    listener.on_progress(SetupProgress::Downloading { bytes, total_bytes });
+                })?;
+                (dest, true)
+            }
+        };
+        let imported = setup::import(&zip, &self.dir.join(DB_FILE), &canceled, |fraction| {
+            listener.on_progress(SetupProgress::Building { fraction });
+        });
+        if downloaded {
+            let _ = std::fs::remove_file(&zip);
+        }
+        let meta = imported?;
+        listener.on_progress(SetupProgress::Built { stops: meta.stops });
+        // From here the new schedule is in place: finish setting it up even
+        // if canceled, so the saved links always match the schedule. Queries
+        // keep the previous schedule and links until both are swapped below.
+        let db = FeedDb::open(&self.dir.join(DB_FILE))?;
+        // Save the new links before the real-time check (up to 20 s), so an
+        // app killed during it doesn't relaunch with the new schedule and
+        // the previous agency's links.
+        let source_hash = Some(db.meta().source_hash.clone());
+        State {
+            config: config.clone(),
+            last_realtime: None,
+            source_hash: source_hash.clone(),
+        }
+        .save(&self.dir)?;
+
+        listener.on_progress(SetupProgress::CheckingRealtime);
+        let status = match &config.trip_updates_url {
+            None => {
+                lock(&self.realtime).clear();
+                RealtimeStatus::NotConfigured
+            }
+            Some(link) => {
+                let fetched = realtime::fetch(link, &config.headers)
+                    .map_err(|e| e.to_string())
+                    .and_then(|bytes| {
+                        realtime::validate(&bytes)?;
+                        Ok(Arc::from(bytes))
+                    });
+                let status = realtime::status(&fetched);
+                // The first arrivals after setup use this fetch.
+                lock(&self.realtime).put(link, Instant::now(), fetched);
+                status
+            }
+        };
+        listener.on_progress(SetupProgress::RealtimeChecked {
+            status: status.clone(),
+        });
+        let state = State {
+            config,
+            last_realtime: Some(RealtimeCheck {
+                checked_at: unix_now(),
+                status,
+            }),
+            source_hash,
+        };
+        // The new links are already saved; failing to add the real-time
+        // check to them mustn't leave the previous schedule in memory and
+        // the new one on disk.
+        let _ = state.save(&self.dir);
+        {
+            let mut db_slot = lock(&self.db);
+            *db_slot = Some(db);
+            *lock(&self.state) = Some(state);
+        }
+        self.feed_status()
+    }
+
+    /// Stops every setup running or waiting to run (each returns
+    /// [`PocketError::Canceled`]); setups called afterwards run as usual.
+    /// A setup already past building the map finishes.
+    pub fn cancel_setup(&self) {
+        self.cancels.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The agency and schedule, for Settings.
+    pub fn feed_status(&self) -> Result<FeedStatus, PocketError> {
+        let State {
+            config,
+            last_realtime,
+            ..
+        } = lock(&self.state).clone().ok_or(PocketError::NotSetUp)?;
+        // The name is only a label: failing to read it mustn't fail setup,
+        // which returns this once the new schedule is saved.
+        let (meta, agency_name) =
+            self.with_db(|db| Ok((db.meta().clone(), db.agency_name().unwrap_or(None))))?;
+        Ok(FeedStatus {
+            config,
+            agency_name,
+            timezone: meta.timezone,
+            imported_at: meta.imported_at,
+            stop_count: meta.stops,
+            route_count: meta.routes,
+            storage_bytes: dir_size(&self.dir),
+            last_realtime,
+        })
+    }
+
+    /// Where to start the map, or `None` if no stop has coordinates.
+    pub fn map_region(&self) -> Result<Option<MapRegion>, PocketError> {
+        self.with_db(|db| {
+            Ok(db.meta().bounds.map(|b| MapRegion {
+                center_lat: (b.min_lat + b.max_lat) / 2.0,
+                center_lon: (b.min_lon + b.max_lon) / 2.0,
+                lat_span: b.max_lat - b.min_lat,
+                lon_span: b.max_lon - b.min_lon,
+            }))
+        })
+    }
+
+    /// Up to `max_count` stops in the map's viewport. When more are in it,
+    /// a stable sample spread across it is returned (so panning doesn't
+    /// reshuffle pins) and `limit_exceeded` is set.
+    pub fn stops_in_bounds(
+        &self,
+        min_lat: f64,
+        max_lat: f64,
+        min_lon: f64,
+        max_lon: f64,
+        max_count: u32,
+    ) -> Result<StopList, PocketError> {
+        let bounds = Bounds {
+            min_lat,
+            max_lat,
+            min_lon,
+            max_lon,
+        };
+        let found = self.with_db(|db| Ok(db.stops_in_bounds(bounds, max_count as usize)?))?;
+        Ok(StopList {
+            stops: found.stops.into_iter().map(Into::into).collect(),
+            limit_exceeded: found.limit_exceeded,
+        })
+    }
+
+    /// Stops whose name contains `query`, or whose number starts with it:
+    /// exact numbers first. At most `limit`.
+    pub fn search_stops(&self, query: String, limit: u32) -> Result<StopList, PocketError> {
+        let limit = limit as usize;
+        // One more than asked, to know whether there are more.
+        let mut stops = self.with_db(|db| Ok(db.search_stops(&query, limit.saturating_add(1))?))?;
+        let limit_exceeded = stops.len() > limit;
+        stops.truncate(limit);
+        Ok(StopList {
+            stops: stops.into_iter().map(Into::into).collect(),
+            limit_exceeded,
+        })
+    }
+
+    /// One stop, or `None` if it's not in the schedule (any more).
+    pub fn stop(&self, stop_id: String) -> Result<Option<StopSummary>, PocketError> {
+        Ok(self.with_db(|db| Ok(db.stop(&stop_id)?))?.map(Into::into))
+    }
+
+    /// The buses at `stop_id` from 5 minutes before `now_unix` (as
+    /// OneBusAway shows buses that just left) to `window_minutes` after, soonest first, with real-time
+    /// predictions when the feed has them. A real-time failure never fails
+    /// this: the times fall back to the schedule and `realtime` says why.
+    pub fn arrivals(
+        &self,
+        stop_id: String,
+        now_unix: i64,
+        window_minutes: u32,
+    ) -> Result<StopArrivals, PocketError> {
+        let index = self.with_db(|db| Ok(db.index_for_stop(&stop_id)?))?;
+        let mut boards = self.boards(&index, &[stop_id], now_unix, window_minutes);
+        Ok(boards.remove(0))
+    }
+
+    /// [`arrivals`](Self::arrivals) for several stops (My Stops, the
+    /// widget), fetching real-time once. Stops no longer in the schedule
+    /// are left out.
+    pub fn arrivals_for_stops(
+        &self,
+        stop_ids: Vec<String>,
+        now_unix: i64,
+        window_minutes: u32,
+    ) -> Result<Vec<StopArrivals>, PocketError> {
+        // One index for every stop still in the schedule, each once.
+        let mut known: Vec<String> = Vec::new();
+        let index = self.with_db(|db| {
+            for id in stop_ids {
+                if !known.contains(&id) && db.stop(&id)?.is_some() {
+                    known.push(id);
+                }
+            }
+            let filters: Vec<StopFilter> = known
+                .iter()
+                .map(|id| StopFilter {
+                    stop_id: id.clone(),
+                    routes: Vec::new(),
+                    title: None,
+                })
+                .collect();
+            Ok((!filters.is_empty())
+                .then(|| db.index_for_stops(&filters))
+                .transpose()?)
+        })?;
+        Ok(match index {
+            Some(index) => self.boards(&index, &known, now_unix, window_minutes),
+            None => Vec::new(),
+        })
+    }
+
+    /// Deletes everything (Change Agency): cancels any setup, then empties
+    /// the data directory. Afterwards the app isn't set up.
+    pub fn reset(&self) -> Result<(), PocketError> {
+        self.cancel_setup();
+        let _one_at_a_time = lock(&self.setup_lock);
+        *lock(&self.db) = None;
+        *lock(&self.state) = None;
+        lock(&self.realtime).clear();
+        match std::fs::remove_dir_all(&self.dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        std::fs::create_dir_all(&self.dir)?;
+        Ok(())
+    }
+}
+
+impl Pocket {
+    /// Runs `f` on the open database, or fails with
+    /// [`PocketError::NotSetUp`].
+    fn with_db<T>(
+        &self,
+        f: impl FnOnce(&FeedDb) -> Result<T, PocketError>,
+    ) -> Result<T, PocketError> {
+        let db = lock(&self.db);
+        f(db.as_ref().ok_or(PocketError::NotSetUp)?)
+    }
+
+    /// The Trip Updates feed (cached for 30 s), or why there isn't one, and
+    /// whether this call actually fetched it, and its link; `None` if the
+    /// agency has none.
+    fn trip_updates(&self) -> Option<(realtime::Fetched, bool, String)> {
+        let (link, headers) = lock(&self.state).as_ref().and_then(|s| {
+            let link = s.config.trip_updates_url.clone()?;
+            Some((link, s.config.headers.clone()))
+        })?;
+        let mut fetched = false;
+        let feed = lock(&self.realtime).get(&link, Instant::now(), || {
+            fetched = true;
+            realtime::fetch(&link, &headers)
+        });
+        Some((feed, fetched, link))
+    }
+
+    /// Records `status`, the outcome of an actual fetch (and decode), for
+    /// [`feed_status`](Self::feed_status).
+    /// Skipped if the agency's link changed since `link` was fetched (a
+    /// setup finished meanwhile).
+    fn record_realtime(&self, link: &str, status: &RealtimeStatus) {
+        if let Some(state) = lock(&self.state)
+            .as_mut()
+            .filter(|s| s.config.trip_updates_url.as_deref() == Some(link))
+        {
+            state.last_realtime = Some(RealtimeCheck {
+                checked_at: unix_now(),
+                status: status.clone(),
+            });
+        }
+    }
+
+    /// Arrivals at each of `stop_ids`, all in `index`, decoding real-time
+    /// once for them all.
+    fn boards(
+        &self,
+        index: &Index,
+        stop_ids: &[String],
+        now: i64,
+        window: u32,
+    ) -> Vec<StopArrivals> {
+        let (rt, status) = match self.trip_updates() {
+            None => (Realtime::default(), RealtimeStatus::NotConfigured),
+            Some((feed, fetched, link)) => {
+                let decoded = feed.and_then(|bytes| realtime::decode_for(&bytes, index));
+                let status = realtime::status(&decoded);
+                // A feed that downloads but can't be read is unavailable
+                // too, as setup's check says.
+                if fetched {
+                    self.record_realtime(&link, &status);
+                }
+                (decoded.unwrap_or_default(), status)
+            }
+        };
+        stop_ids
+            .iter()
+            .map(|id| {
+                let query = Query {
+                    minutes_after: window,
+                    ..Query::new(id, now)
+                };
+                StopArrivals {
+                    stop_id: id.clone(),
+                    stop_name: index
+                        .stops
+                        .iter()
+                        .find(|s| &s.id == id)
+                        .map(|s| s.name.clone())
+                        .unwrap_or_default(),
+                    arrivals: oba_pocket_core::arrivals(index, &rt, &query)
+                        .iter()
+                        .map(|a| ArrivalItem::new(a, now))
+                        .collect(),
+                    realtime: status.clone(),
+                }
+            })
+            .collect()
+    }
+}
+
+/// Bytes used by the files under `dir`.
+fn dir_size(dir: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            _ => e.metadata().map_or(0, |m| m.len()),
+        })
+        .sum()
+}
+
+#[cfg(test)]
+#[path = "pocket_tests.rs"]
+mod tests;
