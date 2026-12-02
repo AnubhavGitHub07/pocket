@@ -92,7 +92,7 @@ enum Command {
 fn parse_size(s: &str) -> Result<(u32, u32), String> {
     let (w, h) = s
         .split_once(['x', 'X'])
-        .ok_or("expected WxH, e.g. 128x64")?;
+        .ok_or("expected WxH (or COLSxROWS), e.g. 128x64 or 16x2")?;
     let n = |v: &str| match v.trim().parse::<u32>() {
         Ok(n) if (1..=4096).contains(&n) => Ok(n),
         _ => Err(format!("{v:?} isn't a size from 1 to 4096")),

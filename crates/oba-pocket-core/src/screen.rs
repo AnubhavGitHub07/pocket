@@ -381,7 +381,7 @@ impl Panel {
     }
 
     /// Lines (arrivals or "no buses" notes) that fit under `stops` titles.
-    /// None when the titles alone fill the screen.
+    /// 0 when the titles alone fill the screen.
     pub fn rows_that_fit(&self, stops: usize) -> usize {
         let l = &self.layout;
         let titles =
@@ -499,9 +499,10 @@ impl Board {
 
     /// The board for `stops` (name, ID and buses, soonest first) at `now`.
     /// Buses that have already left are dropped: a clock time already past
-    /// is no use on a screen that refreshes every few minutes. The rows that
-    /// fit on `panel` are shared out among the stops in turn. Text is folded
-    /// to the layout's charset.
+    /// is no use on a screen that refreshes every few minutes. A countdown
+    /// keeps a bus at `now` until it's a rounded minute gone, as the LCD and
+    /// a [`Snapshot`] do. The rows that fit on `panel` are shared out among
+    /// the stops in turn. Text is folded to the layout's charset.
     pub fn new<D: Departure>(
         stops: &[(&str, &str, &[D])],
         now: i64,
@@ -511,7 +512,14 @@ impl Board {
     ) -> Board {
         let upcoming: Vec<Vec<&D>> = stops
             .iter()
-            .map(|(_, _, list)| list.iter().filter(|d| d.at() >= now).collect())
+            .map(|(_, _, list)| {
+                list.iter()
+                    .filter(|d| match panel.time {
+                        TimeStyle::Clock => d.at() >= now,
+                        TimeStyle::Countdown => d.minutes_away(now) >= 0,
+                    })
+                    .collect()
+            })
             .collect();
         let mut take = vec![0usize; stops.len()];
         // A stop with nothing coming takes a line to say so, in its turn,

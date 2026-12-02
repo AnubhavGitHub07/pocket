@@ -68,7 +68,14 @@ pub fn write(board: &Board, panel: &Panel, updated: i64, scale: u32, path: &Path
 
     let scale = scale.max(1);
     let (w, h) = (size.width * scale, size.height * scale);
-    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+    // A big display scaled up can pass any sensible image size.
+    const MAX_BYTES: u64 = 512 << 20;
+    let bytes = u64::from(w) * u64::from(h) * 3;
+    anyhow::ensure!(
+        bytes <= MAX_BYTES,
+        "a {w}x{h} image is too big; use a smaller --scale"
+    );
+    let mut rgb = Vec::with_capacity(bytes as usize);
     for y in 0..h {
         for x in 0..w {
             let c = canvas.px[((y / scale) * size.width + x / scale) as usize];
