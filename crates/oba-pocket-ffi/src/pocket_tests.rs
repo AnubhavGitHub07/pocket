@@ -779,6 +779,24 @@ fn launch_clears_a_schedule_left_between_directories() {
 }
 
 #[test]
+#[cfg(unix)]
+fn one_directory_by_two_names_keeps_its_schedule() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("data");
+    let link = dir.path().join("link");
+    let config = file_config(&dir);
+    Pocket::new(real.to_str().unwrap().into())
+        .unwrap()
+        .setup(config, quiet())
+        .unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let pocket =
+        Pocket::with_directories(real.to_str().unwrap().into(), link.to_str().unwrap().into())
+            .unwrap();
+    assert!(pocket.is_set_up());
+}
+
+#[test]
 fn storage_counts_both_directories() {
     let dir = tempfile::tempdir().unwrap();
     let pocket = open_split(&dir);

@@ -157,9 +157,17 @@ impl Pocket {
         work_dir: String,
         shared_dir: String,
     ) -> Result<Arc<Pocket>, PocketError> {
-        let (work, shared) = (PathBuf::from(work_dir), PathBuf::from(shared_dir));
+        let (work, mut shared) = (PathBuf::from(work_dir), PathBuf::from(shared_dir));
         std::fs::create_dir_all(&work)?;
         std::fs::create_dir_all(&shared)?;
+        // One directory spelled two ways (a symlink, `..`) is one directory:
+        // otherwise its installed schedule would count as setup's leftover.
+        if work != shared
+            && let (Ok(a), Ok(b)) = (work.canonicalize(), shared.canonicalize())
+            && a == b
+        {
+            shared = work.clone();
+        }
         // Left by a setup the app was killed during: only taking up space.
         // Skipped while a setup (in this process or another) holds the lock:
         // these are its files.

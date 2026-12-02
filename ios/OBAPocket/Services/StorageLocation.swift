@@ -40,7 +40,9 @@ enum StorageLocation {
             try? marked.setResourceValues(values)
         }
         if shared != work {
-            try migrateLegacyInstall(work: work, shared: shared)
+            // Retried at the next launch: a failure mustn't keep the app
+            // from opening.
+            try? migrateLegacyInstall(work: work, shared: shared)
         }
         return (work, shared)
     }
