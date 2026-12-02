@@ -19,7 +19,7 @@ struct FeedForm: Equatable {
     var errors: [Field: String] {
         var errors: [Field: String] = [:]
         if trimmed(staticURL).isEmpty {
-            errors[.staticURL] = String(localized: "Paste the link to your agency’s GTFS .zip file.")
+            errors[.staticURL] = String(localized: "Paste the link to your agency’s GTFS .zip file.", comment: "Feed form: the schedule link, which is required, was left empty.")
         } else if !isWebAddress(staticURL) {
             errors[.staticURL] = Self.notALink
         }

@@ -51,11 +51,13 @@ struct SettingsView: View {
 
                     LabeledContent {
                         Text(settings.storage)
+                            .foregroundStyle(Color.secondaryText)
                     } label: {
                         Text("Storage used", comment: "Settings: how much space the schedule and map take on the iPhone.")
                     }
                 } header: {
                     Text("Feed", comment: "Settings section header: the agency’s data feeds.")
+                        .foregroundStyle(Color.secondaryText)
                 }
 
                 Section {
@@ -67,6 +69,7 @@ struct SettingsView: View {
                     Link(destination: URL(string: "https://github.com/OneBusAway/pocket")!) {
                         LabeledContent {
                             Text(verbatim: "Apache 2.0")
+                                .foregroundStyle(Color.secondaryText)
                         } label: {
                             Text("Open Source on GitHub", comment: "Settings link to the app’s source code. Keep “GitHub” as is.")
                         }
@@ -95,6 +98,7 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("About", comment: "Settings section header.")
+                        .foregroundStyle(Color.secondaryText)
                 }
 
                 if let problem = settings.problem ?? app.problem {
@@ -103,8 +107,6 @@ struct SettingsView: View {
                     }
                 }
             }
-            // The system's grey for headers and values is a little too faint.
-            .foregroundStyle(Color.primary, Color.secondaryText)
             .navigationTitle(Text("Settings", comment: "Settings screen’s title."))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -117,8 +119,9 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-done")
                 }
             }
+            // Covers a failed update too: SetupModel announces its message,
+            // so `updateFailure` isn't announced again.
             .announces(settings.update?.announcement)
-            .announces(settings.updateFailure)
             .announces(settings.problem ?? app.problem)
             .task { await settings.load() }
             .sheet(isPresented: $showsWantMore) {

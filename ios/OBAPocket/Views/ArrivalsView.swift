@@ -243,7 +243,12 @@ private struct WrappingLayout: Layout {
     private func rows(width: CGFloat, subviews: Subviews) -> [Row] {
         var rows = [Row()]
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
+            // A chip wider than the line is measured at the line's width,
+            // so the taller, wrapped chip isn't overlapped by the next row.
+            var size = subviews[index].sizeThatFits(.unspecified)
+            if size.width > width {
+                size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            }
             if !rows[rows.count - 1].indices.isEmpty, rows[rows.count - 1].width + spacing + size.width > width {
                 rows.append(Row())
             }

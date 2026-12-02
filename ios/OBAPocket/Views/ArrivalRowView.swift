@@ -15,8 +15,11 @@ struct RouteBadge: View {
         // Route names are the agency's: shown as they are, in every language.
         Text(verbatim: route)
             .font((compact ? Font.footnote : .subheadline).weight(.bold))
-            // Whole, at full size: the headsign beside it wraps instead.
-            .fixedSize()
+            // Whole, at full size: the headsign beside it wraps instead. A
+            // long name (route_long_name, say) wraps rather than pushing the
+            // minutes off the screen.
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(colors.map { Color($0.text) } ?? Color(.systemBackground))
             .padding(.horizontal, 6)
             .frame(minWidth: min(compact ? compactWidth : width, 72), minHeight: compact ? compactHeight : height)
@@ -25,6 +28,8 @@ struct RouteBadge: View {
             .opacity(dimmed ? 0.45 : 1)
             // A route name reads left to right even in Arabic and Persian.
             .environment(\.layoutDirection, .leftToRight)
+            // Its full width first; the headsign beside it gives way.
+            .layoutPriority(1)
     }
 }
 

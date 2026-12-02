@@ -26,6 +26,7 @@ struct FeedFormView: View {
                         .focused($focus, equals: .staticURL)
                 } header: {
                     Text("Schedule (required)", comment: "Feed form section header.")
+                        .foregroundStyle(Color.secondaryText)
                 }
                 Section {
                     LinkField(Text("Trip Updates", comment: "Feed form field: the GTFS-realtime trip updates link."),
@@ -36,9 +37,11 @@ struct FeedFormView: View {
                         .focused($focus, equals: .vehiclePositionsURL)
                 } header: {
                     Text("Real-time (recommended)", comment: "Feed form section header.")
+                        .foregroundStyle(Color.secondaryText)
                 } footer: {
                     Text("Without real-time, OBA Pocket shows scheduled times only.",
                          comment: "Feed form. Keep “OBA Pocket” (the app’s name) as is.")
+                        .foregroundStyle(Color.secondaryText)
                 }
                 Section {
                     LinkField(Text("Key name", comment: "Feed form field: the name of the HTTP header that carries an API key."),
@@ -51,9 +54,11 @@ struct FeedFormView: View {
                         .focused($focus, equals: .headerValue)
                 } header: {
                     Text("API key (optional)", comment: "Feed form section header.")
+                        .foregroundStyle(Color.secondaryText)
                 } footer: {
                     Text("If your agency needs an API key, add it here. It’s sent with every request to these links.",
                          comment: "Feed form, under the API key fields.")
+                        .foregroundStyle(Color.secondaryText)
                 }
                 // In the form rather than pinned below it, where it would
                 // cover the fields at large text sizes.
@@ -68,8 +73,6 @@ struct FeedFormView: View {
                     .listRowInsets(EdgeInsets())
                 }
             }
-            // The system's grey for headers and footers is a little too faint.
-            .foregroundStyle(Color.primary, Color.secondaryText)
             .navigationTitle(Text("Your Agency’s Feeds", comment: "Feed form’s title."))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -108,6 +111,16 @@ private struct LinkField: View {
         self.isURL = isURL
     }
 
+    private var singleLine: Binding<String> {
+        Binding {
+            text
+        } set: { [$text] newValue in
+            $text.wrappedValue = newValue.contains(where: \.isNewline)
+                ? newValue.filter { !$0.isNewline }
+                : newValue
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             label
@@ -115,7 +128,9 @@ private struct LinkField: View {
                 .foregroundStyle(Color.secondaryText)
                 .accessibilityHidden(true)
             // Long links wrap rather than run off the edge.
-            TextField(text: $text, prompt: Text(verbatim: prompt), axis: .vertical) { label }
+            // Return (a newline in a wrapping field) mustn't end up inside a
+            // link or key, where trimming wouldn't remove it.
+            TextField(text: singleLine, prompt: Text(verbatim: prompt), axis: .vertical) { label }
                 .lineLimit(1...4)
                 .keyboardType(isURL ? .URL : .default)
                 .textContentType(isURL ? .URL : nil)

@@ -17472,6 +17472,7 @@
       }
     },
     "Paste the link to your agency’s GTFS .zip file." : {
+      "comment" : "Feed form: the schedule link, which is required, was left empty.",
       "localizations" : {
         "am" : {
           "stringUnit" : {
