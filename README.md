@@ -23,7 +23,7 @@ cargo run --release -- --config pocket.toml
 cargo run --release -- --watch     # refresh real-time data every 30 s, the schedule hourly
 ```
 
-`--json` prints the same arrivals as JSON (unix-second times, OneBusAway-style field names) for scripts. `oba-pocket screen board.png` draws the board the ESP32's e-ink display shows.
+`--json` prints the same arrivals as JSON (unix-second times, OneBusAway-style field names) for scripts. `oba-pocket screen board.png` draws the board the ESP32's e-ink display shows (`--size 128x64 --mono --countdown` previews other displays), and `oba-pocket lcd --size 20x4` prints a character LCD's screens. To run it on other hardware, see [Adapting OneBusAway Pocket to your display](docs/adapting.md).
 
 A stop in `pocket.toml` can set `title = "3rd & Pike (southbound)"` to replace its GTFS name everywhere, e.g. to tell apart the stops on either side of a street.
 
@@ -41,7 +41,7 @@ The static GTFS zip is cached for 24 hours, and the schedule index built from it
 
 | Crate | What it is |
 |---|---|
-| [`oba-pocket-core`](crates/oba-pocket-core) | `no_std` + `alloc`. Streaming GTFS CSV reader, filtered schedule index, GTFS-RT decoder, arrivals engine. No I/O; platforms supply bytes and the time. |
+| [`oba-pocket-core`](crates/oba-pocket-core) | `no_std` + `alloc`. Streaming GTFS CSV reader, filtered schedule index, GTFS-RT decoder, arrivals engine, and display layouts (pixel boards of any size, character LCDs of any size). No I/O; platforms supply bytes and the time. |
 | [`oba-pocket-cli`](crates/oba-pocket-cli) | The `oba-pocket` binary: config, HTTP + cache, reading GTFS from the zip, a text board. |
 | [`oba-pocket-esp32`](crates/oba-pocket-esp32) | Firmware for an ESP32 Feather V2 with a tricolor e-ink FeatherWing, or a Freenove ESP32-WROVER with a 16×2 character LCD. Outside the workspace (Xtensa toolchain). |
 
@@ -54,9 +54,10 @@ mise run ci     # everything CI runs: fmt, clippy -D warnings, tests, no_std bui
 mise run test
 mise run nostd  # builds the core for thumbv7em-none-eabihf to keep it std-free
 mise run deny   # cargo-deny: dependency licenses must be Apache-2.0 compatible
+mise run deny-firmware  # the same for the ESP32 firmware's crates
 ```
 
-CI runs the same mise tasks in GitHub Actions on Linux and macOS. The GTFS-RT test fixture in `crates/oba-pocket-cli/tests/fixtures` is committed as a binary; `regenerate.sh` rebuilds it from the textproto (needs `protoc`).
+CI runs the same mise tasks in GitHub Actions on Linux and macOS, and builds the firmware for every board (`.github/workflows/firmware.yml`). Layout changes are checked against ASCII-art goldens in `crates/oba-pocket-core/tests/golden`; `UPDATE_GOLDEN=1 cargo test -p oba-pocket-core --features screen` rewrites them, so review their diff. The GTFS-RT test fixture in `crates/oba-pocket-cli/tests/fixtures` is committed as a binary; `regenerate.sh` rebuilds it from the textproto (needs `protoc`).
 
 ## MVP limitations
 

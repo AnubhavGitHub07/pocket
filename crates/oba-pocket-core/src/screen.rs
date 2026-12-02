@@ -267,7 +267,7 @@ pub enum AlertStyle {
 /// that wants other fonts can fill in its own: each font's baseline sits 3
 /// px above the bottom of a title bar and 2 px above the bottom of a row.
 ///
-/// Every font adds to the firmware's NOTICE: see the crate's `deny.toml`.
+/// Every font needs its license in NOTICE and both `deny.toml` files.
 #[derive(Debug, Clone)]
 pub struct Layout {
     /// Left and right margin.

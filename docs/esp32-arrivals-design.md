@@ -339,7 +339,7 @@ The first display is Adafruit's 2.13" HD tricolor eInk FeatherWing on an ESP32 F
 - **Color carries the status.** Bold means a real-time prediction, regular means the schedule. Red means 2+ minutes late, canceled, or skipped. `~` marks a headway estimate. Early buses aren't flagged; the time already reflects it.
 - **Departed buses are dropped** from the board, since a clock time already past is useless on a screen that may not redraw for minutes.
 - **Space is shared.** The rows that fit under the stop title bars are dealt out to the stops in turn. A stop with nothing coming gets a "No buses in the next N min" line when there's room.
-- **Same drawing everywhere.** `oba-pocket-core`'s `screen` feature (no_std; embedded-graphics + u8g2 bitmap fonts) draws the frame straight into the SSD1680's two RAM planes. The firmware sends those bytes; `oba-pocket screen out.png` renders the same frame on a desktop for previews.
+- **Same drawing everywhere.** `oba-pocket-core`'s `screen` feature (no_std; embedded-graphics + u8g2 bitmap fonts) draws the board on any `DrawTarget` in terms of roles (paper, ink, alert). For this panel the target is `screen::Frame`, the SSD1680's two RAM planes, which the firmware sends as they are; `oba-pocket screen out.png` renders the same board on a desktop for previews.
 - **Stop titles.** Stops on opposite sides of a street often share a GTFS name, so a stop's config can set a `title`, which replaces the name in the index.
 
 ### 10.2 The 16×2 character LCD
@@ -349,10 +349,20 @@ The second display is a 1602 character LCD (HD44780 behind a PCF8574 I²C expand
 - **It redraws instantly,** so it counts down **minutes** (`3m`, `now`) like the OneBusAway apps, recomputed each time a screen is shown, not only when a poll lands.
 - **A route per screen.** The top row holds the stop's name (or `title`), cut to 16 characters. The bottom row holds one route and as many of its next times as fit: `C  6m 14m 24m`. Screens step every 3 s through each stop's routes (in order of their next bus), then the next stop. Destinations don't fit; at most stops a route goes one way, and a `title` like "SLU northbound" carries the direction. Long route names shorten to their first word (`C Line` → `C`). `~` marks a headway estimate; `canc` and `skip` mark canceled and skipped stops. No color, so lateness isn't flagged; the minutes already reflect it.
 - **Its own thread.** A poll can spend ~20 s downloading, so the LCD rotates on a separate thread that reads the latest arrivals from a mutex. Before the first poll it shows what the board is doing (joining Wi-Fi, setting the clock).
-- **ASCII only.** The LCD's ROM is ASCII plus Japanese katakana. `~` (an arrow in ROM) is a custom glyph; other characters outside ASCII show as `?` (issue #25 covers the e-ink side).
+- **ASCII only.** The LCD's ROM is ASCII plus Japanese katakana. `core::text::fold` turns typographic punctuation into ASCII and strips accents (the e-ink board folds to its fonts' Latin-1 the same way); what's left outside ASCII shows as `?`, and a stop name with nothing left shows as `Stop <id>`. `~` (an arrow in ROM) is a custom glyph.
 - **5 V.** The module needs 5 V and pulls SDA and SCL up to it, while the ESP32's pins are 3.3 V. A BSS138 level shifter between them is the safe wiring.
 
-`oba-pocket-core`'s `lcd` module lays out the screens (no_std, no feature needed); the firmware only sends characters.
+`oba-pocket-core`'s `lcd` module lays out the screens for any `Geometry` (no_std, no feature needed); the firmware only sends characters.
+
+### 10.3 Other displays
+
+The two displays above are references, not the limit. The pieces between the arrivals and a display are shared and display-neutral:
+
+- `core::display::Snapshot` is a poll's buses, owned, so a display can keep them past the poll and recompute countdowns between polls. Route and headsign are stored once per pair. `Departure` is a bus as a layout sees it, implemented by both `Arrival` and snapshot buses.
+- `screen::Panel` describes a pixel display: its size, a `Layout` (fonts and metrics; `SMALL` for ~128×64, `DEFAULT` for the FeatherWing), and a `TimeStyle` (clock times for slow refresh, countdowns for fast). `Mapped` adapts any driver's colours; two-colour displays draw alerts inverted (`AlertStyle::Inverse`).
+- The firmware's `Display` trait (`status` / `prepare` / `show`, with an associated `Pending` type) is all `main.rs` sees. `prepare` runs while the poll's arrivals are alive and `show` after they're freed, so a display's own data never stacks on top of the poll's; the e-ink returns `None` during its cooldown and builds nothing.
+
+[Adapting OneBusAway Pocket to your display](adapting.md) walks through adding one. A fast-refresh pixel display (OLED or TFT) is the next reference.
 
 ---
 
