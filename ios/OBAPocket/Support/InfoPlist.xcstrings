@@ -157,6 +157,19 @@
         }
       }
     },
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "OBA Pocket"
+          }
+        }
+      },
+      "shouldTranslate" : false
+    },
     "NSLocationWhenInUseUsageDescription" : {
       "comment" : "Why the app asks for location. Keep \"OBA Pocket\" (the app's name) as is.",
       "extractionState" : "manual",
