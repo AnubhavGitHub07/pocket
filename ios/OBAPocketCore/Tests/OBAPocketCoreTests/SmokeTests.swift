@@ -82,6 +82,12 @@ private func temporaryDirectory() throws -> URL {
     let board = try pocket.arrivals(stopId: "1000", nowUnix: monday2pm, windowMinutes: 35)
     #expect(board.stopName == "3rd Ave & Pike St")
     #expect(board.realtime == .notConfigured)
+    do {
+        _ = try pocket.arrivals(stopId: "no-such-stop", nowUnix: monday2pm, windowMinutes: 35)
+        Issue.record("an unknown stop should fail")
+    } catch let error as PocketError {
+        #expect(error.problem == .unknownStop("no-such-stop"))
+    }
     let eLine = try #require(board.arrivals.first { $0.tripId == "E-1" })
     #expect(eLine.routeName == "E Line")
     #expect(eLine.status == .scheduled)
@@ -113,8 +119,40 @@ private func temporaryDirectory() throws -> URL {
             return
         }
         #expect(error.localizedDescription.contains("isn't a web address"))
+        #expect(error.problem == .invalidURL("metro.example.com/gtfs.zip"))
     }
-    #expect(throws: PocketError.self) { try pocket.feedStatus() }
+    do {
+        _ = try pocket.feedStatus()
+        Issue.record("feedStatus should fail")
+    } catch let error as PocketError {
+        #expect(error.problem == .notSetUp)
+        #expect(RiderProblem(message: error.message) == .notSetUp)
+    }
+}
+
+/// The core's errors reach Swift as English text: each message the core
+/// writes is recognised, with its details, so the app can translate it.
+@Test func recognisesEachRiderMessage() {
+    let cases: [(String, RiderProblem)] = [
+        ("OneBusAway Pocket isn't set up yet. Choose your transit agency to start.", .notSetUp),
+        ("Couldn't connect. Check your internet connection and try again.", .offline),
+        ("The server answered with an error (HTTP 404). Check the link and try again.", .serverError(status: 404)),
+        ("\u{201c}metro.example.com\u{201d} isn't a web address. Links start with https://.", .invalidURL("metro.example.com")),
+        ("That link didn't download a GTFS schedule. Check that it points to the agency's GTFS .zip file.", .notAGTFSZip),
+        ("The agency's schedule couldn't be read: stops.txt is missing.", .badSchedule("stops.txt is missing")),
+        ("Stop 431 isn't in this agency's schedule.", .unknownStop("431")),
+        ("Setup was canceled.", .canceled),
+        ("Couldn't save to this device: disk full.", .storage("disk full")),
+        ("The real-time feed couldn't be read.", .realtimeUnreadable),
+        ("Something new.", .other("Something new.")),
+    ]
+    for (message, problem) in cases {
+        #expect(RiderProblem(message: message) == problem, "\(message)")
+    }
+    #expect(PocketError.ServerError(message: cases[2].0).problem == .serverError(status: 404))
+    #expect(PocketError.UnknownStop(message: cases[6].0).problem == .unknownStop("431"))
+    #expect(PocketError.BadSchedule(message: cases[5].0).problem == .badSchedule("stops.txt is missing"))
+    #expect(PocketError.Storage(message: cases[8].0).problem == .storage("disk full"))
 }
 
 @Test func seattlePresetHasRealtime() {

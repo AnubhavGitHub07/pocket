@@ -7,9 +7,11 @@ typealias Sleep = @Sendable (Duration) async throws -> Void
 
 let realSleep: Sleep = { try await Task.sleep(for: $0) }
 
-/// What to tell a rider when something fails.
-func riderMessage(for error: any Error) -> String {
-    (error as? PocketError)?.message ?? "Something went wrong. Try again."
+/// Something VoiceOver should say once. `id` (unique across setups) tells
+/// two of the same apart.
+struct Announcement: Equatable {
+    let id: Int
+    let text: String
 }
 
 /// "Building your map": downloads the schedule, builds the stop map, and
@@ -44,10 +46,13 @@ final class SetupModel {
     }
 
     let config: FeedConfig
-    private(set) var steps: [Step] = SetupModel.freshSteps()
+    private(set) var steps: [Step] = []
     private(set) var phase: Phase = .running
     /// Canceled too late: the core had already built the map and finished.
     private(set) var finishedDespiteCancel = false
+    /// The latest news for VoiceOver: a step starting, then the map ready or
+    /// why setup failed. Not every percent.
+    private(set) var announcement: Announcement?
 
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let locale: Locale
@@ -59,11 +64,14 @@ final class SetupModel {
         self.config = config
         self.service = service
         self.locale = locale
+        steps = freshSteps()
     }
 
     /// "King County Metro · Seattle" for the preset, else the feed's host.
     var kicker: String {
-        if config == seattlePreset() { return "King County Metro · Seattle" }
+        if config == seattlePreset() {
+            return locale.text(Words("King County Metro · Seattle", comment: "The ready-made agency: the agency’s name, then its city. Use the agency’s usual name in your language, if it has one."))
+        }
         return URL(string: config.staticUrl)?.host() ?? config.staticUrl
     }
 
@@ -74,7 +82,7 @@ final class SetupModel {
         guard phase != .canceled, !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
-        steps = Self.freshSteps()
+        steps = freshSteps()
         downloadedBytes = nil
         phase = .running
         let (stream, continuation) = AsyncStream<SetupProgress>.makeStream()
@@ -89,13 +97,18 @@ final class SetupModel {
             await reports.value
             if phase == .running {
                 phase = .finished
+                announce(locale.text(Words("Your map is ready.", comment: "VoiceOver, when setup finishes.")))
             } else if phase == .canceled {
                 finishedDespiteCancel = true
             }
         } catch {
             continuation.finish()
             await reports.value
-            if phase == .running { phase = .failed(message: riderMessage(for: error)) }
+            if phase == .running {
+                let message = riderMessage(for: error, locale: locale)
+                phase = .failed(message: message)
+                announce(message)
+            }
         }
     }
 
@@ -114,70 +127,93 @@ final class SetupModel {
         service.cancelSetup()
     }
 
-    /// One line for the step under way: "Downloading the schedule · 4.2 of
-    /// 10.8 MB", "Building the stop map · 40%".
+    /// One line for the step under way: "Downloading the schedule · 4.2 MB
+    /// of 10.8 MB", "Building the stop map · 40%".
     var statusLine: String {
         for step in steps {
             guard case let .active(detail, fraction) = step.state else { continue }
+            let title = step.title
             if step.id == .build, let fraction {
-                return "\(step.title) · \(fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale)))"
+                let percent = fraction.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+                return locale.text(Words("\(title) · \(percent)", comment: "Settings, while updating: the step under way, then how far along it is (40%)."))
             }
-            return "\(step.title) · \(detail)"
+            return locale.text(Words("\(title) · \(detail)", comment: "Settings, while updating: the step under way, then its progress (“4.2 MB of 10.8 MB”)."))
         }
-        return "Starting…"
+        return locale.text(Words("Starting…", comment: "Settings: an update is about to begin."))
     }
 
     func apply(_ progress: SetupProgress) {
         switch progress {
         case let .downloading(bytes, total):
             downloadedBytes = bytes
+            let sofar = locale.fileSize(bytes)
             if let total, total > 0 {
+                let all = locale.fileSize(total)
                 set(.download, .active(
-                    detail: "\(megabytes(bytes)) of \(megabytes(total)) MB",
+                    detail: locale.text(Words("\(sofar) of \(all)", comment: "Download progress: “4.2 MB of 10.8 MB”.")),
                     fraction: min(1, Double(bytes) / Double(total))
                 ))
             } else {
-                set(.download, .active(detail: "\(megabytes(bytes)) MB", fraction: nil))
+                set(.download, .active(detail: sofar, fraction: nil))
             }
         case let .building(fraction):
             finishDownload()
-            set(.build, .active(detail: "Placing stops on the map", fraction: fraction))
+            set(.build, .active(detail: locale.text(Words("Placing stops on the map", comment: "Setup: what building the stop map is doing.")), fraction: fraction))
         case let .built(stops):
             finishDownload()
-            set(.build, .done(detail: "\(stops.formatted(.number.locale(locale))) stops"))
+            set(.build, .done(detail: locale.text(Words("\(Int(stops)) stops", comment: "Setup: how many stops the map has, such as 6,268 stops."))))
         case .checkingRealtime:
-            set(.realtime, .active(detail: "Contacting the trip updates feed", fraction: nil))
+            set(.realtime, .active(detail: locale.text(Words("Contacting the trip updates feed", comment: "Setup: checking the agency’s real-time feed.")), fraction: nil))
         case let .realtimeChecked(status):
             switch status {
             case .available:
-                set(.realtime, .done(detail: "Live updates are coming in"))
+                set(.realtime, .done(detail: locale.text(Words("Live updates are coming in", comment: "Setup: the real-time feed works."))))
             case let .unavailable(message):
-                set(.realtime, .unavailable(detail: message))
+                set(.realtime, .unavailable(detail: realtimeProblem(message, locale: locale)))
             case .notConfigured:
-                set(.realtime, .skipped(detail: "No real-time link, so times will come from the schedule"))
+                set(.realtime, .skipped(detail: locale.text(Words("No real-time link, so times will come from the schedule", comment: "Setup: the agency gave no real-time feed."))))
             }
         }
     }
 
     private func finishDownload() {
         if case .done = steps[Step.Kind.download.rawValue].state { return }
-        let detail = downloadedBytes.map { "\(megabytes($0)) MB downloaded" } ?? "Downloaded"
+        let detail = downloadedBytes.map {
+            let size = locale.fileSize($0)
+            return locale.text(Words("\(size) downloaded", comment: "Setup: the schedule’s download size, such as “10.8 MB downloaded”."))
+        } ?? locale.text(Words("Downloaded", comment: "Setup: the schedule finished downloading."))
         set(.download, .done(detail: detail))
     }
 
     private func set(_ kind: Step.Kind, _ state: StepState) {
+        let step = steps[kind.rawValue]
+        if case .active = state, !step.isActive {
+            announce(step.title)
+        }
         steps[kind.rawValue].state = state
     }
 
-    private func megabytes(_ bytes: UInt64) -> String {
-        (Double(bytes) / 1_000_000).formatted(.number.precision(.fractionLength(1)).locale(locale))
+    /// Shared by every SetupModel, so a later Update Now's announcement
+    /// never equals an earlier one's and goes unsaid.
+    private static var lastAnnouncementID = 0
+
+    private func announce(_ text: String) {
+        Self.lastAnnouncementID += 1
+        announcement = Announcement(id: Self.lastAnnouncementID, text: text)
     }
 
-    private static func freshSteps() -> [Step] {
+    private func freshSteps() -> [Step] {
         [
-            Step(id: .download, title: "Downloading the schedule"),
-            Step(id: .build, title: "Building the stop map"),
-            Step(id: .realtime, title: "Checking real-time"),
+            Step(id: .download, title: locale.text(Words("Downloading the schedule", comment: "Setup step."))),
+            Step(id: .build, title: locale.text(Words("Building the stop map", comment: "Setup step."))),
+            Step(id: .realtime, title: locale.text(Words("Checking real-time", comment: "Setup step: checking the agency’s real-time feed."))),
         ]
+    }
+}
+
+extension SetupModel.Step {
+    var isActive: Bool {
+        if case .active = state { return true }
+        return false
     }
 }

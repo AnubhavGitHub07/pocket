@@ -68,6 +68,33 @@ The app opens on Welcome until an agency is set up, then on the stop map.
 Launch with `-demo` for made-up downtown Seattle stops and buses, with no
 network (the UI test does this).
 
+### Languages and accessibility
+
+The app speaks OneBusAway's 24 languages besides English: Amharic, Arabic,
+Chinese (Simplified and Traditional), Farsi, French, Haitian Creole, Hindi,
+Japanese, Khmer, Korean, Lao, Oromo, Polish, Portuguese, Punjabi, Russian,
+Samoan, Somali, Spanish, Tagalog (`fil`), Tigrinya, Ukrainian and
+Vietnamese. Every string a rider sees or hears, VoiceOver's included, is in
+`OBAPocket/Support/Localizable.xcstrings` (and `InfoPlist.xcstrings` for the
+app's name and location prompt), with a comment for translators. The
+translations are machine-made and marked "needs review": have a native
+speaker check a language before relying on it.
+
+After adding or changing a string, run `mise run ios-strings` to put it in
+the catalog, then translate it. `LocalizationTests` fails while any language
+is missing a string or has the wrong placeholders. The product name stays
+"OneBusAway Pocket" or "OBA Pocket" in every language.
+
+The core's errors reach Swift as English text; `RiderProblem` (in
+`OBAPocketCore`) recognises each one so the app can say it in the rider's
+language.
+
+`WalkthroughUITests` runs Apple's accessibility audit on every screen in
+English, in Arabic (right to left) and at the largest text size; the few
+issues it skips are false positives, each explained there.
+`ScreenshotUITests` saves screenshots of each screen for checking layouts by
+eye; see the comment at its top.
+
 ## Using the package
 
 Add `ios/OBAPocketCore` to an Xcode project as a local package and link the

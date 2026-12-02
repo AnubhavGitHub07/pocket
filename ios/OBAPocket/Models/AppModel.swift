@@ -199,7 +199,7 @@ final class AppModel {
         do {
             try await service.reset()
         } catch {
-            problem = riderMessage(for: error)
+            problem = riderMessage(for: error, locale: locale)
             return
         }
         savedStops.removeAll()

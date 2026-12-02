@@ -124,7 +124,7 @@ struct AppModelTests {
         await app.start()
         app.trySeattle()
         await app.setupTask?.value
-        #expect(app.setup?.phase == .failed(message: "Couldn't connect."))
+        #expect(app.setup?.phase == .failed(message: "Couldn’t connect. Check your internet connection and try again."))
         service.setupScript.withLock { $0 = { _, _ in FakePocketService.status() } }
         app.retrySetup()
         await app.setupTask?.value

@@ -6,18 +6,57 @@ struct RouteBadge: View {
     let colors: RouteBadgeColors?
     var compact = false
     var dimmed = false
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 52
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 28
+    @ScaledMetric(relativeTo: .footnote) private var compactWidth: CGFloat = 48
+    @ScaledMetric(relativeTo: .footnote) private var compactHeight: CGFloat = 24
 
     var body: some View {
-        Text(route)
+        // Route names are the agency's: shown as they are, in every language.
+        Text(verbatim: route)
             .font((compact ? Font.footnote : .subheadline).weight(.bold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            // Whole, at full size: the headsign beside it wraps instead. A
+            // long name (route_long_name, say) wraps rather than pushing the
+            // minutes off the screen.
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(colors.map { Color($0.text) } ?? Color(.systemBackground))
             .padding(.horizontal, 6)
-            .frame(minWidth: compact ? 48 : 52, minHeight: compact ? 24 : 28)
+            .frame(minWidth: min(compact ? compactWidth : width, 72), minHeight: compact ? compactHeight : height)
             // Routes without a colour of their own: the reverse of the text.
             .background(colors.map { Color($0.background) } ?? Color.primary, in: .rect(cornerRadius: compact ? 5 : 6))
             .opacity(dimmed ? 0.45 : 1)
+            // A route name reads left to right even in Arabic and Persian.
+            .environment(\.layoutDirection, .leftToRight)
+            // Its full width first; the headsign beside it gives way.
+            .layoutPriority(1)
+    }
+}
+
+/// "4 min" with the number large: the unit may come before or after it, so
+/// the number is found in the translated text.
+struct MinutesText: View {
+    let row: ArrivalRow
+    let numberFont: Font
+    let unitFont: Font
+
+    var body: some View {
+        Text(styled)
+            .monospacedDigit()
+            .foregroundStyle(Color.tone(row.minutesTone))
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    private var styled: AttributedString {
+        var text = AttributedString(row.minutes)
+        guard let number = row.minutesNumber, let range = text.range(of: number) else {
+            text.font = numberFont
+            return text
+        }
+        text.font = unitFont
+        text[range].font = numberFont
+        return text
     }
 }
 
@@ -58,10 +97,10 @@ struct ArrivalRowView: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(row.headsign)
+            Text(verbatim: row.headsign)
                 .font(.body)
                 .strikethrough(row.isCanceled)
-                .foregroundStyle(row.isCanceled ? .secondary : .primary)
+                .foregroundStyle(row.isCanceled ? Color.secondaryText : Color.primary)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             Text(row.detail)
                 .font(.footnote)
@@ -70,39 +109,53 @@ struct ArrivalRowView: View {
     }
 
     private var minutes: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(row.minutes)
-                .font(.title2.weight(.semibold))
-                .monospacedDigit()
-            if !row.unit.isEmpty {
-                Text(row.unit)
-                    .font(.footnote.weight(.medium))
-            }
-        }
-        .foregroundStyle(Color.tone(row.minutesTone))
+        MinutesText(row: row, numberFont: .title2.weight(.semibold), unitFont: .footnote.weight(.medium))
     }
 }
 
 /// A compact row for the selected stop: badge, headsign, "4 min".
 struct CompactArrivalRowView: View {
     let row: ArrivalRow
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 10) {
-            RouteBadge(route: row.route, colors: row.badge, compact: true, dimmed: row.isCanceled)
-            Text(row.headsign)
-                .font(.subheadline)
-                .strikethrough(row.isCanceled)
-                .foregroundStyle(row.isCanceled ? .secondary : .primary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(row.shortMinutes)
-                .font(.headline)
-                .monospacedDigit()
-                .foregroundStyle(Color.tone(row.minutesTone))
+        Group {
+            if typeSize.isAccessibilitySize {
+                // Too big for one line: badge and minutes, then where it goes.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        badge
+                        Spacer(minLength: 4)
+                        minutes
+                    }
+                    headsign
+                }
+                .padding(.vertical, 4)
+            } else {
+                HStack(spacing: 10) {
+                    badge
+                    headsign.lineLimit(1)
+                    Spacer(minLength: 4)
+                    minutes
+                }
+            }
         }
         .frame(minHeight: 40)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel)
+    }
+    private var badge: some View {
+        RouteBadge(route: row.route, colors: row.badge, compact: true, dimmed: row.isCanceled)
+    }
+
+    private var headsign: some View {
+        Text(verbatim: row.headsign)
+            .font(.subheadline)
+            .strikethrough(row.isCanceled)
+            .foregroundStyle(row.isCanceled ? Color.secondaryText : Color.primary)
+    }
+
+    private var minutes: some View {
+        MinutesText(row: row, numberFont: .headline, unitFont: .headline)
     }
 }

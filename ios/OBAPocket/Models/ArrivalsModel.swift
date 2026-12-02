@@ -40,8 +40,10 @@ final class ArrivalsModel {
         self.formatter = formatter
         self.sleep = sleep
         self.now = now
-        meta = stopMeta(stop)
+        meta = stopMeta(stop, locale: formatter.locale)
     }
+
+    private var locale: Locale { formatter.locale }
 
     var title: String { stop.name }
 
@@ -68,10 +70,13 @@ final class ArrivalsModel {
             rowsAsOf = asOf
             rows = board.arrivals.map(formatter.row)
             if let filter, !routes.contains(filter) { self.filter = nil }
-            let live = board.realtime == .available
-            meta = "\(stopMeta(stop)) · \(live ? "live" : "scheduled"), \(formatter.time(asOf.unixTime))"
+            let stopLine = stopMeta(stop, locale: locale)
+            let time = formatter.time(asOf.unixTime)
+            meta = board.realtime == .available
+                ? locale.text(Words("\(stopLine) · live, \(time)", comment: "All Arrivals: the stop (“Eastbound · Stop 1108”), then that times are real-time, as of a time (8:52 PM)."))
+                : locale.text(Words("\(stopLine) · scheduled, \(time)", comment: "All Arrivals: the stop (“Eastbound · Stop 1108”), then that times are from the timetable, as of a time (8:52 PM)."))
             if case let .unavailable(message) = board.realtime {
-                realtimeNote = message
+                realtimeNote = realtimeProblem(message, locale: locale)
             } else {
                 realtimeNote = nil
             }
@@ -79,7 +84,7 @@ final class ArrivalsModel {
         } catch {
             // An older refresh failing late mustn't flag newer rows.
             guard asOf >= rowsAsOf else { return }
-            problem = riderMessage(for: error)
+            problem = riderMessage(for: error, locale: locale)
         }
         hasLoaded = true
     }

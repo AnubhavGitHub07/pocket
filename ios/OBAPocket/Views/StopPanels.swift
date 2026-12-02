@@ -10,25 +10,27 @@ struct MyStopsPanel: View {
     let wantMore: () -> Void
 
     @State private var contentHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
-            Button {
-                withAnimation(.snappy) { map.sheetExpanded.toggle() }
-            } label: {
+            Button(action: toggleExpanded) {
                 VStack(spacing: 8) {
                     Capsule()
                         .fill(Color(.systemGray3))
                         .frame(width: 36, height: 5)
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("My Stops")
+                    let layout = typeSize.layout(horizontal: HStackLayout(alignment: .firstTextBaseline), stacked: VStackLayout(alignment: .leading, spacing: 2))
+                    layout {
+                        Text("My Stops", comment: "Title of the panel of saved stops under the map.")
                             .font(.title2.bold())
                             .foregroundStyle(.primary)
-                        Spacer()
+                        if !typeSize.isAccessibilitySize { Spacer() }
                         Text(map.boardStatus)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryText)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -36,8 +38,12 @@ struct MyStopsPanel: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("My Stops, \(map.boardStatus)")
-            .accessibilityHint(map.sheetExpanded ? "Shows the map" : "Shows more of My Stops")
+            .accessibilityLabel(Text("My Stops, \(map.boardStatus)", comment: "VoiceOver name for the My Stops panel’s header. The variable is its status, such as “Live · 8:52 PM”."))
+            .accessibilityHint(map.sheetExpanded
+                ? Text("Shows the map", comment: "VoiceOver hint: shrinks My Stops so the map shows.")
+                : Text("Shows more of My Stops", comment: "VoiceOver hint: expands My Stops."))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("my-stops")
 
             ScrollView {
                 content
@@ -48,19 +54,26 @@ struct MyStopsPanel: View {
             }
             .frame(height: map.sheetExpanded ? expandedHeight : min(contentHeight, 260))
             .scrollBounceBehavior(.basedOnSize)
+            // No blur at the edges: it fades the rows' text.
+            .withoutScrollEdgeBlur()
         }
+    }
+
+    private func toggleExpanded() {
+        withAnimation(reduceMotion ? nil : .snappy) { map.sheetExpanded.toggle() }
     }
 
     @ViewBuilder private var content: some View {
         VStack(spacing: 12) {
             if map.board.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Tap any stop on the map to see when its next bus comes. Save the ones you ride, and they’ll wait for you here.")
+                    Text("Tap any stop on the map to see when its next bus comes. Save the ones you ride, and they’ll wait for you here.",
+                         comment: "My Stops, before the rider saves a stop.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                     if !located {
                         Button(action: locate) {
-                            Text("Show Stops Near Me").frame(maxWidth: .infinity)
+                            Text("Show Stops Near Me", comment: "Button: centre the map on the rider’s location.").frame(maxWidth: .infinity)
                         }
                         .primaryButton()
                     }
@@ -75,14 +88,11 @@ struct MyStopsPanel: View {
                 }
             }
             if map.sheetExpanded {
-                Button(action: wantMore) {
-                    Text("Want trip planning, live bus maps and alerts? \(Text("Get the full OneBusAway").foregroundStyle(Color.accentColor).fontWeight(.semibold))")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                WantMoreLink(action: wantMore) {
+                    Text("Want trip planning, live bus maps and alerts? \(WantMoreLink.link)",
+                         comment: "My Stops: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
                 }
-                .buttonStyle(.plain)
+                .font(.footnote)
                 .padding(.horizontal, 4)
             }
         }
@@ -105,25 +115,27 @@ private struct BoardCard: View {
                             .foregroundStyle(.primary)
                         Text(stop.subtitle)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryText)
                     }
                     Spacer()
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.forward")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("Shows this stop on the map")
+            .accessibilityHint(Text("Shows this stop on the map", comment: "VoiceOver hint for a saved stop in My Stops."))
+            .accessibilityIdentifier("saved-stop-\(stop.id)")
 
             if rows.isEmpty {
                 Divider()
                 Text(MapModel.noBuses)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
             }
@@ -142,10 +154,26 @@ private struct BoardCard: View {
 struct SelectedStopPanel: View {
     let map: MapModel
     let stop: StopSummary
+    /// The most of the screen it takes; it scrolls beyond that (very large
+    /// text), so the map stays in sight.
+    let maxHeight: CGFloat
     let showAllArrivals: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
+        ScrollView {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .frame(height: min(contentHeight, maxHeight))
+        .scrollBounceBehavior(.basedOnSize)
+        // No blur at the edges: it fades the rows' text.
+        .withoutScrollEdgeBlur()
+        .announces(map.selectionProblem)
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -154,17 +182,19 @@ struct SelectedStopPanel: View {
                         .accessibilityAddTraits(.isHeader)
                     Text(map.selectedMeta)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                 }
                 Spacer()
                 Button(action: map.closeSelection) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 28))
+                        .font(.title)
                         .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
+                        .foregroundStyle(Color.secondaryText)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
-                .accessibilityLabel("Close")
+                .accessibilityLabel(Text("Close", comment: "VoiceOver name for the button that closes the selected stop."))
+                .accessibilityIdentifier("close-stop")
+                .accessibilityHint(Text("Shows My Stops", comment: "VoiceOver hint for closing the selected stop."))
                 .padding(.top, -8)
                 .padding(.trailing, -8)
             }
@@ -172,9 +202,17 @@ struct SelectedStopPanel: View {
             VStack(spacing: 0) {
                 let rows = map.selectedRows ?? []
                 if rows.isEmpty {
-                    Text(map.selectionProblem ?? (map.selectedRows == nil ? "Finding the next buses…" : MapModel.noBuses))
+                    Group {
+                        if let problem = map.selectionProblem {
+                            Text(problem)
+                        } else if map.selectedRows == nil {
+                            Text("Finding the next buses…", comment: "The selected stop, while its arrivals load.")
+                        } else {
+                            Text(MapModel.noBuses)
+                        }
+                    }
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -185,16 +223,13 @@ struct SelectedStopPanel: View {
                 if let problem = map.selectionProblem, !rows.isEmpty {
                     Text(problem)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 4)
                 }
             }
 
-            // Side by side, or stacked when the text is very large.
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 10))
-                : AnyLayout(HStackLayout(spacing: 10))
+            let layout = typeSize.layout(horizontal: HStackLayout(spacing: 10), stacked: VStackLayout(spacing: 10))
             layout {
                 Button {
                     map.toggleSave(stop.id)
@@ -202,11 +237,13 @@ struct SelectedStopPanel: View {
                     SaveLabel(isSaved: map.isSaved(stop.id))
                 }
                 .saveButtonStyle(isSaved: map.isSaved(stop.id))
+                .accessibilityIdentifier("save-stop")
 
                 Button(action: showAllArrivals) {
-                    Text("All Arrivals").frame(maxWidth: .infinity)
+                    Text("All Arrivals", comment: "Button: every bus coming soon to the selected stop.").frame(maxWidth: .infinity)
                 }
                 .secondaryButton()
+                .accessibilityIdentifier("all-arrivals")
                 .tint(.primary)
             }
             .padding(.top, 4)

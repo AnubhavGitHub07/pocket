@@ -7,36 +7,43 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsStartOver = false
     @State private var showsWantMore = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var canChangeAgency: Bool { !settings.isUpdating && !app.isChangingAgency }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Feed") {
+                Section {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(settings.agencyName)
                             .font(.headline)
                         Text(settings.realtimeLine)
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryText)
                     }
                     .accessibilityElement(children: .combine)
 
-                    HStack(spacing: 12) {
+                    let layout = typeSize.layout(horizontal: HStackLayout(spacing: 12), stacked: VStackLayout(alignment: .leading, spacing: 8))
+                    layout {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Schedule and map")
+                            Text("Schedule and map", comment: "Settings: the downloaded schedule and stop map.")
                             Text(settings.updateStatus ?? settings.scheduleLine)
                                 .font(.footnote)
-                                .foregroundStyle(settings.updateFailure != nil ? Color.statusEarly : .secondary)
+                                .foregroundStyle(settings.updateFailure != nil ? Color.statusEarly : Color.secondaryText)
                         }
                         .accessibilityElement(children: .combine)
-                        Spacer()
+                        if !typeSize.isAccessibilitySize { Spacer() }
                         if settings.isUpdating {
                             ProgressView()
-                                .accessibilityLabel("Updating")
+                                .accessibilityLabel(Text("Updating", comment: "VoiceOver: the schedule is being downloaded again."))
                         } else {
-                            Button("Update Now") {
+                            Button {
                                 Task { await settings.updateNow() }
+                            } label: {
+                                Text("Update Now", comment: "Settings button: download the latest schedule.")
                             }
+                            .accessibilityHint(Text("Downloads the latest schedule and rebuilds the map", comment: "VoiceOver hint for Update Now."))
                             .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
                             // Not while Start Over is deleting the schedule.
@@ -44,30 +51,57 @@ struct SettingsView: View {
                         }
                     }
 
-                    LabeledContent("Storage used", value: settings.storage)
+                    LabeledContent {
+                        Text(settings.storage)
+                            .foregroundStyle(Color.secondaryText)
+                    } label: {
+                        Text("Storage used", comment: "Settings: how much space the schedule and map take on the iPhone.")
+                    }
+                } header: {
+                    Text("Feed", comment: "Settings section header: the agency’s data feeds.")
+                        .foregroundStyle(Color.secondaryText)
                 }
 
-                Section("About") {
-                    Button("Get the Full OneBusAway") { showsWantMore = true }
-                    Link(destination: URL(string: "https://github.com/OneBusAway/pocket")!) {
-                        LabeledContent("Open Source on GitHub", value: "Apache 2.0")
+                Section {
+                    Button {
+                        showsWantMore = true
+                    } label: {
+                        Text("Get the Full OneBusAway", comment: "Settings button. Keep “OneBusAway” as is.")
                     }
-                    Button("Change Agency (Start Over)", role: .destructive) {
+                    Link(destination: URL(string: "https://github.com/OneBusAway/pocket")!) {
+                        LabeledContent {
+                            Text(verbatim: "Apache 2.0")
+                                .foregroundStyle(Color.secondaryText)
+                        } label: {
+                            Text("Open Source on GitHub", comment: "Settings link to the app’s source code. Keep “GitHub” as is.")
+                        }
+                    }
+                    Button(role: .destructive) {
                         confirmsStartOver = true
+                    } label: {
+                        Text("Change Agency (Start Over)", comment: "Settings button: delete everything and choose another agency.")
+                            // The system red is short of 4.5:1 on white. Grey
+                            // while disabled, since a set colour hides that.
+                            .foregroundStyle(canChangeAgency ? Color.statusEarly : Color.secondaryText)
                     }
                     // Not while Update Now is downloading.
-                    .disabled(settings.isUpdating || app.isChangingAgency)
+                    .disabled(!canChangeAgency)
                     .confirmationDialog(
-                        "Start over with a different agency?",
+                        Text("Start over with a different agency?", comment: "Confirmation title for Change Agency."),
                         isPresented: $confirmsStartOver,
                         titleVisibility: .visible
                     ) {
-                        Button("Start Over", role: .destructive) {
+                        Button(role: .destructive) {
                             Task { await app.changeAgency() }
+                        } label: {
+                            Text("Start Over", comment: "Confirmation button: delete everything and choose another agency.")
                         }
                     } message: {
-                        Text("This removes the map, the schedule, and your saved stops from this iPhone.")
+                        Text("This removes the map, the schedule, and your saved stops from this iPhone.", comment: "Confirmation message for Change Agency.")
                     }
+                } header: {
+                    Text("About", comment: "Settings section header.")
+                        .foregroundStyle(Color.secondaryText)
                 }
 
                 if let problem = settings.problem ?? app.problem {
@@ -76,13 +110,22 @@ struct SettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Settings")
+            .navigationTitle(Text("Settings", comment: "Settings screen’s title."))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("Done", comment: "Button: close Settings.")
+                    }
+                    .accessibilityIdentifier("settings-done")
                 }
             }
+            // Covers a failed update too: SetupModel announces its message,
+            // so `updateFailure` isn't announced again.
+            .announces(settings.announcement)
+            .announces(settings.problem ?? app.problem)
             .task { await settings.load() }
             .sheet(isPresented: $showsWantMore) {
                 WantMoreView(isSeattle: app.isSeattle)

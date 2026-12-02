@@ -42,8 +42,7 @@ struct ArrivalRowTests {
     @Test func aBusDueNowSaysNow() {
         let row = formatter.row(item(predicted: evening + 180, minutes: 0, status: .early(minutes: 3)))
         #expect(row.minutes == "now")
-        #expect(row.unit == "")
-        #expect(row.shortMinutes == "now")
+        #expect(row.minutesNumber == nil)
     }
 
     @Test func aBusThatJustLeftAlsoSaysNow() {
@@ -52,9 +51,9 @@ struct ArrivalRowTests {
 
     @Test func minutesAway() {
         let row = formatter.row(item(minutes: 4, status: .onTime))
-        #expect(row.minutes == "4")
-        #expect(row.unit == "min")
-        #expect(row.shortMinutes == "4 min")
+        #expect(row.minutes == "4 min")
+        #expect(row.minutesNumber == "4")
+        #expect(formatter.row(item(minutes: 1, status: .onTime)).minutes == "1 min")
     }
 
     @Test func earlyShowsThePredictedTimeAndHowEarly() {
@@ -91,7 +90,7 @@ struct ArrivalRowTests {
         let row = formatter.row(item(predicted: evening + 300, minutes: 20, status: .canceled))
         #expect(row.isCanceled)
         #expect(row.minutes == "—")
-        #expect(row.shortMinutes == "—")
+        #expect(row.minutesNumber == nil)
         #expect(row.detail == "Canceled · was \(time(evening))")
         #expect(row.tone == .early) // red
         #expect(row.minutesTone == .muted)
@@ -126,10 +125,49 @@ struct ArrivalRowTests {
         #expect(yellow?.text == RGB(0, 0, 0))
     }
 
+    @Test func routeBadgeReplacesAnUnreadableAgencyTextColor() {
+        // White on yellow is about 1.5:1: use black instead.
+        #expect(formatter.row(item(color: "FDB71A", textColor: "FFFFFF")).badge?.text == RGB(0, 0, 0))
+        // Readable enough: the agency's choice stands.
+        #expect(formatter.row(item(color: "B21E28", textColor: "FFFFEE")).badge?.text == RGB(0xFF, 0xFF, 0xEE))
+    }
+
     @Test func routeBadgeFallsBackToTheDefaultForMissingOrBadColors() {
         #expect(formatter.row(item()).badge == nil)
         #expect(formatter.row(item(color: "zz")).badge == nil)
         #expect(formatter.row(item(color: "#B21E28")).badge?.background == RGB(0xB2, 0x1E, 0x28))
+    }
+
+    @Test func timesFollowTheRidersLocale() {
+        #expect(ArrivalFormatter(timeZone: seattle, locale: Locale(identifier: "ja_JP")).time(evening) == "20:52")
+        let arabic = ArrivalFormatter(timeZone: seattle, locale: Locale(identifier: "ar_EG")).time(evening)
+        #expect(arabic.contains("٨:٥٢"))
+        #expect(!arabic.contains("PM"))
+    }
+
+    @Test func rowsAreInTheRidersLanguage() {
+        let arabic = ArrivalFormatter(timeZone: seattle, locale: Locale(identifier: "ar_EG"))
+        let row = arabic.row(item(minutes: 4, status: .late(minutes: 3)))
+        #expect(row.minutesNumber == "٤")
+        #expect(row.minutes.contains("٤"))
+        #expect(!row.minutes.contains("min"))
+        #expect(row.accessibilityLabel.contains("E Line"))
+        #expect(row.accessibilityLabel.contains("Downtown Seattle"))
+        #expect(!row.accessibilityLabel.contains("minutes"))
+        #expect(arabic.row(item(minutes: 0)).minutes != "now")
+
+        let japanese = ArrivalFormatter(timeZone: seattle, locale: Locale(identifier: "ja_JP"))
+        let ja = japanese.row(item(minutes: 4, status: .early(minutes: 2)))
+        #expect(ja.detail.hasPrefix("20:52"))
+        #expect(!ja.detail.contains("early"))
+        #expect(!ja.accessibilityLabel.contains(" to "))
+    }
+
+    @Test func pluralsFollowTheLanguagesRules() {
+        let russian = ArrivalFormatter(timeZone: seattle, locale: Locale(identifier: "ru_RU"))
+        let spoken = [1, 3, 5].map { russian.row(item(minutes: Int64($0), status: .onTime)).accessibilityLabel }
+        // 1 минуту, 3 минуты, 5 минут: three forms, not just three numbers.
+        #expect(Set(spoken.map { $0.filter { !$0.isNumber } }).count == 3)
     }
 
     @Test func rowsHaveStableDistinctIDs() {

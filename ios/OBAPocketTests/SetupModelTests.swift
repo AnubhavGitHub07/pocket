@@ -26,7 +26,7 @@ struct SetupModelTests {
             Issue.record("\(download)")
             return
         }
-        #expect(detail == "4.2 of 10.8 MB")
+        #expect(detail == "4.2 MB of 10.8 MB")
         #expect(abs(fraction - 4.2 / 10.8) < 0.001)
         #expect(setup.steps[1].state == .waiting)
     }
@@ -34,7 +34,18 @@ struct SetupModelTests {
     @Test func downloadingWithoutATotalHasNoFraction() {
         let setup = model()
         setup.apply(.downloading(bytes: 3_000_000, totalBytes: nil))
-        #expect(setup.steps[0].state == .active(detail: "3.0 MB", fraction: nil))
+        #expect(setup.steps[0].state == .active(detail: "3 MB", fraction: nil))
+    }
+
+    @Test func aDownloadStartsAtANumberNotAWord() {
+        let setup = model()
+        setup.apply(.downloading(bytes: 0, totalBytes: 10_800_000))
+        guard case let .active(detail, _) = setup.steps[0].state else {
+            Issue.record("\(setup.steps[0].state)")
+            return
+        }
+        #expect(!detail.localizedCaseInsensitiveContains("zero"))
+        #expect(detail.hasSuffix("of 10.8 MB"))
     }
 
     @Test func buildingFinishesTheDownload() {
@@ -88,13 +99,13 @@ struct SetupModelTests {
         }
         let setup = model()
         await setup.run()
-        #expect(setup.phase == .failed(message: "Couldn't connect. Check your internet connection and try again."))
+        #expect(setup.phase == .failed(message: "Couldn’t connect. Check your internet connection and try again."))
     }
 
     @Test func unexpectedErrorsGetAGenericMessage() {
         struct Weird: Error {}
         #expect(riderMessage(for: Weird()) == "Something went wrong. Try again.")
-        #expect(riderMessage(for: PocketError.NotAGtfsZip(message: "Not a schedule.")) == "Not a schedule.")
+        #expect(riderMessage(for: PocketError.NotAGtfsZip(message: "Not a schedule.")) == "That link didn’t download a GTFS schedule. Check that it points to the agency’s GTFS .zip file.")
     }
 
     @Test func tryAgainStartsOver() async {
@@ -103,7 +114,7 @@ struct SetupModelTests {
         }
         let setup = model()
         await setup.run()
-        #expect(setup.phase == .failed(message: "Server error."))
+        #expect(setup.phase == .failed(message: "The server answered with an error. Check the link and try again."))
         service.setupScript.withLock {
             $0 = { _, report in
                 report(.built(stops: 1))
@@ -153,6 +164,61 @@ struct SetupModelTests {
         setup.cancel()
         #expect(setup.phase == .running)
         #expect(service.cancels == 0)
+    }
+
+    @Test func voiceOverHearsEachStepStartNotEveryPercent() {
+        let setup = model()
+        #expect(setup.announcement == nil)
+        setup.apply(.downloading(bytes: 1_000_000, totalBytes: 10_000_000))
+        #expect(setup.announcement?.text == "Downloading the schedule")
+        let first = setup.announcement
+        setup.apply(.downloading(bytes: 5_000_000, totalBytes: 10_000_000))
+        #expect(setup.announcement == first)
+        setup.apply(.building(fraction: 0.1))
+        #expect(setup.announcement?.text == "Building the stop map")
+        let building = setup.announcement
+        setup.apply(.building(fraction: 0.6))
+        #expect(setup.announcement == building)
+        setup.apply(.built(stops: 10))
+        setup.apply(.checkingRealtime)
+        #expect(setup.announcement?.text == "Checking real-time")
+    }
+
+    @Test func voiceOverHearsTheMapIsReady() async {
+        let setup = model()
+        await setup.run()
+        #expect(setup.announcement?.text == "Your map is ready.")
+    }
+
+    @Test func voiceOverHearsWhySetupFailed() async {
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.NotAGtfsZip(message: "") } }
+        let setup = model()
+        await setup.run()
+        #expect(setup.announcement?.text == "That link didn’t download a GTFS schedule. Check that it points to the agency’s GTFS .zip file.")
+    }
+
+    @Test func coreMessagesAreTranslated() {
+        let japanese = Locale(identifier: "ja_JP")
+        let english = riderMessage(for: PocketError.Offline(message: "Couldn't connect."), locale: us)
+        let translated = riderMessage(for: PocketError.Offline(message: "Couldn't connect."), locale: japanese)
+        #expect(english == "Couldn’t connect. Check your internet connection and try again.")
+        #expect(translated != english)
+        #expect(!translated.contains("connect"))
+        // Details the core gives survive translation.
+        let stop = riderMessage(for: PocketError.UnknownStop(message: "Stop 431 isn't in this agency's schedule."), locale: japanese)
+        #expect(stop.contains("431"))
+        #expect(realtimeProblem("The real-time feed couldn't be read.", locale: japanese) != "The real-time feed couldn’t be read.")
+    }
+
+    @Test func setupReadsInTheRidersLanguage() {
+        let setup = SetupModel(config: seattlePreset(), service: service, locale: Locale(identifier: "ar_EG"))
+        setup.apply(.built(stops: 6268))
+        guard case let .done(detail) = setup.steps[1].state else {
+            Issue.record("\(setup.steps[1].state)")
+            return
+        }
+        #expect(detail.contains("٦٬٢٦٨"))
+        #expect(!setup.steps[0].title.contains("Downloading"))
     }
 
     @Test func kickerNamesTheAgency() {
