@@ -82,6 +82,69 @@ final class WidgetUITests: XCTestCase {
         shoot("app-from-widget")
     }
 
+    /// Runs after `testWidgetOnHomeScreen` (tests run in name order), with
+    /// the widget still on the Home Screen: Update Now with a look at the
+    /// widget mid-update and after, then Start Over.
+    @MainActor
+    func testWidgetThroughUpdateAndStartOver() throws {
+        guard let dir = ProcessInfo.processInfo.environment["WIDGET_UI_DIR"] else {
+            throw XCTSkip("Set WIDGET_UI_DIR to save screenshots.")
+        }
+        self.dir = dir
+        step = 20
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let app = XCUIApplication()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func widget(containing text: String) -> XCUIElement {
+            springboard.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        }
+        app.launch()
+        // Set up and save the stop again if an earlier run started over.
+        if app.buttons["try-seattle"].waitForExistence(timeout: 5) {
+            app.buttons["try-seattle"].tap()
+            XCTAssertTrue(app.buttons["show-map"].waitForExistence(timeout: 900))
+            app.buttons["show-map"].tap()
+        }
+        XCTAssertTrue(app.buttons["my-stops"].waitForExistence(timeout: 20))
+        app.open(URL(string: "obapocket://stop?id=431")!)
+        let save = app.buttons["save-stop"]
+        XCTAssertTrue(save.waitForExistence(timeout: 20))
+        if !save.isSelected { save.tap() }
+        app.buttons["close-stop"].tap()
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 20), dump(app))
+        app.buttons["settings"].tap()
+        let update = app.buttons["Update Now"]
+        XCTAssertTrue(update.waitForExistence(timeout: 10))
+        update.tap()
+        sleep(3)
+        shoot("updating")
+
+        // The widget keeps showing the last schedule while setup rebuilds.
+        XCUIDevice.shared.press(.home)
+        sleep(5)
+        shoot("home-during-update")
+        XCTAssertTrue(widget(containing: "3rd Ave & Pike St").waitForExistence(timeout: 10))
+
+        app.activate()
+        XCTAssertTrue(update.waitForExistence(timeout: 900), "Update Now didn't finish")
+        XCUIDevice.shared.press(.home)
+        sleep(5)
+        shoot("home-after-update")
+        XCTAssertTrue(widget(containing: "3rd Ave & Pike St").waitForExistence(timeout: 10))
+
+        app.activate()
+        app.buttons["Change Agency (Start Over)"].tap()
+        let startOver = app.buttons["Start Over"]
+        XCTAssertTrue(startOver.waitForExistence(timeout: 5))
+        startOver.tap()
+        XCTAssertTrue(app.buttons["try-seattle"].waitForExistence(timeout: 30))
+        XCUIDevice.shared.press(.home)
+        sleep(5)
+        shoot("home-after-start-over")
+        XCTAssertTrue(widget(containing: "Open OBA Pocket to set up your city").waitForExistence(timeout: 30), dump(springboard))
+    }
+
     private func shoot(_ name: String) {
         step += 1
         let png = XCUIScreen.main.screenshot().pngRepresentation
