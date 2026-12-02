@@ -17,6 +17,9 @@ pub enum PocketError {
     ServerError { status: u16 },
     /// The feed link isn't a web address (or a file, for testing).
     InvalidUrl { url: String },
+    /// A custom header can't be sent: its name or value has characters
+    /// HTTP doesn't allow (a space in the name, a line break in the value).
+    InvalidHeader { name: String },
     /// The link downloaded something, but not a GTFS zip.
     NotAGtfsZip,
     /// The zip is GTFS, but unusable: a missing file or a malformed row.
@@ -47,6 +50,10 @@ impl fmt::Display for PocketError {
             PocketError::InvalidUrl { url } => write!(
                 f,
                 "\u{201c}{url}\u{201d} isn't a web address. Links start with https://."
+            ),
+            PocketError::InvalidHeader { name } => write!(
+                f,
+                "The header \u{201c}{name}\u{201d} can't be sent. Check its name and value for spaces or line breaks."
             ),
             PocketError::NotAGtfsZip => write!(
                 f,

@@ -94,6 +94,22 @@ pub enum Timeout {
     Realtime,
 }
 
+/// Fails with [`PocketError::InvalidHeader`] for the first of `headers`
+/// that HTTP can't carry (a space in its name, a pasted line break in its
+/// value), which ureq would otherwise report as a connection failure.
+pub fn check_headers(headers: &[Header]) -> Result<(), PocketError> {
+    use ureq::http::{HeaderName, HeaderValue};
+    match headers.iter().find(|h| {
+        HeaderName::from_bytes(h.name.as_bytes()).is_err()
+            || HeaderValue::from_str(&h.value).is_err()
+    }) {
+        Some(h) => Err(PocketError::InvalidHeader {
+            name: h.name.clone(),
+        }),
+        None => Ok(()),
+    }
+}
+
 /// Opens `source` with `headers` for reading.
 pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Body, PocketError> {
     match source {
@@ -114,6 +130,7 @@ pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Bod
             if url.parse::<ureq::http::Uri>().is_err() {
                 return Err(invalid());
             }
+            check_headers(headers)?;
             let agent = match timeout {
                 Timeout::Download => download_agent(),
                 Timeout::Realtime => realtime_agent(),
@@ -273,6 +290,24 @@ mod tests {
             open(&source, &[], Timeout::Realtime),
             Err(PocketError::InvalidUrl { url }) if url == "https://example.com/my feed.zip"
         ));
+    }
+
+    #[test]
+    fn headers_http_cannot_carry_are_invalid() {
+        let source = Source::parse("http://127.0.0.1:9/feed").unwrap();
+        for (name, value) in [("X Api Key", "k"), ("X-Api-Key", "k\n")] {
+            let headers = [Header {
+                name: name.into(),
+                value: value.into(),
+            }];
+            assert!(
+                matches!(
+                    open(&source, &headers, Timeout::Realtime),
+                    Err(PocketError::InvalidHeader { name: n }) if n == name
+                ),
+                "{name:?}: {value:?}"
+            );
+        }
     }
 
     #[test]
