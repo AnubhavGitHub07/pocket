@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use oba_pocket_core::{Index, Realtime};
 
 use crate::net::{self, Source, Timeout};
-use crate::{Header, PocketError};
+use crate::{Header, PocketError, RealtimeStatus};
 
 /// How long one fetch (or failure) serves later calls.
 pub const CACHE_FOR: Duration = Duration::from_secs(30);
@@ -48,6 +48,11 @@ impl Cache {
         fetched
     }
 
+    /// Caches `fetched` for `link` as of `now`, e.g. setup's check.
+    pub fn put(&mut self, link: &str, now: Instant, fetched: Fetched) {
+        self.last = Some((now, link.to_owned(), fetched));
+    }
+
     /// Forgets the cached feed, e.g. after the agency changes.
     pub fn clear(&mut self) {
         self.last = None;
@@ -68,19 +73,32 @@ pub fn fetch(link: &str, headers: &[Header]) -> Result<Vec<u8>, PocketError> {
     Ok(bytes)
 }
 
+/// What riders are told when a feed downloads but can't be decoded.
+const UNREADABLE: &str = "The real-time feed couldn't be read.";
+
 /// Checks that `bytes` is a GTFS-RT feed, keeping none of it.
 pub fn validate(bytes: &[u8]) -> Result<(), String> {
     Realtime::default()
         .decode_feed(bytes, |_| false)
-        .map_err(|_| "The real-time feed couldn't be read.".to_owned())
+        .map_err(|_| UNREADABLE.to_owned())
 }
 
 /// The trip updates in `bytes` for the stops in `index`.
 pub fn decode_for(bytes: &[u8], index: &Index) -> Result<Realtime, String> {
     let mut rt = Realtime::default();
     rt.decode_feed_for(bytes, index)
-        .map_err(|_| "The real-time feed couldn't be read.".to_owned())?;
+        .map_err(|_| UNREADABLE.to_owned())?;
     Ok(rt)
+}
+
+/// Whether a fetch (or decode) gave real-time data, and if not, why.
+pub fn status<T>(result: &Result<T, String>) -> RealtimeStatus {
+    match result {
+        Ok(_) => RealtimeStatus::Available,
+        Err(message) => RealtimeStatus::Unavailable {
+            message: message.clone(),
+        },
+    }
 }
 
 #[cfg(test)]

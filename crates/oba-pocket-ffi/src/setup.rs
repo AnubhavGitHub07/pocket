@@ -50,7 +50,9 @@ pub fn download(
                 reported = done;
             }
         }
-        out.sync_all()?;
+        // No fsync: the file is read straight back and deleted; the
+        // database the import writes is what must be durable.
+        out.flush()?;
         if done != reported {
             progress(done, body.len);
         }
@@ -65,8 +67,9 @@ pub fn download(
 /// Imports the zip at `zip` into the database at `db`, reporting the
 /// fraction read, and stopping with [`PocketError::Canceled`] once `cancel`
 /// is set (checked on every read of the zip; the final indexing step, a few
-/// seconds, can't be interrupted). A canceled or failed import leaves the
-/// previous database in place.
+/// seconds, can't be interrupted, and an import that finishes despite a
+/// cancel succeeds). A canceled or failed import leaves the previous
+/// database in place.
 pub fn import(
     zip: &Path,
     db: &Path,
@@ -80,8 +83,10 @@ pub fn import(
     };
     let result = oba_pocket_db::import(reader, db, |p| progress(p.fraction()));
     match result {
-        _ if cancel.load(Ordering::Relaxed) => Err(PocketError::Canceled),
+        // Finished: the new database is in place, even if a cancel came
+        // during the final indexing.
         Ok(meta) => Ok(meta),
+        Err(_) if cancel.load(Ordering::Relaxed) => Err(PocketError::Canceled),
         Err(e) => Err(e.into()),
     }
 }

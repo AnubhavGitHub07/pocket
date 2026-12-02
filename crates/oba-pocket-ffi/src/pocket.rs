@@ -17,17 +17,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use oba_pocket_core::arrivals::Query;
-use oba_pocket_core::{Index, Realtime};
+use oba_pocket_core::{Index, Realtime, StopFilter};
 use oba_pocket_db::{Bounds, FeedDb};
 
 use crate::config::State;
 use crate::net::{self, Source, Timeout};
 use crate::view::{ArrivalItem, StopArrivals, StopList, StopSummary};
 use crate::{FeedConfig, PocketError, RealtimeCheck, RealtimeStatus, realtime, setup};
-
-/// Arrivals include buses that left up to this long ago, as OneBusAway's
-/// do; they show as "now" or a negative `minutes_until`.
-const MINUTES_BEFORE: u32 = 5;
 
 const DB_FILE: &str = "feed.sqlite";
 const DOWNLOAD_FILE: &str = "schedule.zip.part";
@@ -205,14 +201,22 @@ impl Pocket {
 
         listener.on_progress(SetupProgress::CheckingRealtime);
         let status = match &config.trip_updates_url {
-            None => RealtimeStatus::NotConfigured,
-            Some(link) => match realtime::fetch(link, &config.headers)
-                .map_err(|e| e.to_string())
-                .and_then(|bytes| realtime::validate(&bytes))
-            {
-                Ok(()) => RealtimeStatus::Available,
-                Err(message) => RealtimeStatus::Unavailable { message },
-            },
+            None => {
+                lock(&self.realtime).clear();
+                RealtimeStatus::NotConfigured
+            }
+            Some(link) => {
+                let fetched = realtime::fetch(link, &config.headers)
+                    .map_err(|e| e.to_string())
+                    .and_then(|bytes| {
+                        realtime::validate(&bytes)?;
+                        Ok(Arc::from(bytes))
+                    });
+                let status = realtime::status(&fetched);
+                // The first arrivals after setup use this fetch.
+                lock(&self.realtime).put(link, Instant::now(), fetched);
+                status
+            }
         };
         listener.on_progress(SetupProgress::RealtimeChecked {
             status: status.clone(),
@@ -226,7 +230,6 @@ impl Pocket {
         };
         state.save(&self.dir)?;
         *lock(&self.state) = Some(state);
-        lock(&self.realtime).clear();
         self.feed_status()
     }
 
@@ -239,10 +242,10 @@ impl Pocket {
 
     /// The agency and schedule, for Settings.
     pub fn feed_status(&self) -> Result<FeedStatus, PocketError> {
-        let config = self.saved_config().ok_or(PocketError::NotSetUp)?;
-        let last_realtime = lock(&self.state)
-            .as_ref()
-            .and_then(|s| s.last_realtime.clone());
+        let State {
+            config,
+            last_realtime,
+        } = lock(&self.state).clone().ok_or(PocketError::NotSetUp)?;
         let (meta, agency_name) = self.with_db(|db| Ok((db.meta().clone(), db.agency_name()?)))?;
         Ok(FeedStatus {
             config,
@@ -311,8 +314,8 @@ impl Pocket {
         Ok(self.with_db(|db| Ok(db.stop(&stop_id)?))?.map(Into::into))
     }
 
-    /// The buses at `stop_id` from `MINUTES_BEFORE` (5) minutes before
-    /// `now_unix` to `window_minutes` after, soonest first, with real-time
+    /// The buses at `stop_id` from 5 minutes before `now_unix` (as
+    /// OneBusAway shows buses that just left) to `window_minutes` after, soonest first, with real-time
     /// predictions when the feed has them. A real-time failure never fails
     /// this: the times fall back to the schedule and `realtime` says why.
     pub fn arrivals(
@@ -322,8 +325,8 @@ impl Pocket {
         window_minutes: u32,
     ) -> Result<StopArrivals, PocketError> {
         let index = self.with_db(|db| Ok(db.index_for_stop(&stop_id)?))?;
-        let feed = self.trip_updates();
-        Ok(stop_arrivals(&index, &feed, now_unix, window_minutes))
+        let mut boards = self.boards(&index, &[stop_id], now_unix, window_minutes);
+        Ok(boards.remove(0))
     }
 
     /// [`arrivals`](Self::arrivals) for several stops (My Stops, the
@@ -335,25 +338,30 @@ impl Pocket {
         now_unix: i64,
         window_minutes: u32,
     ) -> Result<Vec<StopArrivals>, PocketError> {
-        let indexes = self.with_db(|db| {
-            let mut indexes = Vec::new();
-            for id in &stop_ids {
-                match db.index_for_stop(id) {
-                    Ok(index) => indexes.push(index),
-                    Err(oba_pocket_db::Error::Gtfs(oba_pocket_core::Error::UnknownStop(_))) => {}
-                    Err(e) => return Err(e.into()),
+        // One index for every stop still in the schedule, each once.
+        let mut known: Vec<String> = Vec::new();
+        let index = self.with_db(|db| {
+            for id in stop_ids {
+                if !known.contains(&id) && db.stop(&id)?.is_some() {
+                    known.push(id);
                 }
             }
-            Ok(indexes)
+            let filters: Vec<StopFilter> = known
+                .iter()
+                .map(|id| StopFilter {
+                    stop_id: id.clone(),
+                    routes: Vec::new(),
+                    title: None,
+                })
+                .collect();
+            Ok((!filters.is_empty())
+                .then(|| db.index_for_stops(&filters))
+                .transpose()?)
         })?;
-        if indexes.is_empty() {
-            return Ok(Vec::new());
-        }
-        let feed = self.trip_updates();
-        Ok(indexes
-            .iter()
-            .map(|index| stop_arrivals(index, &feed, now_unix, window_minutes))
-            .collect())
+        Ok(match index {
+            Some(index) => self.boards(&index, &known, now_unix, window_minutes),
+            None => Vec::new(),
+        })
     }
 
     /// Deletes everything (Change Agency): cancels any setup, then empties
@@ -384,74 +392,68 @@ impl Pocket {
         f(db.as_ref().ok_or(PocketError::NotSetUp)?)
     }
 
-    /// The Trip Updates feed (cached for 30 s), or why there isn't one.
-    /// Records the outcome of each actual fetch for [`feed_status`].
-    fn trip_updates(&self) -> TripUpdates {
-        let Some((link, headers)) = lock(&self.state).as_ref().and_then(|s| {
+    /// The Trip Updates feed (cached for 30 s), or why there isn't one;
+    /// `None` if the agency has none. Records the outcome of each actual
+    /// fetch for [`feed_status`](Self::feed_status).
+    fn trip_updates(&self) -> Option<realtime::Fetched> {
+        let (link, headers) = lock(&self.state).as_ref().and_then(|s| {
             let link = s.config.trip_updates_url.clone()?;
             Some((link, s.config.headers.clone()))
-        }) else {
-            return TripUpdates::NotConfigured;
-        };
+        })?;
         let mut fetched = false;
         let feed = lock(&self.realtime).get(&link, Instant::now(), || {
             fetched = true;
             realtime::fetch(&link, &headers)
         });
-        if fetched {
-            let status = match &feed {
-                Ok(_) => RealtimeStatus::Available,
-                Err(message) => RealtimeStatus::Unavailable {
-                    message: message.clone(),
-                },
-            };
-            if let Some(state) = lock(&self.state).as_mut() {
-                state.last_realtime = Some(RealtimeCheck {
-                    checked_at: unix_now(),
-                    status,
-                });
-            }
+        if fetched && let Some(state) = lock(&self.state).as_mut() {
+            state.last_realtime = Some(RealtimeCheck {
+                checked_at: unix_now(),
+                status: realtime::status(&feed),
+            });
         }
-        TripUpdates::Fetched(feed)
+        Some(feed)
     }
-}
 
-/// The Trip Updates feed for one arrivals call.
-enum TripUpdates {
-    NotConfigured,
-    Fetched(realtime::Fetched),
-}
-
-/// The arrivals at `index`'s one stop.
-fn stop_arrivals(index: &Index, feed: &TripUpdates, now: i64, window: u32) -> StopArrivals {
-    let (rt, status) = match feed {
-        TripUpdates::NotConfigured => (Realtime::default(), RealtimeStatus::NotConfigured),
-        TripUpdates::Fetched(Err(message)) => (
-            Realtime::default(),
-            RealtimeStatus::Unavailable {
-                message: message.clone(),
-            },
-        ),
-        TripUpdates::Fetched(Ok(bytes)) => match realtime::decode_for(bytes, index) {
-            Ok(rt) => (rt, RealtimeStatus::Available),
-            Err(message) => (Realtime::default(), RealtimeStatus::Unavailable { message }),
-        },
-    };
-    let stop = &index.stops[0];
-    let query = Query {
-        stop_id: &stop.id,
-        now,
-        minutes_before: MINUTES_BEFORE,
-        minutes_after: window,
-    };
-    StopArrivals {
-        stop_id: stop.id.clone(),
-        stop_name: stop.name.clone(),
-        arrivals: oba_pocket_core::arrivals(index, &rt, &query)
+    /// Arrivals at each of `stop_ids`, all in `index`, decoding real-time
+    /// once for them all.
+    fn boards(
+        &self,
+        index: &Index,
+        stop_ids: &[String],
+        now: i64,
+        window: u32,
+    ) -> Vec<StopArrivals> {
+        let (rt, status) = match self.trip_updates() {
+            None => (Realtime::default(), RealtimeStatus::NotConfigured),
+            Some(feed) => {
+                let decoded = feed.and_then(|bytes| realtime::decode_for(&bytes, index));
+                let status = realtime::status(&decoded);
+                (decoded.unwrap_or_default(), status)
+            }
+        };
+        stop_ids
             .iter()
-            .map(|a| ArrivalItem::new(a, now))
-            .collect(),
-        realtime: status,
+            .map(|id| {
+                let query = Query {
+                    minutes_after: window,
+                    ..Query::new(id, now)
+                };
+                StopArrivals {
+                    stop_id: id.clone(),
+                    stop_name: index
+                        .stops
+                        .iter()
+                        .find(|s| &s.id == id)
+                        .map(|s| s.name.clone())
+                        .unwrap_or_default(),
+                    arrivals: oba_pocket_core::arrivals(index, &rt, &query)
+                        .iter()
+                        .map(|a| ArrivalItem::new(a, now))
+                        .collect(),
+                    realtime: status.clone(),
+                }
+            })
+            .collect()
     }
 }
 

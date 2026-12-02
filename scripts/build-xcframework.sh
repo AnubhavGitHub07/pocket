@@ -22,20 +22,25 @@ rustup target add $targets
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
+echo "Building $targets …"
+target_args=""
 for target in $targets; do
-    echo "Building $target …"
-    cargo build --release --locked -p oba-pocket-ffi --lib --target "$target"
+    target_args="$target_args --target $target"
 done
+# One build for every target, so Cargo overlaps them.
+# shellcheck disable=SC2086
+cargo build --release --locked -p oba-pocket-ffi --lib $target_args
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 echo "Generating Swift bindings …"
-# Any slice carries the interface; use the Mac's.
+# Any slice carries the interface; use the Mac's. The generator itself is a
+# debug build: it runs once, so compiling it fast matters more.
 host_lib="$root/target/aarch64-apple-darwin/release/$lib"
-cargo run --release --locked -p oba-pocket-ffi --features bindgen --bin uniffi-bindgen-swift -- \
+cargo run --locked -p oba-pocket-ffi --features bindgen --bin uniffi-bindgen-swift -- \
     "$host_lib" "$work/swift" --swift-sources
-cargo run --release --locked -p oba-pocket-ffi --features bindgen --bin uniffi-bindgen-swift -- \
+cargo run --locked -p oba-pocket-ffi --features bindgen --bin uniffi-bindgen-swift -- \
     "$host_lib" "$work/headers" --headers --modulemap \
     --module-name "$ffi_name" --modulemap-filename module.modulemap
 

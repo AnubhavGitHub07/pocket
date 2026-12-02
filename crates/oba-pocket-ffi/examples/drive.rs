@@ -15,7 +15,7 @@
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use oba_pocket_ffi::{Pocket, SetupListener, SetupProgress, seattle_preset};
+use oba_pocket_ffi::{FeedConfig, Pocket, SetupListener, SetupProgress, seattle_preset};
 
 #[derive(Debug)]
 struct Print {
@@ -62,14 +62,9 @@ impl SetupListener for CancelAfterAMegabyte {
 fn edge_cases(dir: String) -> Result<(), Box<dyn std::error::Error>> {
     let pocket = Pocket::new(dir)?;
     pocket.reset()?;
-    let quiet = || -> Arc<dyn SetupListener> {
-        Arc::new(Print {
-            started: Instant::now(),
-        })
-    };
-    let attempt = |label: &str, config: oba_pocket_ffi::FeedConfig| {
+    let attempt = |label: &str, config: FeedConfig| {
         let started = Instant::now();
-        let result = pocket.setup(config, quiet());
+        let result = pocket.setup(config, Arc::new(Print { started }));
         let t = started.elapsed();
         match result {
             Ok(status) => println!(
@@ -80,34 +75,21 @@ fn edge_cases(dir: String) -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let preset = seattle_preset();
-    attempt(
-        "Not a link",
-        oba_pocket_ffi::FeedConfig {
-            static_url: "metro.kingcounty.gov/GTFS".into(),
+    for (label, url) in [
+        ("Not a link", "metro.kingcounty.gov/GTFS"),
+        (
+            "Missing zip",
+            "https://metro.kingcounty.gov/GTFS/no-such-feed.zip",
+        ),
+        ("A web page, not a zip", "https://metro.kingcounty.gov/"),
+        ("No such host", "https://gtfs.invalid/google_transit.zip"),
+    ] {
+        let config = FeedConfig {
+            static_url: url.into(),
             ..preset.clone()
-        },
-    );
-    attempt(
-        "Missing zip",
-        oba_pocket_ffi::FeedConfig {
-            static_url: "https://metro.kingcounty.gov/GTFS/no-such-feed.zip".into(),
-            ..preset.clone()
-        },
-    );
-    attempt(
-        "A web page, not a zip",
-        oba_pocket_ffi::FeedConfig {
-            static_url: "https://metro.kingcounty.gov/".into(),
-            ..preset.clone()
-        },
-    );
-    attempt(
-        "No such host",
-        oba_pocket_ffi::FeedConfig {
-            static_url: "https://gtfs.invalid/google_transit.zip".into(),
-            ..preset.clone()
-        },
-    );
+        };
+        attempt(label, config);
+    }
     let started = Instant::now();
     let result = pocket.setup(
         preset.clone(),
@@ -118,15 +100,14 @@ fn edge_cases(dir: String) -> Result<(), Box<dyn std::error::Error>> {
         started.elapsed(),
         pocket.is_set_up()
     );
-    let down = oba_pocket_ffi::FeedConfig {
+    let down = FeedConfig {
         trip_updates_url: Some(
             "https://s3.amazonaws.com/kcm-alerts-realtime-prod/no-such-feed.pb".into(),
         ),
         ..preset
     };
     attempt("Real-time down", down);
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
-    let board = pocket.arrivals("431".into(), now, 35)?;
+    let board = pocket.arrivals("431".into(), unix_now(), 35)?;
     println!(
         "Arrivals at 431 with real-time down: {} buses, real-time {:?}, first {:?}",
         board.arrivals.len(),
@@ -134,6 +115,12 @@ fn edge_cases(dir: String) -> Result<(), Box<dyn std::error::Error>> {
         board.arrivals.first().map(|a| a.status)
     );
     Ok(())
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -175,7 +162,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("  {} {:?} {}", s.id, s.code, s.name);
     }
 
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
+    let now = unix_now();
     for round in 1..=2 {
         let started = Instant::now();
         let board = pocket.arrivals("431".into(), now, 35)?;

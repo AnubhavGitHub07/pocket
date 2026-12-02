@@ -179,11 +179,16 @@ fn arrivals_use_realtime_and_cache_it() {
     let times: Vec<i64> = board.arrivals.iter().map(|a| a.minutes_until).collect();
     assert!(times.windows(2).all(|w| w[0] <= w[1]), "{times:?}");
 
-    // Within 30 seconds, the feed isn't fetched again.
+    // Setup's check is reused, and within 30 seconds the feed isn't fetched
+    // again.
     pocket.arrivals("1001".into(), MONDAY_2PM, 35).unwrap();
     pocket
         .arrivals_for_stops(vec!["1000".into(), "1001".into()], MONDAY_2PM, 35)
         .unwrap();
+    assert_eq!(server.hits("/tu.pb"), hits_after_setup);
+    // Once the cached copy expires, it is.
+    lock(&pocket.realtime).clear();
+    pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
     assert_eq!(server.hits("/tu.pb"), hits_after_setup + 1);
 }
 
@@ -194,6 +199,8 @@ fn a_realtime_failure_falls_back_to_the_schedule() {
     let pocket = open(&dir);
     pocket.setup(config, quiet()).unwrap();
     server.reply("/tu.pb", Reply::status(503));
+    // As if setup's fetch were over 30 seconds old.
+    lock(&pocket.realtime).clear();
 
     let board = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
     let RealtimeStatus::Unavailable { message } = &board.realtime else {
@@ -397,11 +404,26 @@ fn unknown_stops() {
     ));
     // My Stops: a stop gone from the schedule is left out.
     let boards = pocket
-        .arrivals_for_stops(vec!["nope".into(), "1001".into()], MONDAY_2PM, 35)
+        .arrivals_for_stops(
+            vec!["nope".into(), "1001".into(), "1000".into(), "1001".into()],
+            MONDAY_2PM,
+            35,
+        )
         .unwrap();
-    assert_eq!(boards.len(), 1);
-    assert_eq!(boards[0].stop_id, "1001");
+    // In the order asked, each once.
+    let ids: Vec<&str> = boards.iter().map(|b| b.stop_id.as_str()).collect();
+    assert_eq!(ids, ["1001", "1000"]);
+    assert_eq!(boards[1].stop_name, "3rd Ave & Pike St");
     assert_eq!(boards[0].realtime, RealtimeStatus::NotConfigured);
+    // The same buses as asking for the stop alone.
+    let alone = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    assert_eq!(boards[1], alone);
+    assert!(
+        pocket
+            .arrivals_for_stops(vec!["nope".into()], MONDAY_2PM, 35)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
