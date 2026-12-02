@@ -19,15 +19,37 @@ struct BoardStop: Identifiable, Equatable {
 }
 
 /// "Southbound · Stop 431".
-func stopMeta(_ stop: StopSummary) -> String {
-    let direction = stop.direction.flatMap { directionNames[$0.uppercased()] }
-    return [direction, "Stop \(stop.code ?? stop.id)"].compactMap(\.self).joined(separator: " · ")
+func stopMeta(_ stop: StopSummary, locale: Locale = .current) -> String {
+    let number = stop.code ?? stop.id
+    guard let direction = stop.direction.flatMap({ directionName($0, locale: locale) }) else {
+        return stopNumber(number, locale: locale)
+    }
+    return locale.text(Words(
+        "\(direction) · Stop \(number)",
+        comment: "Which way a stop’s buses go, then its number: “Southbound · Stop 431”."
+    ))
 }
 
-private let directionNames = [
-    "N": "Northbound", "S": "Southbound", "E": "Eastbound", "W": "Westbound",
-    "NE": "Northeastbound", "NW": "Northwestbound", "SE": "Southeastbound", "SW": "Southwestbound",
-]
+/// "Stop 431".
+func stopNumber(_ number: String, locale: Locale = .current) -> String {
+    locale.text(Words("Stop \(number)", comment: "A stop’s number (or ID), as riders see it on the sign."))
+}
+
+/// "Southbound", for GTFS's compass directions.
+func directionName(_ compass: String, locale: Locale = .current) -> String? {
+    let name: Words? = switch compass.uppercased() {
+    case "N": Words("Northbound", comment: "Direction of travel at a stop.")
+    case "S": Words("Southbound", comment: "Direction of travel at a stop.")
+    case "E": Words("Eastbound", comment: "Direction of travel at a stop.")
+    case "W": Words("Westbound", comment: "Direction of travel at a stop.")
+    case "NE": Words("Northeastbound", comment: "Direction of travel at a stop.")
+    case "NW": Words("Northwestbound", comment: "Direction of travel at a stop.")
+    case "SE": Words("Southeastbound", comment: "Direction of travel at a stop.")
+    case "SW": Words("Southwestbound", comment: "Direction of travel at a stop.")
+    default: nil
+    }
+    return name.map(locale.text)
+}
 
 /// The home screen: the stop map, search, the selected stop, and My Stops.
 @MainActor
@@ -37,7 +59,9 @@ final class MapModel {
     static let windowMinutes: UInt32 = 35
     /// The most pins drawn at once.
     static let maxPins: UInt32 = 150
-    static let noBuses = "No buses in the next \(windowMinutes) minutes."
+    static var noBuses: Words {
+        Words("No buses in the next \(Int(windowMinutes)) minutes.", comment: "No arrivals at a stop soon. The variable is a number of minutes.")
+    }
 
     private(set) var initialRegion: MapRegion?
     /// Stops in the viewport.
@@ -61,7 +85,7 @@ final class MapModel {
     private(set) var selectionProblem: String?
 
     private(set) var board: [BoardStop] = []
-    private(set) var boardStatus = "None saved yet"
+    private(set) var boardStatus: String
     var sheetExpanded = false
 
     @ObservationIgnored private(set) var pendingViewport: Task<Void, Never>?
@@ -96,7 +120,12 @@ final class MapModel {
         self.formatter = formatter
         self.sleep = sleep
         self.now = now
+        boardStatus = formatter.locale.text(Self.noneSaved)
     }
+
+    private static let noneSaved = Words("None saved yet", comment: "My Stops, before the rider saves a stop.")
+
+    private var locale: Locale { formatter.locale }
 
     /// Where the map starts, and My Stops.
     func load() async {
@@ -164,7 +193,7 @@ final class MapModel {
                 // say why there are none.
                 if !Task.isCancelled {
                     searchResults = []
-                    searchProblem = riderMessage(for: error)
+                    searchProblem = riderMessage(for: error, locale: locale)
                 }
             }
         }
@@ -205,7 +234,7 @@ final class MapModel {
         choose(stop)
     }
 
-    var selectedMeta: String { selected.map(stopMeta) ?? "" }
+    var selectedMeta: String { selected.map { stopMeta($0, locale: locale) } ?? "" }
 
     private func refreshSelection() async {
         guard let stop = selected else { return }
@@ -219,7 +248,7 @@ final class MapModel {
             selectionProblem = nil
         } catch {
             guard selected?.id == stop.id, asOf >= selectionAsOf else { return }
-            selectionProblem = riderMessage(for: error)
+            selectionProblem = riderMessage(for: error, locale: locale)
         }
     }
 
@@ -241,7 +270,7 @@ final class MapModel {
         let ids = savedStops.ids
         guard !ids.isEmpty else {
             board = []
-            boardStatus = "None saved yet"
+            boardStatus = locale.text(Self.noneSaved)
             return
         }
         let asOf = now()
@@ -250,7 +279,7 @@ final class MapModel {
             // Not "None saved yet": there are saved stops, their times failed.
             // Nor if a newer refresh already showed times.
             if savedStops.ids == ids, asOf >= boardAsOf {
-                boardStatus = "Couldn’t get times"
+                boardStatus = locale.text(Words("Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load."))
                 // Don't keep showing a stop the rider just unsaved.
                 board.removeAll { !ids.contains($0.id) }
             }
@@ -262,7 +291,7 @@ final class MapModel {
             entries.append(BoardStop(
                 id: arrivals.stopId,
                 title: summary?.name ?? arrivals.stopName,
-                subtitle: summary.map(stopMeta) ?? "Stop \(arrivals.stopId)",
+                subtitle: summary.map { stopMeta($0, locale: locale) } ?? stopNumber(arrivals.stopId, locale: locale),
                 rows: arrivals.arrivals.map(formatter.row)
             ))
         }
@@ -271,7 +300,10 @@ final class MapModel {
         boardAsOf = asOf
         board = entries
         let live = boards.contains { $0.realtime == .available }
-        boardStatus = "\(live ? "Live" : "Scheduled times") · \(formatter.time(asOf.unixTime))"
+        let time = formatter.time(asOf.unixTime)
+        boardStatus = live
+            ? locale.text(Words("Live · \(time)", comment: "My Stops: times include real-time data, as of the time shown (8:52 PM)."))
+            : locale.text(Words("Scheduled times · \(time)", comment: "My Stops: times are from the timetable only, as of the time shown (8:52 PM)."))
     }
 
     private func summary(of id: String) async -> StopSummary? {

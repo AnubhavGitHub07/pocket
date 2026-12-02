@@ -6,18 +6,52 @@ struct RouteBadge: View {
     let colors: RouteBadgeColors?
     var compact = false
     var dimmed = false
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 52
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 28
+    @ScaledMetric(relativeTo: .footnote) private var compactWidth: CGFloat = 48
+    @ScaledMetric(relativeTo: .footnote) private var compactHeight: CGFloat = 24
 
     var body: some View {
-        Text(route)
+        // Route names are the agency's: shown as they are, in every language.
+        Text(verbatim: route)
             .font((compact ? Font.footnote : .subheadline).weight(.bold))
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .foregroundStyle(colors.map { Color($0.text) } ?? Color(.systemBackground))
             .padding(.horizontal, 6)
-            .frame(minWidth: compact ? 48 : 52, minHeight: compact ? 24 : 28)
+            .frame(minWidth: compact ? compactWidth : width, minHeight: compact ? compactHeight : height)
             // Routes without a colour of their own: the reverse of the text.
             .background(colors.map { Color($0.background) } ?? Color.primary, in: .rect(cornerRadius: compact ? 5 : 6))
             .opacity(dimmed ? 0.45 : 1)
+            // A route name reads left to right even in Arabic and Persian.
+            .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
+/// "4 min" with the number large: the unit may come before or after it, so
+/// the number is found in the translated text.
+struct MinutesText: View {
+    let row: ArrivalRow
+    let numberFont: Font
+    let unitFont: Font
+
+    var body: some View {
+        Text(styled)
+            .monospacedDigit()
+            .foregroundStyle(Color.tone(row.minutesTone))
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    private var styled: AttributedString {
+        var text = AttributedString(row.minutes)
+        guard let number = row.minutesNumber, let range = text.range(of: number) else {
+            text.font = numberFont
+            return text
+        }
+        text.font = unitFont
+        text[range].font = numberFont
+        return text
     }
 }
 
@@ -58,10 +92,10 @@ struct ArrivalRowView: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(row.headsign)
+            Text(verbatim: row.headsign)
                 .font(.body)
                 .strikethrough(row.isCanceled)
-                .foregroundStyle(row.isCanceled ? .secondary : .primary)
+                .foregroundStyle(row.isCanceled ? Color.secondaryText : Color.primary)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
             Text(row.detail)
                 .font(.footnote)
@@ -70,36 +104,25 @@ struct ArrivalRowView: View {
     }
 
     private var minutes: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(row.minutes)
-                .font(.title2.weight(.semibold))
-                .monospacedDigit()
-            if !row.unit.isEmpty {
-                Text(row.unit)
-                    .font(.footnote.weight(.medium))
-            }
-        }
-        .foregroundStyle(Color.tone(row.minutesTone))
+        MinutesText(row: row, numberFont: .title2.weight(.semibold), unitFont: .footnote.weight(.medium))
     }
 }
 
 /// A compact row for the selected stop: badge, headsign, "4 min".
 struct CompactArrivalRowView: View {
     let row: ArrivalRow
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 10) {
             RouteBadge(route: row.route, colors: row.badge, compact: true, dimmed: row.isCanceled)
-            Text(row.headsign)
+            Text(verbatim: row.headsign)
                 .font(.subheadline)
                 .strikethrough(row.isCanceled)
-                .foregroundStyle(row.isCanceled ? .secondary : .primary)
-                .lineLimit(1)
+                .foregroundStyle(row.isCanceled ? Color.secondaryText : Color.primary)
+                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             Spacer(minLength: 4)
-            Text(row.shortMinutes)
-                .font(.headline)
-                .monospacedDigit()
-                .foregroundStyle(Color.tone(row.minutesTone))
+            MinutesText(row: row, numberFont: .headline, unitFont: .headline)
         }
         .frame(minHeight: 40)
         .accessibilityElement(children: .ignore)

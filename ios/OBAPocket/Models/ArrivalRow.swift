@@ -30,6 +30,12 @@ struct RGB: Equatable, Hashable, Sendable {
         return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
     }
 
+    /// WCAG contrast ratio with `other`, 1 to 21.
+    func contrast(with other: RGB) -> Double {
+        let (a, b) = (luminance, other.luminance)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
     static let white = RGB(0xFF, 0xFF, 0xFF)
     static let black = RGB(0, 0, 0)
 }
@@ -56,24 +62,25 @@ struct ArrivalRow: Identifiable, Equatable, Sendable {
     /// "9:01 PM · 3 min late".
     let detail: String
     let tone: ArrivalTone
-    /// "now", "4", or "—" when canceled.
+    /// "now", "4 min", or "—" when canceled.
     let minutes: String
-    /// "min", or empty.
-    let unit: String
-    /// "now", "4 min": for compact rows.
-    let shortMinutes: String
+    /// The number in `minutes` ("4"), drawn large; nil for "now" and "—".
+    let minutesNumber: String?
     let minutesTone: ArrivalTone
     /// Canceled, or not stopping here: drawn struck through.
     let isCanceled: Bool
+    /// The whole row as one sentence: "E Line to Downtown Seattle, in 4
+    /// minutes, 3 minutes late".
     let accessibilityLabel: String
 }
 
-/// Turns the core's arrivals into rows, in the agency's time zone.
+/// Turns the core's arrivals into rows, in the agency's time zone and the
+/// rider's language.
 struct ArrivalFormatter: Sendable {
     var timeZone: TimeZone = .current
     var locale: Locale = .current
 
-    /// "8:52 PM".
+    /// "8:52 PM", "20:52", "٨:٥٢ م".
     func time(_ unix: Int64) -> String {
         var style = Date.FormatStyle(date: .omitted, time: .shortened)
         style.timeZone = timeZone
@@ -82,69 +89,83 @@ struct ArrivalFormatter: Sendable {
     }
 
     func row(_ item: ArrivalItem) -> ArrivalRow {
-        let shown = time(item.predictedTime ?? item.scheduledTime)
+        let id = "\(item.tripId)@\(item.scheduledTime)"
+        let route = item.routeName
+        let headsign = item.headsign
         let due = item.minutesUntil <= 0
-        let minutes = due ? "now" : String(item.minutesUntil)
-        let unit = due ? "" : "min"
-        let spokenWhen = due
-            ? "now"
-            : "in \(item.minutesUntil) \(item.minutesUntil == 1 ? "minute" : "minutes")"
-        let base = "\(item.routeName) to \(item.headsign)"
-
-        func make(
-            detail: String, tone: ArrivalTone, spokenStatus: String
-        ) -> ArrivalRow {
-            ArrivalRow(
-                id: "\(item.tripId)@\(item.scheduledTime)", route: item.routeName,
-                badge: badge(item), headsign: item.headsign, detail: detail, tone: tone,
-                minutes: minutes, unit: unit, shortMinutes: due ? "now" : "\(minutes) min",
-                minutesTone: tone, isCanceled: false,
-                accessibilityLabel: "\(base), \(spokenWhen), \(spokenStatus)"
-            )
-        }
-        func notComing(_ what: String, spoken: String) -> ArrivalRow {
-            let scheduled = time(item.scheduledTime)
-            return ArrivalRow(
-                id: "\(item.tripId)@\(item.scheduledTime)", route: item.routeName,
-                badge: badge(item), headsign: item.headsign,
-                detail: "\(what) · was \(scheduled)", tone: .early,
-                minutes: "—", unit: "", shortMinutes: "—", minutesTone: .muted,
-                isCanceled: true,
-                accessibilityLabel: "\(base), \(spoken), was due at \(scheduled)"
-            )
-        }
+        let away = Int(item.minutesUntil)
 
         switch item.status {
-        case let .early(m):
-            return make(detail: "\(shown) · \(m) min early", tone: .early, spokenStatus: spokenMinutes(m, "early"))
-        case let .late(m):
-            return make(detail: "\(shown) · \(m) min late", tone: .late, spokenStatus: spokenMinutes(m, "late"))
-        case .onTime:
-            return make(detail: "\(shown) · on time", tone: .onTime, spokenStatus: "on time")
-        case .scheduled:
-            return make(detail: "\(shown) · scheduled", tone: .scheduled, spokenStatus: "scheduled")
-        case let .frequent(every):
-            return make(
-                detail: "\(shown) · every \(every) min", tone: .scheduled,
-                spokenStatus: "every \(every) minutes"
+        case .canceled, .skipped:
+            let scheduled = time(item.scheduledTime)
+            let canceled = item.status == .canceled
+            return ArrivalRow(
+                id: id, route: route, badge: badge(item), headsign: headsign,
+                detail: canceled
+                    ? locale.text(Words("Canceled · was \(scheduled)", comment: "An arrival that won’t come. The variable is the time it was due, such as 8:52 PM."))
+                    : locale.text(Words("Not stopping here · was \(scheduled)", comment: "A bus that will skip this stop. The variable is the time it was due, such as 8:52 PM.")),
+                tone: .early,
+                minutes: "—", minutesNumber: nil, minutesTone: .muted, isCanceled: true,
+                accessibilityLabel: canceled
+                    ? locale.text(Words("\(route) to \(headsign), canceled, was due at \(scheduled)", comment: "VoiceOver, for a canceled bus. Variables: route name (E Line), where it goes (Downtown Seattle), the time it was due."))
+                    : locale.text(Words("\(route) to \(headsign), not stopping here, was due at \(scheduled)", comment: "VoiceOver, for a bus that skips this stop. Variables: route name (E Line), where it goes (Downtown Seattle), the time it was due."))
             )
-        case .canceled:
-            return notComing("Canceled", spoken: "canceled")
-        case .skipped:
-            return notComing("Not stopping here", spoken: "not stopping here")
+        default:
+            break
         }
-    }
 
-    private func spokenMinutes(_ m: UInt32, _ word: String) -> String {
-        "\(m) \(m == 1 ? "minute" : "minutes") \(word)"
+        let shown = time(item.predictedTime ?? item.scheduledTime)
+        let status: String
+        let spokenStatus: String
+        let tone: ArrivalTone
+        switch item.status {
+        case let .early(m):
+            status = locale.text(Words("\(Int(m)) min early", comment: "How early a bus is running, abbreviated."))
+            spokenStatus = locale.text(Words("\(Int(m)) minutes early", comment: "VoiceOver: how early a bus is running."))
+            tone = .early
+        case let .late(m):
+            status = locale.text(Words("\(Int(m)) min late", comment: "How late a bus is running, abbreviated."))
+            spokenStatus = locale.text(Words("\(Int(m)) minutes late", comment: "VoiceOver: how late a bus is running."))
+            tone = .late
+        case .onTime:
+            status = locale.text(Words("on time", comment: "A bus running on schedule, from real-time data."))
+            spokenStatus = status
+            tone = .onTime
+        case let .frequent(every):
+            status = locale.text(Words("every \(Int(every)) min", comment: "A route that runs on a frequency rather than a timetable, abbreviated."))
+            spokenStatus = locale.text(Words("every \(Int(every)) minutes", comment: "VoiceOver: a route that runs on a frequency rather than a timetable."))
+            tone = .scheduled
+        case .scheduled, .canceled, .skipped:
+            status = locale.text(Words("scheduled", comment: "An arrival time from the timetable, with no real-time data."))
+            spokenStatus = status
+            tone = .scheduled
+        }
+        let now = locale.text(Words("now", comment: "A bus arriving now (or that just left)."))
+        let spokenWhen = due
+            ? now
+            : locale.text(Words("in \(away) minutes", comment: "VoiceOver: how soon a bus comes."))
+        return ArrivalRow(
+            id: id, route: route, badge: badge(item), headsign: headsign,
+            detail: locale.text(Words("\(shown) · \(status)", comment: "An arrival’s time, then how it’s running: “8:52 PM · 3 min late”.")),
+            tone: tone,
+            minutes: due ? now : locale.text(Words("\(away) min", comment: "Minutes until a bus comes, abbreviated.")),
+            minutesNumber: due ? nil : away.formatted(.number.locale(locale)),
+            minutesTone: tone, isCanceled: false,
+            accessibilityLabel: locale.text(Words(
+                "\(route) to \(headsign), \(spokenWhen), \(spokenStatus)",
+                comment: "VoiceOver, for one bus. Variables: route name (E Line), where it goes (Downtown Seattle), when (“in 4 minutes”), how it’s running (“3 minutes late”)."
+            ))
+        )
     }
 
     private func badge(_ item: ArrivalItem) -> RouteBadgeColors? {
         guard let background = item.routeColor.flatMap(RGB.init(hex:)) else { return nil }
-        // The agency's text colour, or whichever of black and white reads
-        // better on the background.
+        // The agency's text colour if it's readable (WCAG AA), or whichever
+        // of black and white reads better on the background.
+        let readable: RGB = background.luminance > 0.179 ? .black : .white
         let text = item.routeTextColor.flatMap(RGB.init(hex:))
-            ?? (background.luminance > 0.179 ? .black : .white)
+            .flatMap { $0.contrast(with: background) >= 4.5 ? $0 : nil }
+            ?? readable
         return RouteBadgeColors(background: background, text: text)
     }
 }

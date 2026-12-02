@@ -1,0 +1,318 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "The app's name on the Home Screen. It's a brand name: keep \"OBA Pocket\" in every language.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OBA Pocket"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket"
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription" : {
+      "comment" : "Why the app asks for location. Keep \"OBA Pocket\" (the app's name) as is.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket በአቅራቢያዎ ያሉ የአውቶቡስ ማቆሚያዎችን ለማሳየት አካባቢዎን ይጠቀማል።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يستخدم OBA Pocket موقعك لعرض محطات الحافلات القريبة منك."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OBA Pocket uses your location to show the bus stops near you."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket usa tu ubicación para mostrarte las paradas de autobús cercanas."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket از موقعیت مکانی شما برای نمایش ایستگاه‌های اتوبوس نزدیک شما استفاده می‌کند."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ginagamit ng OBA Pocket ang iyong lokasyon para ipakita ang mga hintuan ng bus malapit sa iyo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket utilise votre position pour afficher les arrêts de bus proches de vous."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket आपके पास के बस स्टॉप दिखाने के लिए आपके स्थान का उपयोग करता है।"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket itilize kote ou ye pou montre arè bis ki toupre ou."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket は、近くのバス停留所を表示するために位置情報を使用します。"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket ប្រើទីតាំងរបស់អ្នក ដើម្បីបង្ហាញចំណតឡានក្រុងនៅជិតអ្នក។"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket은 주변 버스 정류장을 표시하기 위해 위치 정보를 사용합니다."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket ໃຊ້ທີ່ຕັ້ງຂອງທ່ານເພື່ອສະແດງປ້າຍລົດເມໃກ້ທ່ານ."
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket dhaabbiiwwan awtobisii sitti dhihoo agarsiisuuf bakka ati jirtu fayyadama."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket ਤੁਹਾਡੇ ਨੇੜੇ ਦੇ ਬੱਸ ਸਟਾਪ ਦਿਖਾਉਣ ਲਈ ਤੁਹਾਡੇ ਟਿਕਾਣੇ ਦੀ ਵਰਤੋਂ ਕਰਦਾ ਹੈ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket używa Twojej lokalizacji, aby pokazać przystanki autobusowe w pobliżu."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O OBA Pocket usa sua localização para mostrar as paradas de ônibus perto de você."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket использует ваше местоположение, чтобы показать ближайшие остановки."
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "E faʻaaoga e OBA Pocket lou nofoaga e faʻaali ai nofoaga taofi pasi latalata ia te oe."
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket wuxuu isticmaalaa goobtaada si uu kuu tuso joogsiyada baska ee kuu dhow."
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket ኣብ ጥቓኻ ዘለዉ መዕረፍታት ኣውቶቡስ ንምርኣይ ቦታኻ ይጥቀም።"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket використовує ваше місцезнаходження, щоб показати автобусні зупинки поблизу."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket dùng vị trí của bạn để hiển thị các trạm xe buýt gần bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket 使用您的位置来显示您附近的公交站点。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OBA Pocket 會使用您的位置來顯示您附近的公車站牌。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

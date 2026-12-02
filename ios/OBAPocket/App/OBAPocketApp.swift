@@ -11,11 +11,15 @@ struct OBAPocketApp: App {
                 if let app {
                     RootView(app: app)
                 } else if let startupProblem {
-                    ContentUnavailableView(
-                        "OneBusAway Pocket can’t start",
-                        systemImage: "exclamationmark.triangle",
-                        description: Text(startupProblem)
-                    )
+                    ContentUnavailableView {
+                        Label {
+                            Text("OneBusAway Pocket can’t start", comment: "Shown if the app can’t open its storage. Keep “OneBusAway Pocket” as is.")
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle")
+                        }
+                    } description: {
+                        Text(startupProblem)
+                    }
                 }
             }
             .tint(.accentColor)

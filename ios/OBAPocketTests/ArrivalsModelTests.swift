@@ -92,6 +92,6 @@ struct ArrivalsModelTests {
         service.state.withLock { $0.failure = .UnknownStop(message: "Stop 1108 isn't in this agency's schedule.") }
         let arrivals = model()
         await arrivals.refresh()
-        #expect(arrivals.problem == "Stop 1108 isn't in this agency's schedule.")
+        #expect(arrivals.problem == "Stop 1108 isn’t in this agency’s schedule.")
     }
 }

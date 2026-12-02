@@ -6,41 +6,51 @@ struct SearchArea: View {
     @Bindable var map: MapModel
     var focused: FocusState<Bool>.Binding
     let openSettings: () -> Void
+    @ScaledMetric(relativeTo: .body) private var buttonSize: CGFloat = 44
 
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryText)
                     .accessibilityHidden(true)
-                TextField("Stop name or number", text: $map.query)
+                TextField(text: $map.query, prompt: Text("Stop name or number", comment: "Placeholder in the search field over the map.")) {
+                    Text("Find a stop by name or number", comment: "VoiceOver name for the search field over the map.")
+                }
                     .focused(focused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
-                    .accessibilityLabel("Find a stop by name or number")
+                    .accessibilityInputLabels([
+                        Text("Search", comment: "Voice Control name for the stop search field."),
+                        Text("Find a stop by name or number"),
+                    ])
                 if !map.query.isEmpty {
                     Button {
                         map.query = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryText)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
                     }
-                    .accessibilityLabel("Clear search")
+                    .accessibilityLabel(Text("Clear search", comment: "VoiceOver name for the button that empties the search field."))
                 }
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, 14)
+            .padding(.trailing, map.query.isEmpty ? 14 : 4)
             .frame(minHeight: 44)
-            .background(.regularMaterial, in: .capsule)
+            .overlayBackground(in: .capsule)
             .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
 
             Button(action: openSettings) {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 20))
-                    .frame(width: 44, height: 44)
-                    .background(.regularMaterial, in: .circle)
+                    .font(.title3)
+                    .frame(width: min(buttonSize, 64), height: min(buttonSize, 64))
+                    .overlayBackground(in: .circle)
                     .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
             }
-            .accessibilityLabel("Settings")
+            .accessibilityLabel(Text("Settings", comment: "VoiceOver name for the button that opens Settings."))
+            .accessibilityIdentifier("settings")
         }
         .padding(.horizontal, 12)
         .padding(.top, 4)
@@ -52,16 +62,18 @@ struct SearchArea: View {
 struct SearchResults: View {
     let map: MapModel
     let dismissKeyboard: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let problem = map.searchProblem {
                 Text(problem)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondaryText)
                     .padding(16)
             } else if map.noResults {
-                Text("No stops match “\(map.query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
-                    .foregroundStyle(.secondary)
+                Text("No stops match “\(map.query.trimmingCharacters(in: .whitespacesAndNewlines))”.",
+                     comment: "Search found nothing. The variable is what the rider typed.")
+                    .foregroundStyle(Color.secondaryText)
                     .padding(16)
             }
             ForEach(Array(map.searchResults.enumerated()), id: \.element.id) { index, stop in
@@ -73,9 +85,9 @@ struct SearchResults: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(stop.name)
                             .foregroundStyle(.primary)
-                        Text(([stopMeta(stop)] + [stop.routes.joined(separator: ", ")].filter { !$0.isEmpty }).joined(separator: " · "))
+                        Text(resultDetail(stop))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondaryText)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -88,5 +100,20 @@ struct SearchResults: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.systemBackground), in: .rect(cornerRadius: 14))
         .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+        .announces(map.searchProblem)
+        .announces(map.noResults ? noResultsText : nil)
+    }
+
+    private var noResultsText: String {
+        let query = map.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return locale.text(Words("No stops match “\(query)”."))
+    }
+
+    /// "Southbound · Stop 431 · E Line, D Line, 21".
+    private func resultDetail(_ stop: StopSummary) -> String {
+        let meta = stopMeta(stop, locale: locale)
+        guard !stop.routes.isEmpty else { return meta }
+        let routes = stop.routes.formatted(.list(type: .and, width: .narrow).locale(locale))
+        return locale.text(Words("\(meta) · \(routes)", comment: "A search result: the stop’s direction and number, then the routes that stop there."))
     }
 }

@@ -9,6 +9,7 @@ struct RootView: View {
             switch app.screen {
             case .launching:
                 ProgressView()
+                    .accessibilityLabel(Text("Loading", comment: "VoiceOver: the app is starting."))
             case .welcome:
                 WelcomeView(app: app)
             case .feeds:

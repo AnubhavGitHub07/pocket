@@ -45,14 +45,14 @@ final class SettingsModel {
             let status = try await service.feedStatus()
             agencyName = status.agencyName
                 ?? URL(string: status.config.staticUrl)?.host()
-                ?? "Your agency"
+                ?? locale.text(Words("Your agency", comment: "Settings: stands in for the agency’s name when the feed doesn’t give one."))
             realtimeLine = realtimeText(status.lastRealtime)
-            scheduleLine = "Updated \(when(status.importedAt))"
+            scheduleLine = updatedText(status.importedAt)
             storage = Int64(clamping: status.storageBytes)
                 .formatted(.byteCount(style: .file).locale(locale))
             problem = nil
         } catch {
-            problem = riderMessage(for: error)
+            problem = riderMessage(for: error, locale: locale)
         }
     }
 
@@ -74,42 +74,49 @@ final class SettingsModel {
     }
 
     private func realtimeText(_ check: RealtimeCheck?) -> String {
-        guard let check else { return "Real-time not checked yet" }
-        let checked = Date(unixTime: check.checkedAt)
-        let elapsed: String
-        // A fetch this second (or a moment ahead of the phone's clock).
-        if checked.timeIntervalSince(now()) > -1 {
-            elapsed = "just now"
-        } else {
-            let ago = RelativeDateTimeFormatter()
-            ago.locale = locale
-            ago.unitsStyle = .full
-            elapsed = ago.localizedString(for: checked, relativeTo: now())
+        guard let check else {
+            return locale.text(Words("Real-time not checked yet", comment: "Settings: the real-time feed hasn’t been fetched yet."))
         }
+        let checked = Date(unixTime: check.checkedAt)
+        // A fetch this second (or a moment ahead of the phone's clock).
+        let justNow = checked.timeIntervalSince(now()) > -1
+        let ago = RelativeDateTimeFormatter()
+        ago.locale = locale
+        ago.unitsStyle = .full
+        let elapsed = ago.localizedString(for: checked, relativeTo: now())
         switch check.status {
-        case .available: return "Real-time working · fetched \(elapsed)"
-        case let .unavailable(message): return "\(message) · checked \(elapsed)"
-        case .notConfigured: return "No real-time: times come from the schedule"
+        case .available:
+            return justNow
+                ? locale.text(Words("Real-time working · fetched just now", comment: "Settings: the real-time feed works, fetched a moment ago."))
+                : locale.text(Words("Real-time working · fetched \(elapsed)", comment: "Settings: the real-time feed works. The variable says when it was fetched, such as “2 minutes ago”."))
+        case let .unavailable(message):
+            let problem = realtimeProblem(message, locale: locale)
+            return justNow
+                ? locale.text(Words("\(problem) · checked just now", comment: "Settings: why real-time isn’t working (a sentence), checked a moment ago."))
+                : locale.text(Words("\(problem) · checked \(elapsed)", comment: "Settings: why real-time isn’t working (a sentence), then when it was checked, such as “2 minutes ago”."))
+        case .notConfigured:
+            return locale.text(Words("No real-time: times come from the schedule", comment: "Settings: the agency has no real-time feed."))
         }
     }
 
-    /// "today, 3:12 AM", "yesterday, 3:12 AM", "Nov 21, 3:12 AM".
-    private func when(_ unix: Int64) -> String {
+    /// "Updated today, 3:12 AM", "Updated yesterday, 3:12 AM", "Updated Nov
+    /// 21, 3:12 AM".
+    private func updatedText(_ unix: Int64) -> String {
         let date = Date(unixTime: unix)
-        var time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar)
-        time.timeZone = calendar.timeZone
-        let day: String
+        var timeStyle = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar)
+        timeStyle.timeZone = calendar.timeZone
+        let time = date.formatted(timeStyle)
         if calendar.isDate(date, inSameDayAs: now()) {
-            day = "today"
-        } else if let yesterday = calendar.date(byAdding: .day, value: -1, to: now()),
-                  calendar.isDate(date, inSameDayAs: yesterday) {
-            day = "yesterday"
-        } else {
-            var style = Date.FormatStyle(locale: locale, calendar: calendar).month(.abbreviated).day()
-            style.timeZone = calendar.timeZone
-            day = date.formatted(style)
+            return locale.text(Words("Updated today, \(time)", comment: "Settings: when the schedule was downloaded. The variable is a time, such as 3:12 AM."))
         }
-        return "\(day), \(date.formatted(time))"
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now()),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return locale.text(Words("Updated yesterday, \(time)", comment: "Settings: when the schedule was downloaded. The variable is a time, such as 3:12 AM."))
+        }
+        var dayStyle = Date.FormatStyle(locale: locale, calendar: calendar).month(.abbreviated).day()
+        dayStyle.timeZone = calendar.timeZone
+        let day = date.formatted(dayStyle)
+        return locale.text(Words("Updated \(day), \(time)", comment: "Settings: when the schedule was downloaded. Variables: a date (Nov 21), then a time (3:12 AM)."))
     }
 }
 

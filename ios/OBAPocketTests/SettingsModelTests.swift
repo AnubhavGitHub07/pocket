@@ -75,7 +75,7 @@ struct SettingsModelTests {
         let setup = SetupModel(config: seattlePreset(), service: service, locale: us)
         #expect(setup.statusLine == "Starting…")
         setup.apply(.downloading(bytes: 4_200_000, totalBytes: 10_800_000))
-        #expect(setup.statusLine == "Downloading the schedule · 4.2 of 10.8 MB")
+        #expect(setup.statusLine == "Downloading the schedule · 4.2 MB of 10.8 MB")
         setup.apply(.building(fraction: 0.4))
         #expect(setup.statusLine == "Building the stop map · 40%")
     }
@@ -85,6 +85,6 @@ struct SettingsModelTests {
         service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "Couldn't connect.") } }
         let settings = settings()
         await settings.updateNow()
-        #expect(settings.updateStatus == "Couldn't connect.")
+        #expect(settings.updateStatus == "Couldn’t connect. Check your internet connection and try again.")
     }
 }

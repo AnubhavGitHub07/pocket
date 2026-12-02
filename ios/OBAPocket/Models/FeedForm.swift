@@ -18,7 +18,7 @@ struct FeedForm: Equatable {
     var errors: [Field: String] {
         var errors: [Field: String] = [:]
         if trimmed(staticURL).isEmpty {
-            errors[.staticURL] = "Paste the link to your agency’s GTFS .zip file."
+            errors[.staticURL] = String(localized: "Paste the link to your agency’s GTFS .zip file.")
         } else if !isWebAddress(staticURL) {
             errors[.staticURL] = Self.notALink
         }
@@ -27,8 +27,10 @@ struct FeedForm: Equatable {
             errors[field] = Self.notALink
         }
         switch (trimmed(headerName).isEmpty, trimmed(headerValue).isEmpty) {
-        case (false, true): errors[.headerValue] = "Add the key, or clear its name."
-        case (true, false): errors[.headerName] = "Add the key’s name, such as x-api-key."
+        case (false, true):
+            errors[.headerValue] = String(localized: "Add the key, or clear its name.", comment: "Feed form: an API key’s name was entered without the key itself.")
+        case (true, false):
+            errors[.headerName] = String(localized: "Add the key’s name, such as x-api-key.", comment: "Feed form: an API key was entered without its header name. Keep “x-api-key” as is.")
         default: break
         }
         return errors
@@ -49,7 +51,9 @@ struct FeedForm: Equatable {
         )
     }
 
-    private static let notALink = "Links start with https:// or http://."
+    private static var notALink: String {
+        String(localized: "Links start with https:// or http://.", comment: "Feed form: what was entered isn’t a web link.")
+    }
 
     private func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)

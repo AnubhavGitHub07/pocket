@@ -17,6 +17,7 @@ struct MapScreen: View {
     @State private var showsLocationOff = false
     @State private var screenHeight: CGFloat = 800
     @FocusState private var searchFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -37,7 +38,7 @@ struct MapScreen: View {
                     }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
-                .navigationTitle("Map")
+                .navigationTitle(Text("Map", comment: "The map screen’s title (read by VoiceOver; the bar is hidden)."))
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: StopSummary.self) { stop in
                     ArrivalsScreen(app: app, stop: stop)
@@ -59,7 +60,7 @@ struct MapScreen: View {
         }
         .onChange(of: map.focus) { _, focus in
             guard let focus else { return }
-            withAnimation {
+            withAnimation(reduceMotion ? nil : .default) {
                 position = .region(MKCoordinateRegion(
                     center: CLLocationCoordinate2D(latitude: focus.latitude, longitude: focus.longitude),
                     latitudinalMeters: 500, longitudinalMeters: 500
@@ -74,15 +75,19 @@ struct MapScreen: View {
         .sheet(item: $app.settings) { settings in
             SettingsView(app: app, settings: settings)
         }
-        .alert("Location is off for OBA Pocket", isPresented: $showsLocationOff) {
-            Button("Open Settings") {
+        .alert(Text("Location is off for OBA Pocket", comment: "Alert title. Keep “OBA Pocket” (the app’s name) as is."), isPresented: $showsLocationOff) {
+            Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     UIApplication.shared.open(url)
                 }
+            } label: {
+                Text("Open Settings", comment: "Alert button: open the iPhone’s Settings app.")
             }
-            Button("Not Now", role: .cancel) {}
+            Button(role: .cancel) {} label: {
+                Text("Not Now", comment: "Alert button: dismiss.")
+            }
         } message: {
-            Text("To see the stops near you, allow location in Settings.")
+            Text("To see the stops near you, allow location in Settings.", comment: "Alert message. “Settings” is the iPhone’s Settings app.")
         }
     }
 
@@ -90,11 +95,11 @@ struct MapScreen: View {
         VStack(spacing: 10) {
             HStack(alignment: .bottom) {
                 if map.showsZoomHint {
-                    Text("Zoom in to see more stops")
+                    Text("Zoom in to see more stops", comment: "Over the map, when there are too many stops to show.")
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(.regularMaterial, in: .capsule)
+                        .overlayBackground(in: .capsule)
                 }
                 Spacer()
                 LocateButton(action: locate)
@@ -134,7 +139,7 @@ struct MapScreen: View {
         }
         location.locate { coordinate in
             located = true
-            withAnimation {
+            withAnimation(reduceMotion ? nil : .default) {
                 position = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
             }
         }
@@ -215,6 +220,7 @@ private struct StopPin: View {
     let isSaved: Bool
     let isSelected: Bool
     let action: () -> Void
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let size: CGFloat = isSelected ? 40 : 28
@@ -233,24 +239,41 @@ private struct StopPin: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(([stop.name, stopMeta(stop), isSaved ? "saved" : nil] as [String?]).compactMap(\.self).joined(separator: ", "))
+        .accessibilityLabel(Text(verbatim: stop.name))
+        .accessibilityValue(accessibilityValue)
+        .accessibilityHint(Text("Shows this stop’s next buses", comment: "VoiceOver hint for a stop on the map."))
+        .accessibilityInputLabels([Text(verbatim: stop.name), Text(stopNumber(stop.code ?? stop.id, locale: locale))])
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("stop-\(stop.id)")
+    }
+
+    /// "Southbound · Stop 431, saved".
+    private var accessibilityValue: Text {
+        let meta = stopMeta(stop, locale: locale)
+        return isSaved
+            ? Text("\(meta), saved", comment: "VoiceOver, for a saved stop on the map. The variable is the stop’s direction and number (“Southbound · Stop 431”).")
+            : Text(verbatim: meta)
     }
 }
 
 private struct LocateButton: View {
     let action: () -> Void
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 44
 
     var body: some View {
         Button(action: action) {
             Image(systemName: "location.fill")
-                .font(.system(size: 18))
+                .font(.body)
                 .foregroundStyle(.blue)
-                .frame(width: 44, height: 44)
-                .background(.regularMaterial, in: .circle)
+                .frame(width: min(size, 64), height: min(size, 64))
+                .overlayBackground(in: .circle)
                 .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
         }
-        .accessibilityLabel("Show my location")
+        .accessibilityLabel(Text("Show my location", comment: "VoiceOver name for the button that centres the map on the rider."))
+        .accessibilityInputLabels([
+            Text("Show my location"),
+            Text("My location", comment: "Voice Control name for the button that centres the map on the rider."),
+            Text("Locate", comment: "Voice Control name for the button that centres the map on the rider."),
+        ])
     }
 }
