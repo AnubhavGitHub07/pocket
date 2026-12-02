@@ -1,0 +1,57 @@
+import Foundation
+import Testing
+@testable import OBAPocket
+
+@MainActor
+struct SavedStopsTests {
+    let defaults = UserDefaults.ephemeral()
+
+    @Test func startsEmpty() {
+        let saved = SavedStops(defaults: defaults)
+        #expect(saved.ids.isEmpty)
+        #expect(!saved.contains("431"))
+    }
+
+    @Test func savesInTheOrderTapped() {
+        let saved = SavedStops(defaults: defaults)
+        saved.toggle("431")
+        saved.toggle("575")
+        saved.toggle("1108")
+        #expect(saved.ids == ["431", "575", "1108"])
+        #expect(saved.contains("575"))
+    }
+
+    @Test func unsavingKeepsTheOthersInOrder() {
+        let saved = SavedStops(defaults: defaults)
+        for id in ["431", "575", "1108"] { saved.toggle(id) }
+        saved.toggle("575")
+        #expect(saved.ids == ["431", "1108"])
+        // Saving it again puts it last.
+        saved.toggle("575")
+        #expect(saved.ids == ["431", "1108", "575"])
+    }
+
+    @Test func persistsAcrossLaunches() {
+        SavedStops(defaults: defaults).toggle("431")
+        let relaunched = SavedStops(defaults: defaults)
+        #expect(relaunched.ids == ["431"])
+    }
+
+    @Test func removeAllForgetsEverything() {
+        let saved = SavedStops(defaults: defaults)
+        saved.toggle("431")
+        saved.removeAll()
+        #expect(saved.ids.isEmpty)
+        #expect(SavedStops(defaults: defaults).ids.isEmpty)
+    }
+}
+
+extension UserDefaults {
+    /// A fresh, empty suite for one test.
+    static func ephemeral() -> UserDefaults {
+        let name = "test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+}
