@@ -72,8 +72,12 @@ final class AppModel {
     }
 
     /// Whether the agency is King County Metro, which already has a full
-    /// OneBusAway (Want more? says so). Before setup, Welcome offers it.
-    var isSeattle: Bool { (feedConfig ?? seattlePreset()) == seattlePreset() }
+    /// OneBusAway (Want more? says so). Before setup, Welcome offers it; on
+    /// the map with the agency's links unreadable, don't claim it's Seattle.
+    var isSeattle: Bool {
+        if let feedConfig { return feedConfig == seattlePreset() }
+        return map == nil
+    }
 
     // MARK: Setup
 

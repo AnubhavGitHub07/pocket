@@ -79,6 +79,8 @@ final class MapModel {
     /// When the shown My Stops times were asked for: an older refresh that
     /// finishes late mustn't replace them.
     @ObservationIgnored private var boardAsOf = Date.distantPast
+    /// When the selected stop's shown times were asked for, likewise.
+    @ObservationIgnored private var selectionAsOf = Date.distantPast
 
     init(
         service: any PocketService,
@@ -153,7 +155,11 @@ final class MapModel {
                 try Task.checkCancellation()
                 searchResults = found.stops
                 noResults = found.stops.isEmpty
-            } catch {}
+            } catch {
+                // Failed, not replaced by newer text: don't leave the old
+                // text's results showing (and tappable) under this text.
+                if !Task.isCancelled { searchResults = [] }
+            }
         }
     }
 
@@ -171,6 +177,7 @@ final class MapModel {
         if selected?.id != stop.id {
             selectedRows = nil
             selectionProblem = nil
+            selectionAsOf = .distantPast
         }
         selected = stop
         sheetExpanded = false
@@ -195,13 +202,16 @@ final class MapModel {
 
     private func refreshSelection() async {
         guard let stop = selected else { return }
+        let asOf = now()
         do {
-            let board = try await service.arrivals(stopID: stop.id, now: now(), windowMinutes: Self.windowMinutes)
-            guard selected?.id == stop.id else { return }
+            let board = try await service.arrivals(stopID: stop.id, now: asOf, windowMinutes: Self.windowMinutes)
+            // An older refresh (a tap racing the timer) mustn't replace newer times.
+            guard selected?.id == stop.id, asOf >= selectionAsOf else { return }
+            selectionAsOf = asOf
             selectedRows = board.arrivals.prefix(3).map(formatter.row)
             selectionProblem = nil
         } catch {
-            guard selected?.id == stop.id else { return }
+            guard selected?.id == stop.id, asOf >= selectionAsOf else { return }
             selectionProblem = riderMessage(for: error)
         }
     }
@@ -231,7 +241,8 @@ final class MapModel {
         guard let boards = try? await service.arrivals(stopIDs: ids, now: asOf, windowMinutes: Self.windowMinutes)
         else {
             // Not "None saved yet": there are saved stops, their times failed.
-            if savedStops.ids == ids {
+            // Nor if a newer refresh already showed times.
+            if savedStops.ids == ids, asOf >= boardAsOf {
                 boardStatus = "Couldn’t get times"
                 // Don't keep showing a stop the rider just unsaved.
                 board.removeAll { !ids.contains($0.id) }
@@ -263,13 +274,18 @@ final class MapModel {
         return found
     }
 
+    /// Refreshes My Stops and the selected stop.
+    func refresh() async {
+        await refreshBoard()
+        await refreshSelection()
+    }
+
     /// Refreshes My Stops and the selected stop every 30 seconds until
     /// canceled (the view's `.task` does that when the map goes away).
     func autoRefresh() async {
         while true {
             do { try await sleep(.seconds(30)) } catch { return }
-            await refreshBoard()
-            await refreshSelection()
+            await refresh()
         }
     }
 }

@@ -77,6 +77,8 @@ final class ArrivalsModel {
             }
             problem = nil
         } catch {
+            // An older refresh failing late mustn't flag newer rows.
+            guard asOf >= rowsAsOf else { return }
             problem = riderMessage(for: error)
         }
         hasLoaded = true

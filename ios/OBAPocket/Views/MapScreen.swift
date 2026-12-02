@@ -67,8 +67,9 @@ struct MapScreen: View {
             }
         }
         .onChange(of: path) { _, path in
-            // Back from All Arrivals: the rider may have saved the stop.
-            if path.isEmpty { Task { await map.refreshBoard() } }
+            // Back from All Arrivals: the rider may have saved the stop, and
+            // the selected stop's times are as old as when they left.
+            if path.isEmpty { Task { await map.refresh() } }
         }
         .sheet(item: $app.settings) { settings in
             SettingsView(app: app, settings: settings)
