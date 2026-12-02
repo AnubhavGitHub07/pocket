@@ -31,6 +31,10 @@ final class AppModel {
     private(set) var problem: String?
 
     @ObservationIgnored private(set) var setupTask: Task<Void, Never>?
+    /// Undoes a canceled setup that finished anyway.
+    @ObservationIgnored private(set) var cleanupTask: Task<Void, Never>?
+    /// `showMap` is under way (a double tap on Show the Map).
+    @ObservationIgnored private var showingMap = false
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let savedStops: SavedStops
     @ObservationIgnored private let sleep: Sleep
@@ -89,9 +93,21 @@ final class AppModel {
     }
 
     func cancelSetup() {
-        setup?.cancel()
-        setup = nil
         screen = setupOrigin
+        guard let canceled = setup else { return }
+        canceled.cancel()
+        setup = nil
+        // Cancel is hidden once the map is built, but progress reaches the
+        // screen a moment late and the core's final indexing can't be
+        // interrupted, so a cancel can still come too late. The rider asked
+        // to stop: undo it, unless they've started another setup since
+        // (setup is only offered when not set up).
+        let running = setupTask
+        cleanupTask = Task {
+            await running?.value
+            guard canceled.finishedDespiteCancel, setup == nil, screen != .map else { return }
+            try? await service.reset()
+        }
     }
 
     func retrySetup() {
@@ -111,8 +127,15 @@ final class AppModel {
 
     /// Shows the map, in the agency's time zone.
     func showMap() async {
+        guard !showingMap else { return }
+        showingMap = true
+        defer { showingMap = false }
         let status = try? await service.feedStatus()
-        feedConfig = status?.config
+        if let config = status?.config {
+            feedConfig = config
+        } else {
+            feedConfig = await service.savedConfig()
+        }
         let zone = status.flatMap { TimeZone(identifier: $0.timezone) } ?? .current
         formatter = ArrivalFormatter(timeZone: zone, locale: locale)
         let map = MapModel(
@@ -146,6 +169,7 @@ final class AppModel {
 
     /// "Change Agency (Start Over)": deletes the schedule and saved stops.
     func changeAgency() async {
+        problem = nil
         do {
             try await service.reset()
         } catch {

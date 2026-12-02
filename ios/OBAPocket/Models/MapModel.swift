@@ -89,6 +89,8 @@ final class MapModel {
 
     /// Where the map starts, and My Stops.
     func load() async {
+        // After Update Now, stop names and directions may have changed.
+        knownStops = [:]
         initialRegion = try? await service.mapRegion()
         await refreshBoard()
     }

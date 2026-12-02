@@ -58,7 +58,8 @@ final class SettingsModel {
 
     /// Downloads the schedule again with the saved links.
     func updateNow() async {
-        guard !isUpdating, let config = await service.savedConfig() else { return }
+        // Checked again after the await: a second tap may have started one.
+        guard !isUpdating, let config = await service.savedConfig(), !isUpdating else { return }
         updateFailure = nil
         let setup = SetupModel(config: config, service: service, locale: locale)
         update = setup

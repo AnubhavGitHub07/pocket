@@ -46,6 +46,8 @@ final class SetupModel {
     let config: FeedConfig
     private(set) var steps: [Step] = SetupModel.freshSteps()
     private(set) var phase: Phase = .running
+    /// Canceled too late: the core had already built the map and finished.
+    private(set) var finishedDespiteCancel = false
 
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let locale: Locale
@@ -81,7 +83,11 @@ final class SetupModel {
             _ = try await service.setup(config: config) { continuation.yield($0) }
             continuation.finish()
             await reports.value
-            if phase == .running { phase = .finished }
+            if phase == .running {
+                phase = .finished
+            } else if phase == .canceled {
+                finishedDespiteCancel = true
+            }
         } catch {
             continuation.finish()
             await reports.value

@@ -89,7 +89,8 @@ final class DemoPocketService: PocketService {
         }
         onProgress(.built(stops: UInt64(Self.stops.count)))
         onProgress(.checkingRealtime)
-        try await pause()
+        // Past building the map, setup finishes even if canceled.
+        try await Task.sleep(for: stepDelay)
         onProgress(.realtimeChecked(status: .available))
         state.withLock { $0.setUp = true }
         return Self.status()
