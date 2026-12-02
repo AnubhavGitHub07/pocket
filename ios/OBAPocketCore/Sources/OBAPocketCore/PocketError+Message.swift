@@ -22,14 +22,8 @@ extension PocketError: LocalizedError {
         case .NotAGtfsZip: .notAGTFSZip
         case .Canceled: .canceled
         case let .ServerError(message): .serverError(status: RiderProblem.httpStatus(in: message))
-        case let .InvalidUrl(message):
-            RiderProblem.between("\u{201c}", "\u{201d}", in: message).map(RiderProblem.invalidURL) ?? .other(message)
-        case let .UnknownStop(message):
-            RiderProblem.between("Stop ", " isn't", in: message).map(RiderProblem.unknownStop) ?? .other(message)
-        case let .BadSchedule(message):
-            RiderProblem.detail(after: "read: ", in: message).map(RiderProblem.badSchedule) ?? .other(message)
-        case let .Storage(message):
-            RiderProblem.detail(after: "device: ", in: message).map(RiderProblem.storage) ?? .other(message)
+        // The rest carry details in their text.
+        case .InvalidUrl, .UnknownStop, .BadSchedule, .Storage: RiderProblem(message: message)
         }
     }
 }

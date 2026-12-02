@@ -86,8 +86,7 @@ struct FeedFormView: View {
     /// Submits, or moves to the first field with a problem and says it.
     private func submit() {
         app.submitFeeds()
-        let order: [FeedForm.Field] = [.staticURL, .tripUpdatesURL, .vehiclePositionsURL, .headerName, .headerValue]
-        guard let first = order.first(where: { errors[$0] != nil }), let message = errors[first] else { return }
+        guard let first = FeedForm.Field.allCases.first(where: { errors[$0] != nil }), let message = errors[first] else { return }
         focus = first
         AccessibilityNotification.Announcement(message).post()
     }

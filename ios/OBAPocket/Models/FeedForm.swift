@@ -4,7 +4,8 @@ import OBAPocketCore
 /// "Your Agency's Feeds": the links a rider pastes, and what's wrong with
 /// them.
 struct FeedForm: Equatable {
-    enum Field: Hashable {
+    /// In the form's order.
+    enum Field: CaseIterable {
         case staticURL, tripUpdatesURL, vehiclePositionsURL, headerName, headerValue
     }
 

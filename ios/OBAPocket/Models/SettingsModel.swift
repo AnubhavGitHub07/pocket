@@ -48,8 +48,7 @@ final class SettingsModel {
                 ?? locale.text(Words("Your agency", comment: "Settings: stands in for the agency’s name when the feed doesn’t give one."))
             realtimeLine = realtimeText(status.lastRealtime)
             scheduleLine = updatedText(status.importedAt)
-            storage = Int64(clamping: status.storageBytes)
-                .formatted(.byteCount(style: .file).locale(locale))
+            storage = locale.fileSize(status.storageBytes)
             problem = nil
         } catch {
             problem = riderMessage(for: error, locale: locale)

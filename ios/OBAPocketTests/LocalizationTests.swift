@@ -30,14 +30,14 @@ struct LocalizationTests {
         #expect(!catalog.strings.isEmpty)
         for (key, entry) in catalog.strings where entry.shouldTranslate != false {
             let english = try #require(entry.localizations?["en"], "no English for \(key)")
-            let expected = english.placeholders(otherOnly: true)
+            let expected = english.placeholders
             for language in Self.languages {
                 guard let localization = entry.localizations?[language] else {
                     Issue.record("\(name): \(language) is missing \(key)")
                     continue
                 }
                 #expect(localization.isFilledIn, "\(name): \(language) has an empty or new \(key)")
-                #expect(localization.placeholders(otherOnly: true) == expected,
+                #expect(localization.placeholders == expected,
                         "\(name): \(language) placeholders differ for \(key)")
                 for (form, text) in localization.pluralForms where form != "other" {
                     let found = placeholders(in: text)
@@ -126,11 +126,9 @@ private struct Catalog: Decodable {
             return !units.isEmpty && units.allSatisfy { !$0.value.isEmpty && ["translated", "needs_review"].contains($0.state) }
         }
 
-        /// The plain text's placeholders, or (`otherOnly`) the plural
-        /// "other" form's.
-        func placeholders(otherOnly: Bool) -> [Int: String] {
-            if let value = stringUnit?.value { return OBAPocketTests.placeholders(in: value) }
-            return OBAPocketTests.placeholders(in: pluralForms["other"] ?? "")
+        /// The plain text's placeholders, or the plural "other" form's.
+        var placeholders: [Int: String] {
+            OBAPocketTests.placeholders(in: stringUnit?.value ?? pluralForms["other"] ?? "")
         }
     }
 

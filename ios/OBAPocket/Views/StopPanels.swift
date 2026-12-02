@@ -20,10 +20,7 @@ struct MyStopsPanel: View {
                     Capsule()
                         .fill(Color(.systemGray3))
                         .frame(width: 36, height: 5)
-                    // Side by side, or stacked when the text is very large.
-                    let layout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                    let layout = typeSize.layout(horizontal: HStackLayout(alignment: .firstTextBaseline), stacked: VStackLayout(alignment: .leading, spacing: 2))
                     layout {
                         Text("My Stops", comment: "Title of the panel of saved stops under the map.")
                             .font(.title2.bold())
@@ -91,17 +88,12 @@ struct MyStopsPanel: View {
                 }
             }
             if map.sheetExpanded {
-                Button(action: wantMore) {
-                    Text("Want trip planning, live bus maps and alerts? \(Text("Get the full OneBusAway").foregroundStyle(Color.accentColor).fontWeight(.semibold))",
+                WantMoreLink(action: wantMore) {
+                    Text("Want trip planning, live bus maps and alerts? \(WantMoreLink.link)",
                          comment: "My Stops: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
-                        .font(.footnote)
-                        .foregroundStyle(Color.secondaryText)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .font(.footnote)
                 .padding(.horizontal, 4)
-                .accessibilityInputLabels([Text("Get the full OneBusAway"), Text("OneBusAway")])
             }
         }
     }
@@ -237,10 +229,7 @@ struct SelectedStopPanel: View {
                 }
             }
 
-            // Side by side, or stacked when the text is very large.
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 10))
-                : AnyLayout(HStackLayout(spacing: 10))
+            let layout = typeSize.layout(horizontal: HStackLayout(spacing: 10), stacked: VStackLayout(spacing: 10))
             layout {
                 Button {
                     map.toggleSave(stop.id)

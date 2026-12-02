@@ -4,6 +4,11 @@ import OBAPocketCore
 typealias Words = LocalizedStringResource
 
 extension Locale {
+    /// "4.2 MB", in this locale.
+    func fileSize(_ bytes: UInt64) -> String {
+        Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(self))
+    }
+
     /// `words` in this locale's language, its numbers written this locale's
     /// way. The models take a locale (`.current` in the app) so tests can
     /// check other languages.

@@ -66,17 +66,13 @@ struct SearchArea: View {
             .padding(.leading, 14)
             .padding(.trailing, map.query.isEmpty ? 14 : 4)
             .frame(minHeight: 44)
-            .overlayBackground(in: .capsule)
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+            .floatingControl(in: .capsule)
 
             Button(action: openSettings) {
                 Image(systemName: "gearshape")
                     .font(.title3)
                     .frame(width: min(buttonSize, 64), height: min(buttonSize, 64))
-                    .overlayBackground(in: .circle)
-                    .compositingGroup()
-                    .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                    .floatingControl(in: .circle)
             }
             .accessibilityLabel(Text("Settings", comment: "VoiceOver name for the button that opens Settings."))
             .accessibilityIdentifier("settings")
@@ -100,8 +96,7 @@ struct SearchResults: View {
                     .foregroundStyle(Color.secondaryText)
                     .padding(16)
             } else if map.noResults {
-                Text("No stops match “\(map.query.trimmingCharacters(in: .whitespacesAndNewlines))”.",
-                     comment: "Search found nothing. The variable is what the rider typed.")
+                Text(noResultsText)
                     .foregroundStyle(Color.secondaryText)
                     .padding(16)
             }
@@ -136,7 +131,7 @@ struct SearchResults: View {
 
     private var noResultsText: String {
         let query = map.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return locale.text(Words("No stops match “\(query)”."))
+        return locale.text(Words("No stops match “\(query)”.", comment: "Search found nothing. The variable is what the rider typed."))
     }
 
     /// "Southbound · Stop 431 · E Line, D Line, 21".

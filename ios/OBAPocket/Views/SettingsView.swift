@@ -22,10 +22,7 @@ struct SettingsView: View {
                     }
                     .accessibilityElement(children: .combine)
 
-                    // Side by side, or stacked when the text is very large.
-                    let layout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                        : AnyLayout(HStackLayout(spacing: 12))
+                    let layout = typeSize.layout(horizontal: HStackLayout(spacing: 12), stacked: VStackLayout(alignment: .leading, spacing: 8))
                     layout {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Schedule and map", comment: "Settings: the downloaded schedule and stop map.")

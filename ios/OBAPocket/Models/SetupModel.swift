@@ -145,9 +145,9 @@ final class SetupModel {
         switch progress {
         case let .downloading(bytes, total):
             downloadedBytes = bytes
-            let sofar = size(bytes)
+            let sofar = locale.fileSize(bytes)
             if let total, total > 0 {
-                let all = size(total)
+                let all = locale.fileSize(total)
                 set(.download, .active(
                     detail: locale.text(Words("\(sofar) of \(all)", comment: "Download progress: “4.2 MB of 10.8 MB”.")),
                     fraction: min(1, Double(bytes) / Double(total))
@@ -178,7 +178,7 @@ final class SetupModel {
     private func finishDownload() {
         if case .done = steps[Step.Kind.download.rawValue].state { return }
         let detail = downloadedBytes.map {
-            let size = size($0)
+            let size = locale.fileSize($0)
             return locale.text(Words("\(size) downloaded", comment: "Setup: the schedule’s download size, such as “10.8 MB downloaded”."))
         } ?? locale.text(Words("Downloaded", comment: "Setup: the schedule finished downloading."))
         set(.download, .done(detail: detail))
@@ -196,10 +196,6 @@ final class SetupModel {
         announcement = Announcement(id: (announcement?.id ?? 0) + 1, text: text)
     }
 
-    /// "4.2 MB", in this locale.
-    private func size(_ bytes: UInt64) -> String {
-        Int64(clamping: bytes).formatted(.byteCount(style: .file).locale(locale))
-    }
 
     private func freshSteps() -> [Step] {
         [

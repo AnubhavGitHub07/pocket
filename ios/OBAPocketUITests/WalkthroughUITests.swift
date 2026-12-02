@@ -64,14 +64,14 @@ final class WalkthroughUITests: XCTestCase {
     @MainActor
     func testLargestTextSize() throws {
         let app = launch(extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        try walkThrough(app, audit: true)
+        try walkThrough(app)
     }
 
     /// The whole walkthrough in Arabic, right to left, auditing each screen.
     @MainActor
     func testArabic() throws {
         let app = launch(extra: ["-AppleLanguages", "(ar)", "-AppleLocale", "ar_EG"])
-        try walkThrough(app, audit: true) {
+        try walkThrough(app) {
             // Translated: no English left on the map's panel.
             XCTAssertFalse(app.staticTexts["None saved yet"].exists)
             XCTAssertFalse(app.buttons["All Arrivals"].exists)
@@ -81,7 +81,7 @@ final class WalkthroughUITests: XCTestCase {
     /// The whole walkthrough in the default language, auditing each screen.
     @MainActor
     func testAccessibilityAudits() throws {
-        try walkThrough(launch(), audit: true)
+        try walkThrough(launch())
     }
 
     // MARK: Helpers
@@ -97,47 +97,47 @@ final class WalkthroughUITests: XCTestCase {
     /// Arrivals, and Settings, found by identifier so it works in any
     /// language.
     @MainActor
-    private func walkThrough(_ app: XCUIApplication, audit: Bool, onMap: () -> Void = {}) throws {
+    private func walkThrough(_ app: XCUIApplication, onMap: () -> Void = {}) throws {
         let trySeattle = app.buttons["try-seattle"]
         XCTAssertTrue(trySeattle.waitForExistence(timeout: 5))
-        if audit { try self.audit(app, "Welcome") }
+        try audit(app, "Welcome")
 
         reveal(app.buttons["want-more"], in: app).tap()
         let keepUsing = app.buttons.matching(NSPredicate(format: "label CONTAINS 'OBA Pocket'")).firstMatch
         XCTAssertTrue(keepUsing.waitForExistence(timeout: 5))
-        if audit { try self.audit(app, "Want more") }
+        try audit(app, "Want more")
         reveal(keepUsing, in: app).tap()
 
         reveal(app.buttons["use-my-feeds"], in: app).tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
-        if audit { try self.audit(app, "Your Agency's Feeds") }
+        try audit(app, "Your Agency's Feeds")
         app.navigationBars.buttons.firstMatch.tap()
 
         XCTAssertTrue(trySeattle.waitForExistence(timeout: 5))
         reveal(trySeattle, in: app).tap()
         let showMap = app.buttons["show-map"]
         XCTAssertTrue(showMap.waitForExistence(timeout: 10))
-        if audit { try self.audit(app, "Building your map") }
+        try audit(app, "Building your map")
         reveal(showMap, in: app).tap()
 
         XCTAssertTrue(app.buttons["my-stops"].waitForExistence(timeout: 5))
         let pin = app.buttons["stop-1108"]
         XCTAssertTrue(pin.waitForExistence(timeout: 10))
-        if audit { try self.audit(app, "Map") }
+        try audit(app, "Map")
         onMap()
         pin.tap()
 
         let save = app.buttons["save-stop"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))
         XCTAssertFalse(save.isSelected)
-        if audit { try self.audit(app, "Selected stop") }
+        try audit(app, "Selected stop")
         reveal(save, in: app).tap()
         XCTAssertTrue(save.isSelected)
 
         reveal(app.buttons["all-arrivals"], in: app).tap()
         XCTAssertTrue(app.buttons["route-all"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["route-all"].isSelected)
-        if audit { try self.audit(app, "All Arrivals") }
+        try audit(app, "All Arrivals")
         // The first route's filter (at the largest text size the pin tapped
         // may be a neighbouring stop's, so not necessarily route 10).
         let route = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'route-' AND identifier != 'route-all'")).firstMatch
@@ -147,12 +147,12 @@ final class WalkthroughUITests: XCTestCase {
 
         app.buttons["close-stop"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'saved-stop-'")).firstMatch.waitForExistence(timeout: 5))
-        if audit { try self.audit(app, "My Stops") }
+        try audit(app, "My Stops")
 
         app.buttons["settings"].tap()
         let done = app.buttons["settings-done"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
-        if audit { try self.audit(app, "Settings") }
+        try audit(app, "Settings")
         done.tap()
     }
 
@@ -228,19 +228,14 @@ final class WalkthroughUITests: XCTestCase {
         if issue.auditType == .hitRegion, element.elementType == .link, element.frame.height < 20 {
             return true
         }
-        // All Arrivals' invitation to the full app: grey and green text on
-        // the grey page, measured in screenshots at 5.8:1 and 5.5:1
-        // (#5E5E63 and #3B6E1A on #F2F2F7), yet reported as nearly passing
-        // whatever its colours (it stayed so in black and dark green).
-        if issue.auditType == .contrast, element.identifier == "arrivals-want-more" {
-            return true
-        }
         // Text partly scrolled out of sight, past the bottom of the screen
         // or under a navigation bar: the audit judges the part it can't see.
         let underBar = element.elementType == .staticText
             && navigationBars.contains { $0.maxY > element.frame.minY && $0.minY < element.frame.minY }
-        if issue.auditType == .contrast || issue.auditType == .textClipped,
-           element.frame.maxY > places.window.maxY || underBar {
+        if issue.auditType == .contrast, element.frame.maxY > places.window.maxY {
+            return true
+        }
+        if issue.auditType == .contrast || issue.auditType == .textClipped, underBar {
             return true
         }
         return false

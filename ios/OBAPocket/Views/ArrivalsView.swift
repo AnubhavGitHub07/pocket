@@ -69,17 +69,12 @@ struct ArrivalsView: View {
                 .saveButtonStyle(isSaved: model.isSaved)
                 .accessibilityIdentifier("save-stop")
 
-                Button(action: onWantMore) {
-                    Text("Want to see where these buses are right now? \(Text("Get the full OneBusAway", comment: "Link to the full OneBusAway app. Keep “OneBusAway” as is.").foregroundStyle(Color.accentColor).fontWeight(.semibold))",
+                WantMoreLink(action: onWantMore) {
+                    Text("Want to see where these buses are right now? \(WantMoreLink.link)",
                          comment: "All Arrivals: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.secondaryText)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 4)
                 }
-                .accessibilityIdentifier("arrivals-want-more")
-                .accessibilityInputLabels([Text("Get the full OneBusAway"), Text("OneBusAway", comment: "Voice Control name for the link to the full OneBusAway app.")])
+                .font(.subheadline)
+                .padding(.horizontal, 4)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
@@ -90,6 +85,33 @@ struct ArrivalsView: View {
         .refreshable { await model.refresh() }
         .task { await model.autoRefresh() }
         .announces(model.problem)
+    }
+}
+
+/// A sentence ending in "Get the full OneBusAway", which opens Want More.
+struct WantMoreLink: View {
+    let action: () -> Void
+    @ViewBuilder let text: () -> Text
+
+    /// The link itself, for the sentence to end with.
+    static var link: Text {
+        Text("Get the full OneBusAway", comment: "Link to the full OneBusAway app. Keep “OneBusAway” as is.")
+            .foregroundStyle(Color.accentColor)
+            .fontWeight(.semibold)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            text()
+                .foregroundStyle(Color.secondaryText)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .accessibilityInputLabels([
+            Text("Get the full OneBusAway"),
+            Text("OneBusAway", comment: "Voice Control name for the link to the full OneBusAway app."),
+        ])
     }
 }
 
@@ -202,8 +224,7 @@ private struct WrappingLayout: Layout {
         var y = bounds.minY
         for row in rows(width: bounds.width, subviews: subviews) {
             var x = bounds.minX
-            for index in row.indices {
-                let size = subviews[index].sizeThatFits(.unspecified)
+            for (index, size) in zip(row.indices, row.sizes) {
                 // A chip wider than the screen wraps its own text.
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: min(size.width, bounds.width), height: nil))
                 x += size.width + spacing
@@ -214,6 +235,7 @@ private struct WrappingLayout: Layout {
 
     private struct Row {
         var indices: [Int] = []
+        var sizes: [CGSize] = []
         var width: CGFloat = 0
         var height: CGFloat = 0
     }
@@ -229,6 +251,7 @@ private struct WrappingLayout: Layout {
             row.width += (row.indices.isEmpty ? 0 : spacing) + size.width
             row.height = max(row.height, size.height)
             row.indices.append(index)
+            row.sizes.append(size)
             rows[rows.count - 1] = row
         }
         return rows

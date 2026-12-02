@@ -269,9 +269,7 @@ private struct LocateButton: View {
                 .font(.body)
                 .foregroundStyle(.blue)
                 .frame(width: min(size, 64), height: min(size, 64))
-                .overlayBackground(in: .circle)
-                .compositingGroup()
-                .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+                .floatingControl(in: .circle)
         }
         .accessibilityLabel(Text("Show my location", comment: "VoiceOver name for the button that centres the map on the rider."))
         .accessibilityInputLabels([

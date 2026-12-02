@@ -24,9 +24,19 @@ extension View {
         modifier(OverlayBackground(shape: shape))
     }
 
-    /// Animates `body`'s change, unless the rider has Reduce Motion on.
-    func animation<V: Equatable>(unlessReducedMotion animation: Animation?, value: V) -> some View {
-        modifier(MotionSensitiveAnimation(animation: animation, value: value))
+    /// A button floating over the map: its background, with one shadow for
+    /// the shape (not one behind each piece of text).
+    func floatingControl<S: Shape>(in shape: S) -> some View {
+        overlayBackground(in: shape)
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+    }
+}
+
+extension DynamicTypeSize {
+    /// Side by side, or stacked when the text is very large.
+    func layout(horizontal: HStackLayout, stacked: VStackLayout) -> AnyLayout {
+        isAccessibilitySize ? AnyLayout(stacked) : AnyLayout(horizontal)
     }
 }
 
@@ -76,15 +86,5 @@ private struct OverlayBackground<S: Shape>: ViewModifier {
         } else {
             content.background(.regularMaterial, in: shape)
         }
-    }
-}
-
-private struct MotionSensitiveAnimation<V: Equatable>: ViewModifier {
-    let animation: Animation?
-    let value: V
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content.animation(reduceMotion ? nil : animation, value: value)
     }
 }
