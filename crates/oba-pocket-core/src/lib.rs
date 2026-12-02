@@ -10,6 +10,7 @@ extern crate std;
 
 pub mod arrivals;
 pub mod csv;
+pub mod display;
 mod error;
 pub mod index;
 mod io;

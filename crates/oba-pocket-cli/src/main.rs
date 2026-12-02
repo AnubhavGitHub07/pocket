@@ -16,7 +16,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use oba_pocket_core::screen::Board;
+use oba_pocket_core::display::Snapshot;
+use oba_pocket_core::lcd::{self, Geometry};
+use oba_pocket_core::screen::{AlertStyle, Board, Panel, TimeStyle};
 use oba_pocket_core::{Index, Realtime, StopFilter, arrivals, render};
 
 use crate::config::Config;
@@ -58,14 +60,44 @@ enum Command {
         /// Where to write the index (`.obax`).
         path: PathBuf,
     },
-    /// Draw the e-ink board (250x122 tricolor) the ESP32 shows to a PNG.
+    /// Draw the pixel board to a PNG: by default the ESP32's 250x122
+    /// tricolor e-ink, or a display of any size.
     Screen {
         /// Where to write the PNG.
         path: PathBuf,
         /// Scale each panel pixel up by this much.
         #[arg(long, default_value = "3", value_parser = clap::value_parser!(u32).range(1..=32))]
         scale: u32,
+        /// The display's size in pixels, e.g. 128x64 for a small OLED.
+        #[arg(long, value_name = "WxH", value_parser = parse_size)]
+        size: Option<(u32, u32)>,
+        /// A two-colour display: alerts (late, canceled) are drawn inverted
+        /// rather than in red.
+        #[arg(long)]
+        mono: bool,
+        /// Count down minutes (`5 min`), as a display that redraws often
+        /// would, instead of clock times (`2:07`).
+        #[arg(long)]
+        countdown: bool,
     },
+    /// Print the screens a character LCD steps through.
+    Lcd {
+        /// Columns and rows, e.g. 20x4.
+        #[arg(long, value_name = "COLSxROWS", default_value = "16x2", value_parser = parse_size)]
+        size: (u32, u32),
+    },
+}
+
+/// `WxH` (or `COLSxROWS`) as two positive numbers.
+fn parse_size(s: &str) -> Result<(u32, u32), String> {
+    let (w, h) = s
+        .split_once(['x', 'X'])
+        .ok_or("expected WxH, e.g. 128x64")?;
+    let n = |v: &str| match v.trim().parse::<u32>() {
+        Ok(n) if (1..=4096).contains(&n) => Ok(n),
+        _ => Err(format!("{v:?} isn't a size from 1 to 4096")),
+    };
+    Ok((n(w)?, n(h)?))
 }
 
 fn main() {
@@ -131,10 +163,53 @@ fn run(cli: Cli) -> Result<()> {
             Command::Parity(args) => {
                 return parity::run(args, index, &filters, &per_stop, now, window);
             }
-            Command::Screen { path, scale } => {
-                let frame = Board::for_index(index, &per_stop, now, window.1).draw(now, false);
-                screen_png::write(&frame, *scale, path)?;
+            Command::Screen {
+                path,
+                scale,
+                size,
+                mono,
+                countdown,
+            } => {
+                let mut panel = match size {
+                    Some((w, h)) => Panel::new(
+                        embedded_graphics_core::geometry::Size::new(*w, *h),
+                        TimeStyle::Clock,
+                    ),
+                    None => Panel::FEATHERWING_213,
+                };
+                if *mono {
+                    panel.layout = panel.layout.with_alert(AlertStyle::Inverse);
+                }
+                let board = if *countdown {
+                    // As a display that redraws between polls would: from a
+                    // snapshot of the poll's buses.
+                    panel.time = TimeStyle::Countdown;
+                    let snapshot = Snapshot::for_index(index, &per_stop, now, window.1);
+                    Board::for_snapshot(&snapshot, now, &panel)
+                } else {
+                    Board::for_index(index, &per_stop, now, window.1, &panel)
+                };
+                screen_png::write(&board, &panel, now, *mono, *scale, path)?;
                 eprintln!("Wrote {}", path.display());
+                return Ok(());
+            }
+            Command::Lcd { size: (cols, rows) } => {
+                let geometry = Geometry {
+                    cols: *cols as usize,
+                    rows: *rows as usize,
+                };
+                let snapshot = Snapshot::for_index(index, &per_stop, now, window.1);
+                let edge = format!("+{}+", "-".repeat(geometry.cols));
+                let mut out = String::new();
+                for screen in lcd::screens(&snapshot, now, geometry) {
+                    out += &edge;
+                    out.push('\n');
+                    for row in screen {
+                        out += &format!("|{row}|\n");
+                    }
+                }
+                out += &edge;
+                println!("{out}");
                 return Ok(());
             }
             Command::ExportIndex { .. } => unreachable!("handled above"),

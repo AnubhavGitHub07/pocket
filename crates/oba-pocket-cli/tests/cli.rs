@@ -340,3 +340,55 @@ fn export_index_writes_a_loadable_index() {
     let (index, _) = oba_pocket_core::Index::from_bytes(&bytes).unwrap();
     assert_eq!(index.stops[0].id, "1000");
 }
+
+/// A PNG's width and height, from its IHDR chunk.
+fn png_size(path: &Path) -> (u32, u32) {
+    let b = std::fs::read(path).unwrap();
+    assert_eq!(&b[1..4], b"PNG");
+    let be = |i: usize| u32::from_be_bytes(b[i..i + 4].try_into().unwrap());
+    (be(16), be(20))
+}
+
+#[test]
+fn screen_draws_the_feather_board_or_any_size() {
+    let s = setup(STOP_1000, Some(&fixtures().join("tripupdates.pb")));
+    let wing = s.dir.path().join("wing.png");
+    run_with(&s, &["screen", wing.to_str().unwrap()]).success();
+    assert_eq!(png_size(&wing), (750, 366));
+
+    let oled = s.dir.path().join("oled.png");
+    let args = [
+        "screen",
+        oled.to_str().unwrap(),
+        "--size",
+        "128x64",
+        "--mono",
+        "--countdown",
+        "--scale",
+        "2",
+    ];
+    run_with(&s, &args).success();
+    assert_eq!(png_size(&oled), (256, 128));
+
+    run_with(&s, &["screen", "x.png", "--size", "128"])
+        .failure()
+        .stderr(predicate::str::contains("WxH"));
+}
+
+#[test]
+fn lcd_prints_its_screens_at_any_size() {
+    let s = setup(STOP_1000, Some(&fixtures().join("tripupdates.pb")));
+    run_with(&s, &["lcd"])
+        .success()
+        .stdout(predicate::str::contains(
+            "+----------------+\n|3rd Ave & Pike S|\n|7  7m           |\n+----------------+",
+        ));
+    let out = run_with(&s, &["lcd", "--size", "20x4"])
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("|3rd Ave & Pike St   |\n|7  7m"), "{out}");
+    assert!(out.lines().all(|l| l.chars().count() == 22), "{out}");
+}

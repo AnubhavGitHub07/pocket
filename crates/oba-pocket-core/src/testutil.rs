@@ -99,6 +99,32 @@ pub fn stop(id: &str, routes: &[&str]) -> StopFilter {
     }
 }
 
+/// A scheduled departure on 2026-11-30, `min` minutes after `now`, for the
+/// display layouts' tests.
+pub fn departure<'a>(route: &'a str, headsign: &'a str, now: i64, min: i64) -> crate::Arrival<'a> {
+    let t = now + min * 60;
+    crate::Arrival {
+        stop_id: "1000",
+        trip_id: "t",
+        route_id: "r",
+        route_name: route,
+        route_color: None,
+        route_text_color: None,
+        headsign,
+        service_date: chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+        stop_sequence: 1,
+        scheduled_arrival: t,
+        scheduled_departure: t,
+        predicted_arrival: None,
+        predicted_departure: None,
+        vehicle_id: None,
+        stops_away: None,
+        status: crate::ArrivalStatus::Scheduled,
+        kind: crate::TimeKind::Departure,
+        frequency: None,
+    }
+}
+
 /// GTFS-RT messages declared with prost, used only to *encode* test fixtures
 /// independently of the core's hand-written decoder. Tags follow
 /// gtfs-realtime.proto.

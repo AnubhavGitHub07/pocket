@@ -9,10 +9,11 @@ use esp_idf_svc::hal::i2c::I2C0;
 use esp_idf_svc::hal::spi::config::DriverConfig;
 use esp_idf_svc::hal::spi::{Dma, SPI2, SpiDriver};
 use log::{info, warn};
-use oba_pocket_core::screen::Board;
+use oba_pocket_core::screen::{Board, Panel};
 use oba_pocket_core::store::read_header;
 use oba_pocket_core::{Arrival, Index, IndexHeader, install_index, load_index};
 
+use crate::display::Display;
 use crate::{INDEX, epd, heap, sd};
 
 /// The least time between e-ink refreshes. A tricolor panel takes about 15 s
@@ -52,7 +53,7 @@ fn load_from_card<'d>(
         .context("no index on the SD card")
 }
 
-pub struct Display {
+pub struct Eink {
     epd: epd::Epd<'static>,
     /// What's on the panel (None after a failed refresh), and when it was
     /// last refreshed.
@@ -66,7 +67,7 @@ pub fn setup(
     pins: Pins,
     spi2: SPI2<'static>,
     _i2c0: I2C0<'static>,
-) -> Result<(Index, IndexHeader, Display)> {
+) -> Result<(Index, IndexHeader, impl Display)> {
     // The bus outlives everything (the display borrows it), so it's leaked.
     // The wing's display, microSD slot and SRAM share the Feather's SPI bus
     // (SCK 5, MOSI 19, MISO 21). Its chip selects: display 15, SD 14,
@@ -103,7 +104,7 @@ pub fn setup(
     Ok((
         index,
         header,
-        Display {
+        Eink {
             epd,
             shown: None,
             _held_high: [sram_cs, sd_cs],
@@ -111,13 +112,17 @@ pub fn setup(
     ))
 }
 
-impl Display {
-    /// Nothing: a refresh takes 15 s and the next one would wait 3 min.
-    pub fn status(&mut self, _text: &str) {}
-
+impl Display for Eink {
     /// The board to draw, if it's time for a refresh and the board has
-    /// changed. Built before the arrivals are freed; drawn after.
-    pub fn prepare(
+    /// changed.
+    type Pending = Option<Board>;
+
+    /// Nothing: a refresh takes 15 s and the next one would wait 3 min.
+    fn status(&mut self, _text: &str) {}
+
+    /// Builds nothing during the cooldown, so a poll then takes no more
+    /// memory than the arrivals.
+    fn prepare(
         &mut self,
         index: &Index,
         per_stop: &[Vec<Arrival<'_>>],
@@ -129,7 +134,7 @@ impl Display {
             .as_ref()
             .is_none_or(|(_, at)| at.elapsed() >= MIN_REFRESH);
         may_refresh
-            .then(|| Board::for_index(index, per_stop, now, minutes_after))
+            .then(|| Board::for_index(index, per_stop, now, minutes_after, &Panel::FEATHERWING_213))
             .filter(|b| {
                 self.shown
                     .as_ref()
@@ -138,7 +143,7 @@ impl Display {
     }
 
     /// Draws what [`prepare`](Self::prepare) returned: about 15 s.
-    pub fn show(&mut self, board: Option<Board>, now: i64) {
+    fn show(&mut self, board: Option<Board>, now: i64) {
         let Some(board) = board else { return };
         let on_screen = match self.epd.show(&board.draw(now, FLIP_DISPLAY)) {
             Ok(()) => {

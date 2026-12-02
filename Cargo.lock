@@ -659,6 +659,7 @@ dependencies = [
  "chrono-tz",
  "clap",
  "dirs",
+ "embedded-graphics-core",
  "oba-pocket-core",
  "png",
  "predicates",

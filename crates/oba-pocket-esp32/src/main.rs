@@ -23,6 +23,7 @@ compile_error!("pick a board: `--features feather-eink` or `--features wrover-lc
 #[cfg_attr(feature = "wrover-lcd", path = "board_wrover.rs")]
 mod board;
 mod config;
+mod display;
 #[cfg(feature = "feather-eink")]
 mod epd;
 #[cfg(feature = "wrover-lcd")]
@@ -41,6 +42,7 @@ use log::{info, warn};
 use oba_pocket_core::{Realtime, arrivals, render};
 
 use crate::config::Config;
+use crate::display::Display;
 
 /// The index built by `oba-pocket export-index`.
 static INDEX: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/index.obax"));
