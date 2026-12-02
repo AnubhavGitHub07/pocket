@@ -60,7 +60,9 @@ public enum RiderProblem: Equatable, Sendable {
             self = .offline
         } else if starts("The server answered with an error") {
             self = .serverError(status: Self.httpStatus(in: message))
-        } else if message.contains("isn't a web address"), let url = Self.between("\u{201c}", "\u{201d}", in: message) {
+        } else if starts("\u{201c}"), let close = message.range(of: "\u{201d} isn't a web address", options: .backwards) {
+            // The last closing quote: the link itself may contain one.
+            let url = String(message[message.index(after: message.startIndex)..<close.lowerBound])
             self = .invalidURL(url)
         } else if starts("That link didn't download a GTFS schedule") {
             self = .notAGTFSZip

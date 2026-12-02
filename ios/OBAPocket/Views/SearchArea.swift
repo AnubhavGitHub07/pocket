@@ -66,7 +66,9 @@ struct SearchArea: View {
             .padding(.leading, 14)
             .padding(.trailing, map.query.isEmpty ? 14 : 4)
             .frame(minHeight: 44)
-            .floatingControl(in: .capsule)
+            // A capsule while it's one line; when the query wraps, a
+            // capsule's ends would curve in over the text.
+            .floatingControl(in: .rect(cornerRadius: 22, style: .continuous))
 
             Button(action: openSettings) {
                 Image(systemName: "gearshape")
