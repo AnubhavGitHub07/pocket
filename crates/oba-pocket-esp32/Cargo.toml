@@ -15,12 +15,23 @@ harness = false
 name = "sdprobe"
 harness = false
 
+[[bin]]
+name = "lcdprobe"
+harness = false
+
 [profile.release]
 opt-level = "s"
 
 [profile.dev]
 debug = true
 opt-level = "z"
+
+[features]
+default = ["feather-eink"]
+# Adafruit ESP32 Feather V2 + 2.13" tricolor e-ink FeatherWing.
+feather-eink = []
+# Freenove ESP32-WROVER + 16x2 I2C character LCD (SDA 13, SCL 14).
+wrover-lcd = []
 
 [dependencies]
 anyhow = "1"

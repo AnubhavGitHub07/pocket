@@ -218,11 +218,10 @@ fn row(a: &Arrival<'_>, tz: Tz) -> Row {
         ArrivalStatus::Skipped => ("skipped".into(), Ink::Red),
         ArrivalStatus::Scheduled => {
             let clock = short_clock(a.effective_time(), tz);
-            let estimate = a.frequency.is_some_and(|f| !f.exact_times) && !a.is_predicted();
             let late = a
                 .deviation_secs()
                 .is_some_and(|d| round_minutes(d) >= LATE_MINUTES);
-            let time = if estimate {
+            let time = if a.is_estimate() {
                 alloc::format!("~{clock}")
             } else {
                 clock

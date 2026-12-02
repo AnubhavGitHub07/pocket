@@ -15,6 +15,14 @@ run = "cargo run --release -p oba-pocket -- --config pocket.toml export-index cr
 description = "Build the firmware"
 run = "cargo build --release"
 
+[tasks.build-lcd]
+description = "Build the firmware for the Freenove WROVER and 16x2 LCD"
+run = "cargo build --release --no-default-features --features wrover-lcd"
+
+[tasks.flash-lcd]
+description = "Flash the WROVER and LCD firmware and watch the serial log"
+run = "cargo run --release --no-default-features --features wrover-lcd --bin oba-pocket-esp32"
+
 [tasks.flash]
 description = "Flash the firmware and watch the serial log"
 run = "cargo run --release --bin oba-pocket-esp32"
