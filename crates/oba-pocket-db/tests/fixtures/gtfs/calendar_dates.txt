@@ -1,0 +1,4 @@
+service_id,date,exception_type
+WK,20261126,2
+SAT,20261126,1
+HOL,20261225,1

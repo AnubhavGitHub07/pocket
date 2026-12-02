@@ -1,0 +1,9 @@
+stop_id,stop_code,stop_name,stop_lat,stop_lon,location_type,parent_station,direction
+1000,1000,"3rd Ave & Pike St",47.6097,-122.3378,0,1003,N
+1001,1001,3rd Ave & Pine St,47.6110,-122.3390,0,,
+1002,1002,3rd Ave & Union St,47.6085,-122.3366,0,,180
+1003,,Westlake Station,47.6116,-122.3370,1,,
+1500,1500,Fremont Ave N & N 46th St,47.6620,-122.3497,0,,
+2000,2000,Aurora Ave N & N 130th St,47.7245,-122.3448,0,,
+3000,3000,Rainier Beach,47.5220,-122.2690,0,,
+3001,1000,Rainier Ave S & S Henderson St,47.5225,-122.2700,0,,
