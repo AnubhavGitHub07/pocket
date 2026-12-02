@@ -24,35 +24,62 @@ struct RouteBadge: View {
 /// One bus: badge, where it's going, when, and how it's running.
 struct ArrivalRowView: View {
     let row: ArrivalRow
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            RouteBadge(route: row.route, colors: row.badge, dimmed: row.isCanceled)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.headsign)
-                    .font(.body)
-                    .strikethrough(row.isCanceled)
-                    .foregroundStyle(row.isCanceled ? .secondary : .primary)
-                    .lineLimit(2)
-                Text(row.detail)
-                    .font(.footnote)
-                    .foregroundStyle(Color.tone(row.tone))
-            }
-            Spacer(minLength: 4)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(row.minutes)
-                    .font(.title2.weight(.semibold))
-                    .monospacedDigit()
-                if !row.unit.isEmpty {
-                    Text(row.unit)
-                        .font(.footnote.weight(.medium))
+        Group {
+            if typeSize.isAccessibilitySize {
+                // Too big for one line: badge and minutes, then the words.
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        badge
+                        Spacer(minLength: 4)
+                        minutes
+                    }
+                    words
+                }
+            } else {
+                HStack(spacing: 12) {
+                    badge
+                    words
+                    Spacer(minLength: 4)
+                    minutes
                 }
             }
-            .foregroundStyle(Color.tone(row.minutesTone))
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel)
+    }
+
+    private var badge: some View {
+        RouteBadge(route: row.route, colors: row.badge, dimmed: row.isCanceled)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(row.headsign)
+                .font(.body)
+                .strikethrough(row.isCanceled)
+                .foregroundStyle(row.isCanceled ? .secondary : .primary)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            Text(row.detail)
+                .font(.footnote)
+                .foregroundStyle(Color.tone(row.tone))
+        }
+    }
+
+    private var minutes: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(row.minutes)
+                .font(.title2.weight(.semibold))
+                .monospacedDigit()
+            if !row.unit.isEmpty {
+                Text(row.unit)
+                    .font(.footnote.weight(.medium))
+            }
+        }
+        .foregroundStyle(Color.tone(row.minutesTone))
     }
 }
 

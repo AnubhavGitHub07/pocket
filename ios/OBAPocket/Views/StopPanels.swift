@@ -143,6 +143,7 @@ struct SelectedStopPanel: View {
     let map: MapModel
     let stop: StopSummary
     let showAllArrivals: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -181,7 +182,11 @@ struct SelectedStopPanel: View {
                 }
             }
 
-            HStack(spacing: 10) {
+            // Side by side, or stacked when the text is very large.
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 10))
+            layout {
                 Button {
                     map.toggleSave(stop.id)
                 } label: {
