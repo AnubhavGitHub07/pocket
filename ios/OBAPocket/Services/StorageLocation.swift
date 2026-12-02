@@ -2,7 +2,7 @@ import Foundation
 
 /// Where the app keeps its data. The one place that decides it: PR 4 moves
 /// both to an App Group container shared with the widget.
-enum AppStorageLocation {
+enum StorageLocation {
     /// `Pocket`'s directory: the schedule database and feed links. Its own
     /// directory, since `Pocket.reset()` empties it.
     static func pocketDataDirectory() throws -> URL {

@@ -52,6 +52,8 @@ final class MapModel {
 
     private(set) var selected: StopSummary?
     private(set) var selectedArrivals: [ArrivalRow] = []
+    /// The selected stop's arrivals have loaded (there may be none).
+    private(set) var selectedLoaded = false
 
     private(set) var board: [BoardStop] = []
     private(set) var boardStatus = "None saved yet"
@@ -151,7 +153,10 @@ final class MapModel {
     // MARK: Selection
 
     func select(_ stop: StopSummary) {
-        if selected?.id != stop.id { selectedArrivals = [] }
+        if selected?.id != stop.id {
+            selectedArrivals = []
+            selectedLoaded = false
+        }
         selected = stop
         sheetExpanded = false
         pendingSelection?.cancel()
@@ -162,6 +167,13 @@ final class MapModel {
         pendingSelection?.cancel()
         selected = nil
         selectedArrivals = []
+        selectedLoaded = false
+    }
+
+    /// A saved stop tapped in My Stops: centre on it and select it.
+    func open(_ id: String) async {
+        guard let stop = try? await service.stop(id: id) else { return }
+        choose(stop)
     }
 
     /// The selected stop's next three buses.
@@ -175,6 +187,7 @@ final class MapModel {
               selected?.id == stop.id
         else { return }
         selectedArrivals = board.arrivals.map(formatter.row)
+        selectedLoaded = true
     }
 
     // MARK: My Stops

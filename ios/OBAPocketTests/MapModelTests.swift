@@ -115,6 +115,23 @@ struct MapModelTests {
         #expect(map.selectedMeta == "Southbound · Stop 431")
     }
 
+    @Test func selectionSaysWhenItsArrivalsHaveLoaded() async {
+        let map = model()
+        map.select(pike)
+        #expect(!map.selectedLoaded)
+        await map.pendingSelection?.value
+        #expect(map.selectedLoaded)
+        #expect(map.selectedRows.isEmpty)
+    }
+
+    @Test func openingASavedStopCentresAndSelectsIt() async {
+        let map = model()
+        await map.open("1108")
+        #expect(map.selected == fourth)
+        #expect(map.focus?.latitude == fourth.lat)
+        #expect(!map.sheetExpanded)
+    }
+
     @Test func closingTheSelectionGoesBackToMyStops() async {
         let map = model()
         map.select(pike)
