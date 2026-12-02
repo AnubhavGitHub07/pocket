@@ -134,7 +134,7 @@ final class MapModel {
         pendingSearch = Task {
             do {
                 try await sleep(.milliseconds(250))
-                let found = try await service.searchStops(query: text, limit: 20)
+                let found = try await service.searchStops(query: text, limit: 5)
                 try Task.checkCancellation()
                 searchResults = found.stops
                 noResults = found.stops.isEmpty

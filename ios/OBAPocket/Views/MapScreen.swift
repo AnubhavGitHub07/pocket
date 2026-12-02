@@ -14,15 +14,25 @@ struct MapScreen: View {
     @State private var located = false
     @State private var showsLocationOff = false
     @State private var screenHeight: CGFloat = 800
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         NavigationStack(path: $path) {
             mapView
-                .safeAreaInset(edge: .top) {
-                    SearchArea(map: map, openSettings: app.openSettings)
+                .overlay(alignment: .top) {
+                    if map.isSearching {
+                        SearchResults(map: map) { searchFocused = false }
+                            .padding(.horizontal, 12)
+                    }
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    SearchArea(map: map, focused: $searchFocused, openSettings: app.openSettings)
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    bottom
+                    // Searching: the results need the room.
+                    if !searchFocused, !map.isSearching {
+                        bottom
+                    }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
                 .navigationTitle("Map")
@@ -93,6 +103,8 @@ struct MapScreen: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        // The keyboard covers the map rather than shrinking it.
+        .ignoresSafeArea(.keyboard)
         .mapControls {
             MapCompass()
             MapScaleView()
@@ -153,10 +165,10 @@ struct MapScreen: View {
             showsLocationOff = true
             return
         }
-        location.whenAllowed {
+        location.locate { coordinate in
             located = true
             withAnimation {
-                position = .userLocation(fallback: position)
+                position = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
             }
         }
     }

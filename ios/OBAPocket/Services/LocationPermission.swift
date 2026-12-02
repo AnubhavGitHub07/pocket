@@ -1,8 +1,8 @@
 import CoreLocation
 import Observation
 
-/// Asks for When In Use location, only when the rider taps the locate
-/// button or "Show Stops Near Me".
+/// Finds the rider, asking for When In Use location only when they tap the
+/// locate button or "Show Stops Near Me".
 @MainActor
 @Observable
 final class LocationPermission: NSObject, CLLocationManagerDelegate {
@@ -11,40 +11,55 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
     private(set) var status: Status
 
     @ObservationIgnored private let manager = CLLocationManager()
-    @ObservationIgnored private var onAllowed: (() -> Void)?
+    @ObservationIgnored private var onLocation: ((CLLocationCoordinate2D) -> Void)?
 
     override init() {
         status = Self.status(of: manager.authorizationStatus)
         super.init()
         manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
-    /// Runs `action` once location is allowed, asking first if needed.
-    /// Does nothing if the rider said no (check `status` for that).
-    func whenAllowed(_ action: @escaping () -> Void) {
+    /// Finds the rider once, asking for permission first if needed, and
+    /// calls `action` with where they are. Does nothing if the rider said
+    /// no (check `status` for that).
+    func locate(_ action: @escaping (CLLocationCoordinate2D) -> Void) {
         switch status {
         case .allowed:
-            action()
+            onLocation = action
+            manager.requestLocation()
         case .notAsked:
-            onAllowed = action
+            onLocation = action
             manager.requestWhenInUseAuthorization()
         case .denied:
             break
         }
     }
 
+    // The manager was made on the main thread, so it calls back there.
+
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let authorization = manager.authorizationStatus
-        // The manager was made on the main thread, so it calls back there.
         MainActor.assumeIsolated {
             status = Self.status(of: authorization)
-            if status == .allowed {
-                onAllowed?()
-                onAllowed = nil
-            } else if status == .denied {
-                onAllowed = nil
+            switch status {
+            case .allowed where onLocation != nil: self.manager.requestLocation()
+            case .denied: onLocation = nil
+            default: break
             }
         }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let coordinate = locations.last?.coordinate else { return }
+        MainActor.assumeIsolated {
+            onLocation?(coordinate)
+            onLocation = nil
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        MainActor.assumeIsolated { onLocation = nil }
     }
 
     private static func status(of authorization: CLAuthorizationStatus) -> Status {

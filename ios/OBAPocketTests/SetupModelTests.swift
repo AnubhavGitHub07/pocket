@@ -135,6 +135,14 @@ struct SetupModelTests {
         #expect(setup.phase == .canceled)
     }
 
+    @Test func canceledBeforeItBeganNeverStarts() async {
+        let setup = model()
+        setup.cancel()
+        await setup.run()
+        #expect(setup.phase == .canceled)
+        #expect(service.state.withLock { $0.setupConfigs }.isEmpty)
+    }
+
     @Test func kickerNamesTheAgency() {
         #expect(model().kicker == "King County Metro · Seattle")
         let custom = FeedConfig(staticUrl: "https://feeds.example.org/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])

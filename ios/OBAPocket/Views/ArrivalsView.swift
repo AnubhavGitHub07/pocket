@@ -14,7 +14,7 @@ struct ArrivalsView: View {
                         .foregroundStyle(.secondary)
                     RouteFilter(routes: model.routes, filter: $model.filter)
                 }
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 0))
                 .listRowBackground(Color.clear)
             }
 

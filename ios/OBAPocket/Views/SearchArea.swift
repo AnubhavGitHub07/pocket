@@ -1,59 +1,55 @@
 import OBAPocketCore
 import SwiftUI
 
-/// The search field and settings button over the map, and search results.
+/// The search field and settings button over the map.
 struct SearchArea: View {
     @Bindable var map: MapModel
+    var focused: FocusState<Bool>.Binding
     let openSettings: () -> Void
-    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: 8) {
+        HStack(spacing: 8) {
             HStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    TextField("Stop name or number", text: $map.query)
-                        .focused($focused)
-                        .submitLabel(.search)
-                        .autocorrectionDisabled()
-                        .accessibilityLabel("Find a stop by name or number")
-                    if !map.query.isEmpty {
-                        Button {
-                            map.query = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .accessibilityLabel("Clear search")
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Stop name or number", text: $map.query)
+                    .focused(focused)
+                    .submitLabel(.search)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("Find a stop by name or number")
+                if !map.query.isEmpty {
+                    Button {
+                        map.query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
                     }
+                    .accessibilityLabel("Clear search")
                 }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(.regularMaterial, in: .capsule)
-                .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-
-                Button(action: openSettings) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 20))
-                        .frame(width: 44, height: 44)
-                        .background(.regularMaterial, in: .circle)
-                        .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-                }
-                .accessibilityLabel("Settings")
             }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(.regularMaterial, in: .capsule)
+            .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
 
-            if map.isSearching {
-                SearchResults(map: map) { focused = false }
+            Button(action: openSettings) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 20))
+                    .frame(width: 44, height: 44)
+                    .background(.regularMaterial, in: .circle)
+                    .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
             }
+            .accessibilityLabel("Settings")
         }
         .padding(.horizontal, 12)
         .padding(.top, 4)
+        .padding(.bottom, 8)
     }
 }
 
-private struct SearchResults: View {
+/// Stops matching the search, under the search field.
+struct SearchResults: View {
     let map: MapModel
     let dismissKeyboard: () -> Void
 
@@ -64,7 +60,7 @@ private struct SearchResults: View {
                     .foregroundStyle(.secondary)
                     .padding(16)
             }
-            ForEach(Array(map.searchResults.prefix(8).enumerated()), id: \.element.id) { index, stop in
+            ForEach(Array(map.searchResults.enumerated()), id: \.element.id) { index, stop in
                 if index > 0 { Divider().padding(.leading, 16) }
                 Button {
                     dismissKeyboard()

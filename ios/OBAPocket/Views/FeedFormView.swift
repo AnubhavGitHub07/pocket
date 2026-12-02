@@ -16,7 +16,7 @@ struct FeedFormView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }
                 Section("Schedule (required)") {
                     LinkField("Static GTFS (.zip)", text: $app.feedForm.staticURL, prompt: "https://…/gtfs.zip", error: errors[.staticURL])

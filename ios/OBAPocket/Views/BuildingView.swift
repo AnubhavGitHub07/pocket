@@ -67,7 +67,7 @@ struct BuildingView: View {
             Text("Cancel").frame(maxWidth: .infinity)
         }
         .secondaryButton()
-        .tint(.secondary)
+        .tint(.primary)
     }
 }
 

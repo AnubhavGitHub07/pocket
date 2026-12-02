@@ -89,10 +89,17 @@ final class SettingsModel {
 
     private func realtimeText(_ check: RealtimeCheck?) -> String {
         guard let check else { return "Real-time not checked yet" }
-        let ago = RelativeDateTimeFormatter()
-        ago.locale = locale
-        ago.unitsStyle = .full
-        let elapsed = ago.localizedString(for: Date(unixTime: check.checkedAt), relativeTo: now())
+        let checked = Date(unixTime: check.checkedAt)
+        let elapsed: String
+        // A fetch this second (or a moment ahead of the phone's clock).
+        if checked.timeIntervalSince(now()) > -1 {
+            elapsed = "just now"
+        } else {
+            let ago = RelativeDateTimeFormatter()
+            ago.locale = locale
+            ago.unitsStyle = .full
+            elapsed = ago.localizedString(for: checked, relativeTo: now())
+        }
         switch check.status {
         case .available: return "Real-time working · fetched \(elapsed)"
         case let .unavailable(message): return "\(message) · checked \(elapsed)"

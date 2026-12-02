@@ -36,6 +36,14 @@ struct SettingsModelTests {
         #expect(settings.realtimeLine == "Real-time not checked yet")
     }
 
+    @Test func aFetchThisMomentIsJustNow() async {
+        let settings = settings()
+        // Even a moment ahead of the phone's clock.
+        service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening + 1, status: .available) }
+        await settings.load()
+        #expect(settings.realtimeLine == "Real-time working · fetched just now")
+    }
+
     @Test func olderSchedulesShowTheirDate() async {
         service.state.withLock { $0.feedStatus.importedAt = evening - 86_400 }
         let settings = settings()

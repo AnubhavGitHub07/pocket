@@ -31,6 +31,8 @@ final class AppModel {
     private(set) var problem: String?
 
     @ObservationIgnored private(set) var setupTask: Task<Void, Never>?
+    /// Undoes a canceled setup that finished anyway.
+    @ObservationIgnored private(set) var cleanupTask: Task<Void, Never>?
     @ObservationIgnored let service: any PocketService
     @ObservationIgnored let savedStops: SavedStops
     @ObservationIgnored let sleep: Sleep
@@ -86,9 +88,19 @@ final class AppModel {
     }
 
     func cancelSetup() {
-        setup?.cancel()
-        setup = nil
         screen = setupOrigin
+        guard let canceled = setup else { return }
+        canceled.cancel()
+        setup = nil
+        let running = setupTask
+        // Past building the map, the core finishes a setup even when
+        // canceled. The rider asked to stop, so undo it, unless they've
+        // started another since (setup is only offered when not set up).
+        cleanupTask = Task {
+            await running?.value
+            guard canceled.finishedDespiteCancel, setup == nil, screen != .map else { return }
+            try? await service.reset()
+        }
     }
 
     func retrySetup() {
