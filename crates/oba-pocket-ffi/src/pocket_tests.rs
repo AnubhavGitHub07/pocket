@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use super::*;
-use crate::ArrivalStatus;
 use crate::testutil::{MONDAY_2PM, Reply, Server, gtfs_zip, gtfs_zip_file, trip_updates};
+use crate::{ArrivalStatus, Header};
 
 /// Records every progress report.
 #[derive(Debug, Default)]
@@ -491,4 +491,119 @@ fn blank_optional_links_mean_none() {
         status.last_realtime.unwrap().status,
         RealtimeStatus::NotConfigured
     );
+}
+
+#[test]
+fn opening_leaves_a_running_setups_files_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let _first = open(&dir);
+    let download = data.join(DOWNLOAD_FILE);
+    std::fs::write(&download, b"partial").unwrap();
+    // A setup (here, or in the widget's process) holds the lock.
+    let held = lock_file(&data).unwrap();
+    held.lock().unwrap();
+    let _second = open(&dir);
+    assert!(download.exists());
+    // Once no setup is running, a launch clears it.
+    drop(held);
+    let _third = open(&dir);
+    assert!(!download.exists());
+}
+
+#[test]
+fn bad_headers_fail_setup_before_anything_downloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let config = FeedConfig {
+        headers: vec![Header {
+            name: "X-Api-Key".into(),
+            value: "key\n".into(),
+        }],
+        ..file_config(&dir)
+    };
+    assert!(matches!(
+        pocket.setup(config, quiet()),
+        Err(PocketError::InvalidHeader { name }) if name == "X-Api-Key"
+    ));
+    assert!(!pocket.is_set_up());
+}
+
+#[test]
+fn a_database_that_failed_to_open_at_launch_is_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    open(&dir).setup(file_config(&dir), quiet()).unwrap();
+    // At launch the database can't be read (the phone not yet unlocked
+    // since a restart, say)...
+    let db = dir.path().join("data").join(DB_FILE);
+    let aside = dir.path().join("aside.sqlite");
+    std::fs::rename(&db, &aside).unwrap();
+    let pocket = open(&dir);
+    assert!(!pocket.is_set_up());
+    // ...and later it can.
+    std::fs::rename(&aside, &db).unwrap();
+    assert!(pocket.is_set_up());
+    assert!(
+        !pocket
+            .search_stops("pike".into(), 5)
+            .unwrap()
+            .stops
+            .is_empty()
+    );
+}
+
+#[test]
+fn reset_leaves_the_app_not_set_up_while_queries_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let querier = {
+        let (pocket, stop) = (pocket.clone(), stop.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let _ = pocket.search_stops("pike".into(), 5);
+            }
+        })
+    };
+    for _ in 0..100 {
+        pocket.reset().unwrap();
+        assert!(!pocket.is_set_up());
+        pocket.setup(file_config(&dir), quiet()).unwrap();
+    }
+    stop.store(true, Ordering::Relaxed);
+    querier.join().unwrap();
+}
+
+#[test]
+fn links_that_failed_to_load_at_launch_are_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = file_config(&dir);
+    open(&dir).setup(config.clone(), quiet()).unwrap();
+    // At launch the links can't be read either (the phone not yet unlocked
+    // since a restart)...
+    let state = State::path(&dir.path().join("data"));
+    let aside = dir.path().join("aside.json");
+    std::fs::rename(&state, &aside).unwrap();
+    let pocket = open(&dir);
+    assert!(!pocket.is_set_up());
+    // ...and later they can.
+    std::fs::rename(&aside, &state).unwrap();
+    assert!(pocket.is_set_up());
+    assert_eq!(pocket.saved_config(), Some(config));
+}
+
+#[test]
+fn empty_header_rows_are_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let config = FeedConfig {
+        headers: vec![Header {
+            name: " ".into(),
+            value: String::new(),
+        }],
+        ..file_config(&dir)
+    };
+    let status = pocket.setup(config, quiet()).unwrap();
+    assert!(status.config.headers.is_empty());
 }

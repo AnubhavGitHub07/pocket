@@ -10,6 +10,8 @@
 //!   imported.
 //! - `feed.sqlite.importing`: the database while it's built; renamed over
 //!   `feed.sqlite` once complete.
+//! - `setup.lock`: locked for the whole of a setup, so another process (the
+//!   widget) or `Pocket` opening the directory leaves its files alone.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,6 +31,7 @@ const DB_FILE: &str = "feed.sqlite";
 const DOWNLOAD_FILE: &str = "schedule.zip.part";
 /// Where `oba_pocket_db::import` builds `DB_FILE`.
 const IMPORTING_FILE: &str = "feed.sqlite.importing";
+const LOCK_FILE: &str = "setup.lock";
 
 /// Told how setup is going. Called on the thread running `setup`.
 #[uniffi::export(with_foreign)]
@@ -124,20 +127,20 @@ impl Pocket {
         let dir = PathBuf::from(data_dir);
         std::fs::create_dir_all(&dir)?;
         // Left by a setup the app was killed during: only taking up space.
-        for leftover in [DOWNLOAD_FILE, IMPORTING_FILE] {
-            let _ = std::fs::remove_file(dir.join(leftover));
+        // Skipped while a setup (in this process or another) holds the lock:
+        // these are its files.
+        // The lock is held until they're gone, so a setup can't start
+        // between the check and the deletion.
+        if let Ok(file) = lock_file(&dir)
+            && file.try_lock().is_ok()
+        {
+            for leftover in [DOWNLOAD_FILE, IMPORTING_FILE] {
+                let _ = std::fs::remove_file(dir.join(leftover));
+            }
+            drop(file);
         }
         let state = State::load(&dir);
-        // A database from an older app version can't be read, and one that
-        // isn't the schedule the links were saved with (a setup failed after
-        // its import) doesn't match them: set up again.
-        let db = state.as_ref().and_then(|s| {
-            FeedDb::open(&dir.join(DB_FILE)).ok().filter(|db| {
-                s.source_hash
-                    .as_ref()
-                    .is_none_or(|hash| *hash == db.meta().source_hash)
-            })
-        });
+        let db = state.as_ref().and_then(|s| open_db(&dir, s));
         Ok(Arc::new(Pocket {
             dir,
             db: Mutex::new(db),
@@ -150,13 +153,15 @@ impl Pocket {
 
     /// True once setup has succeeded: the map and arrivals are ready.
     pub fn is_set_up(&self) -> bool {
-        lock(&self.db).is_some() && lock(&self.state).is_some()
+        self.with_db(|_| Ok(())).is_ok()
     }
 
     /// The feed links last set up, even if the schedule must be built again
     /// (after an app update changed its format, say).
     pub fn saved_config(&self) -> Option<FeedConfig> {
-        lock(&self.state).as_ref().map(|s| s.config.clone())
+        let mut state = lock(&self.state);
+        self.reload_state(&mut state);
+        state.as_ref().map(|s| s.config.clone())
     }
 
     /// Sets up `config`'s agency: downloads the schedule, builds the stop
@@ -192,6 +197,12 @@ impl Pocket {
         let config = FeedConfig {
             trip_updates_url: blank_is_none(config.trip_updates_url),
             vehicle_positions_url: blank_is_none(config.vehicle_positions_url),
+            // Likewise a header row left empty.
+            headers: config
+                .headers
+                .into_iter()
+                .filter(|h| !(h.name.trim().is_empty() && h.value.trim().is_empty()))
+                .collect(),
             ..config
         };
         let source = Source::parse(&config.static_url)?;
@@ -201,7 +212,12 @@ impl Pocket {
         {
             Source::parse(link)?;
         }
+        net::check_headers(&config.headers)?;
         std::fs::create_dir_all(&self.dir)?;
+        // Held until setup returns: keeps another process's `Pocket::new`
+        // from deleting this setup's download and database as leftovers.
+        let setup_file = lock_file(&self.dir)?;
+        setup_file.lock()?;
 
         let (zip, downloaded) = match source {
             Source::File(path) => {
@@ -303,7 +319,11 @@ impl Pocket {
             config,
             last_realtime,
             ..
-        } = lock(&self.state).clone().ok_or(PocketError::NotSetUp)?;
+        } = {
+            let mut state = lock(&self.state);
+            self.reload_state(&mut state);
+            state.clone().ok_or(PocketError::NotSetUp)?
+        };
         // The name is only a label: failing to read it mustn't fail setup,
         // which returns this once the new schedule is saved.
         let (meta, agency_name) =
@@ -430,8 +450,13 @@ impl Pocket {
     pub fn reset(&self) -> Result<(), PocketError> {
         self.cancel_setup();
         let _one_at_a_time = lock(&self.setup_lock);
-        *lock(&self.db) = None;
-        *lock(&self.state) = None;
+        // Both at once (db before state, as everywhere), and held until the
+        // files are gone: with the database cleared but the links (or the
+        // links' file) not yet, a query would open the database again.
+        let mut db = lock(&self.db);
+        let mut state = lock(&self.state);
+        *state = None;
+        *db = None;
         lock(&self.realtime).clear();
         match std::fs::remove_dir_all(&self.dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
@@ -449,8 +474,25 @@ impl Pocket {
         &self,
         f: impl FnOnce(&FeedDb) -> Result<T, PocketError>,
     ) -> Result<T, PocketError> {
-        let db = lock(&self.db);
+        let mut db = lock(&self.db);
+        if db.is_none() {
+            // Opening may have failed at launch for a passing reason (the
+            // phone not yet unlocked since a restart, with the files
+            // protected): try again rather than stay not set up until the
+            // next launch. The links' file is protected the same way.
+            let mut state = lock(&self.state);
+            self.reload_state(&mut state);
+            *db = state.as_ref().and_then(|s| open_db(&self.dir, s));
+        }
         f(db.as_ref().ok_or(PocketError::NotSetUp)?)
+    }
+
+    /// Reads `state.json` again if `state` is empty: it may have been
+    /// unreadable at launch (protected until the phone is first unlocked).
+    fn reload_state(&self, state: &mut Option<State>) {
+        if state.is_none() {
+            *state = State::load(&self.dir);
+        }
     }
 
     /// The Trip Updates feed (cached for 30 s), or why there isn't one, and
@@ -531,6 +573,28 @@ impl Pocket {
             })
             .collect()
     }
+}
+
+/// The database in `dir`, if it's one this version reads and the schedule
+/// `state`'s links were saved with. A database from an older app version
+/// can't be read, and one left by a setup that failed after its import
+/// doesn't match the links: either way, set up again.
+fn open_db(dir: &std::path::Path, state: &State) -> Option<FeedDb> {
+    FeedDb::open(&dir.join(DB_FILE)).ok().filter(|db| {
+        state
+            .source_hash
+            .as_ref()
+            .is_none_or(|hash| *hash == db.meta().source_hash)
+    })
+}
+
+/// `dir`'s setup lock file, created if missing.
+fn lock_file(dir: &std::path::Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK_FILE))
 }
 
 /// Bytes used by the files under `dir`.
