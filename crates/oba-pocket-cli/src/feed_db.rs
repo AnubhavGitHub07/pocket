@@ -110,11 +110,12 @@ pub fn import(config: &Config, cache_dir: &Path, db: &Path, refresh: bool) -> Re
             };
             eprint!("\r\x1b[KImporting {doing} … {:.0}%", p.fraction() * 100.0);
         }
-    })
-    .with_context(|| format!("couldn't import {}", zip.display()))?;
+    });
+    // Clear the progress line, even when the import failed.
     if live {
         eprint!("\r\x1b[K");
     }
+    let meta = meta.with_context(|| format!("couldn't import {}", zip.display()))?;
     let size = std::fs::metadata(db).map_or(0, |m| m.len());
     eprintln!(
         "Imported {} stops, {} routes, {} trips, and {} stop times into {} ({:.1} MB) in {:.1}s",

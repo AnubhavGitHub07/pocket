@@ -161,7 +161,9 @@ CREATE INDEX frequencies_by_trip ON frequencies (trip);
 /// The database is written next to `db_path` and renamed into place only
 /// once complete, so a failed import leaves the previous database (or none)
 /// rather than a broken one. A [`FeedDb`] already open on the previous one
-/// keeps reading it; open `db_path` again to see the new feed. Run one
+/// keeps reading it; open `db_path` again to see the new feed. (On Windows,
+/// replacing a file that is open can fail: drop any open [`FeedDb`] for
+/// `db_path` before importing there.) Run one
 /// import at a time for a given `db_path`: they share the temp file.
 ///
 /// The import is stricter than [`build_index`](oba_pocket_core::build_index):
@@ -176,8 +178,9 @@ pub fn import<R: Read + Seek>(
     let source_hash = source_hash(&mut archive)?;
     let mut entries = Vec::new();
     let mut total_bytes = 0;
+    let folder = feed_folder(&archive);
     for file in FILES {
-        if let Some(i) = entry_index(&archive, file) {
+        if let Some(i) = entry_index(&archive, folder.as_deref(), file) {
             // stop_times.txt is read twice.
             let reads = if file == "stop_times.txt" { 2 } else { 1 };
             total_bytes += reads * archive.by_index_raw(i)?.size();
@@ -232,16 +235,36 @@ fn remove_if_present(path: &Path) -> std::io::Result<()> {
     }
 }
 
-/// The zip entry for `file`, at the root or else inside one folder.
-fn entry_index<R: Read + Seek>(archive: &ZipArchive<R>, file: &str) -> Option<usize> {
-    let name = |i: usize| archive.name_for_index(i).and_then(Result::ok);
-    let in_one_folder = |n: &str| {
-        n.split_once('/')
-            .is_some_and(|(dir, rest)| !dir.is_empty() && rest == file)
+/// The folder holding the feed: `None` when `stops.txt` is at the root,
+/// else the one folder (one level deep) whose `stops.txt` comes first, so
+/// every file comes from the same copy of the feed.
+fn feed_folder<R: Read + Seek>(archive: &ZipArchive<R>) -> Option<String> {
+    let names = || (0..archive.len()).filter_map(|i| archive.name_for_index(i)?.ok());
+    if names().any(|n| n == "stops.txt") {
+        return None;
+    }
+    names().find_map(|n| {
+        let (dir, rest) = n.split_once('/')?;
+        (!dir.is_empty() && rest == "stops.txt").then(|| dir.to_owned())
+    })
+}
+
+/// The zip entry for `file`, at the root or in `folder`.
+fn entry_index<R: Read + Seek>(
+    archive: &ZipArchive<R>,
+    folder: Option<&str>,
+    file: &str,
+) -> Option<usize> {
+    let want = match folder {
+        Some(dir) => format!("{dir}/{file}"),
+        None => file.to_owned(),
     };
-    (0..archive.len())
-        .find(|&i| name(i).is_some_and(|n| n == file))
-        .or_else(|| (0..archive.len()).find(|&i| name(i).is_some_and(|n| in_one_folder(&n))))
+    (0..archive.len()).find(|&i| {
+        archive
+            .name_for_index(i)
+            .and_then(Result::ok)
+            .is_some_and(|n| n == want)
+    })
 }
 
 /// FNV-1a over every entry's name, size, and CRC, from the zip's directory:
@@ -1085,6 +1108,30 @@ mod tests {
             import(zip_of(&deep), &path, |_| {}),
             Err(Error::Gtfs(CoreError::MissingFile("stops.txt")))
         ));
+    }
+
+    #[test]
+    fn every_file_comes_from_the_same_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = import(zip_of(&FILES), &dir.path().join("root.sqlite"), |_| {}).unwrap();
+        let stops = FILES.iter().find(|(n, _)| *n == "stops.txt").unwrap().1;
+        let mut files: Vec<(String, &str)> = vec![
+            ("a/stops.txt".into(), stops),
+            ("b/stops.txt".into(), stops),
+            (
+                "b/trips.txt".into(),
+                "route_id,service_id,trip_id\n100,WK,ZZZ\n",
+            ),
+        ];
+        files.extend(
+            FILES
+                .iter()
+                .filter(|(n, _)| *n != "stops.txt")
+                .map(|&(n, b)| (format!("a/{n}"), b)),
+        );
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, b)| (n.as_str(), *b)).collect();
+        let meta = import(zip_of(&files), &dir.path().join("f.sqlite"), |_| {}).unwrap();
+        assert_eq!(meta.trips, root.trips);
     }
 
     #[test]
