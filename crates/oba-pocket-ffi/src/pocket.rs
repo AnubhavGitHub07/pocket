@@ -159,7 +159,9 @@ impl Pocket {
     /// The feed links last set up, even if the schedule must be built again
     /// (after an app update changed its format, say).
     pub fn saved_config(&self) -> Option<FeedConfig> {
-        lock(&self.state).as_ref().map(|s| s.config.clone())
+        let mut state = lock(&self.state);
+        self.reload_state(&mut state);
+        state.as_ref().map(|s| s.config.clone())
     }
 
     /// Sets up `config`'s agency: downloads the schedule, builds the stop
@@ -195,6 +197,12 @@ impl Pocket {
         let config = FeedConfig {
             trip_updates_url: blank_is_none(config.trip_updates_url),
             vehicle_positions_url: blank_is_none(config.vehicle_positions_url),
+            // Likewise a header row left empty.
+            headers: config
+                .headers
+                .into_iter()
+                .filter(|h| !(h.name.trim().is_empty() && h.value.trim().is_empty()))
+                .collect(),
             ..config
         };
         let source = Source::parse(&config.static_url)?;
@@ -311,7 +319,11 @@ impl Pocket {
             config,
             last_realtime,
             ..
-        } = lock(&self.state).clone().ok_or(PocketError::NotSetUp)?;
+        } = {
+            let mut state = lock(&self.state);
+            self.reload_state(&mut state);
+            state.clone().ok_or(PocketError::NotSetUp)?
+        };
         // The name is only a label: failing to read it mustn't fail setup,
         // which returns this once the new schedule is saved.
         let (meta, agency_name) =
@@ -438,14 +450,13 @@ impl Pocket {
     pub fn reset(&self) -> Result<(), PocketError> {
         self.cancel_setup();
         let _one_at_a_time = lock(&self.setup_lock);
-        {
-            // Both at once (db before state, as everywhere): with the
-            // database cleared but the links not yet, a query would open
-            // the database again.
-            let mut db = lock(&self.db);
-            *lock(&self.state) = None;
-            *db = None;
-        }
+        // Both at once (db before state, as everywhere), and held until the
+        // files are gone: with the database cleared but the links (or the
+        // links' file) not yet, a query would open the database again.
+        let mut db = lock(&self.db);
+        let mut state = lock(&self.state);
+        *state = None;
+        *db = None;
         lock(&self.realtime).clear();
         match std::fs::remove_dir_all(&self.dir) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
@@ -468,12 +479,20 @@ impl Pocket {
             // Opening may have failed at launch for a passing reason (the
             // phone not yet unlocked since a restart, with the files
             // protected): try again rather than stay not set up until the
-            // next launch.
-            *db = lock(&self.state)
-                .as_ref()
-                .and_then(|s| open_db(&self.dir, s));
+            // next launch. The links' file is protected the same way.
+            let mut state = lock(&self.state);
+            self.reload_state(&mut state);
+            *db = state.as_ref().and_then(|s| open_db(&self.dir, s));
         }
         f(db.as_ref().ok_or(PocketError::NotSetUp)?)
+    }
+
+    /// Reads `state.json` again if `state` is empty: it may have been
+    /// unreadable at launch (protected until the phone is first unlocked).
+    fn reload_state(&self, state: &mut Option<State>) {
+        if state.is_none() {
+            *state = State::load(&self.dir);
+        }
     }
 
     /// The Trip Updates feed (cached for 30 s), or why there isn't one, and

@@ -574,3 +574,36 @@ fn reset_leaves_the_app_not_set_up_while_queries_run() {
     stop.store(true, Ordering::Relaxed);
     querier.join().unwrap();
 }
+
+#[test]
+fn links_that_failed_to_load_at_launch_are_tried_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = file_config(&dir);
+    open(&dir).setup(config.clone(), quiet()).unwrap();
+    // At launch the links can't be read either (the phone not yet unlocked
+    // since a restart)...
+    let state = State::path(&dir.path().join("data"));
+    let aside = dir.path().join("aside.json");
+    std::fs::rename(&state, &aside).unwrap();
+    let pocket = open(&dir);
+    assert!(!pocket.is_set_up());
+    // ...and later they can.
+    std::fs::rename(&aside, &state).unwrap();
+    assert!(pocket.is_set_up());
+    assert_eq!(pocket.saved_config(), Some(config));
+}
+
+#[test]
+fn empty_header_rows_are_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let config = FeedConfig {
+        headers: vec![Header {
+            name: " ".into(),
+            value: String::new(),
+        }],
+        ..file_config(&dir)
+    };
+    let status = pocket.setup(config, quiet()).unwrap();
+    assert!(status.config.headers.is_empty());
+}
