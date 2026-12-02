@@ -25,6 +25,19 @@ allow = [
 exceptions = [
     # File-level copyleft: fine to link unmodified (via `dirs`, CLI only).
     { allow = ["MPL-2.0"], crate = "option-ext" },
+    # UniFFI, which generates the iOS app's Swift bindings (ffi crate only).
+    # MPL-2.0 is file-level copyleft: fine to link unmodified into an
+    # Apache-2.0 app; changes to UniFFI's own files would have to be shared.
+    { allow = ["MPL-2.0"], crate = "uniffi" },
+    { allow = ["MPL-2.0"], crate = "uniffi_core" },
+    { allow = ["MPL-2.0"], crate = "uniffi_internal_macros" },
+    { allow = ["MPL-2.0"], crate = "uniffi_macros" },
+    { allow = ["MPL-2.0"], crate = "uniffi_meta" },
+    { allow = ["MPL-2.0"], crate = "uniffi_pipeline" },
+    # The bindings generator, built only by `mise run ios-xcframework`.
+    { allow = ["MPL-2.0"], crate = "uniffi_bindgen" },
+    { allow = ["MPL-2.0"], crate = "uniffi_parse_rs" },
+    { allow = ["MPL-2.0"], crate = "uniffi_udl" },
     # Mozilla's root certificate data, bundled by ureq (CLI only).
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
     # The X11 Adobe/DEC bitmap fonts the e-ink board draws with. Permissive,
