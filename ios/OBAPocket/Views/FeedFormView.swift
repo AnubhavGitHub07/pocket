@@ -55,25 +55,30 @@ struct FeedFormView: View {
                     Text("If your agency needs an API key, add it here. It’s sent with every request to these links.",
                          comment: "Feed form, under the API key fields.")
                 }
+                // In the form rather than pinned below it, where it would
+                // cover the fields at large text sizes.
+                Section {
+                    Button(action: submit) {
+                        Text("Download and Build the Map", comment: "Feed form’s button: start setup with these links.")
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .primaryButton()
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
             }
+            // The system's grey for headers and footers is a little too faint.
+            .foregroundStyle(Color.primary, Color.secondaryText)
             .navigationTitle(Text("Your Agency’s Feeds", comment: "Feed form’s title."))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(action: app.backToWelcome) {
                         Text("Cancel", comment: "Button: leave the feed form.")
+                        .foregroundStyle(Color.primary)
                     }
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button(action: submit) {
-                    Text("Download and Build the Map", comment: "Feed form’s button: start setup with these links.")
-                        .frame(maxWidth: .infinity)
-                }
-                .primaryButton()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(.bar)
             }
         }
     }
@@ -110,7 +115,9 @@ private struct LinkField: View {
                 .font(.footnote)
                 .foregroundStyle(Color.secondaryText)
                 .accessibilityHidden(true)
-            TextField(text: $text, prompt: Text(verbatim: prompt)) { label }
+            // Long links wrap rather than run off the edge.
+            TextField(text: $text, prompt: Text(verbatim: prompt), axis: .vertical) { label }
+                .lineLimit(1...4)
                 .keyboardType(isURL ? .URL : .default)
                 .textContentType(isURL ? .URL : nil)
                 .textInputAutocapitalization(.never)

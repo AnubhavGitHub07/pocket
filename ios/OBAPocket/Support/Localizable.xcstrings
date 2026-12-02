@@ -19641,7 +19641,7 @@
       }
     },
     "Search" : {
-      "comment" : "Voice Control name for the stop search field.",
+      "comment" : "Placeholder in the search field over the map at very large text sizes.\nVoice Control name for the stop search field.",
       "localizations" : {
         "am" : {
           "stringUnit" : {

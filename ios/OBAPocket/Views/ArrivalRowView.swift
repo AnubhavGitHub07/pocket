@@ -15,11 +15,11 @@ struct RouteBadge: View {
         // Route names are the agency's: shown as they are, in every language.
         Text(verbatim: route)
             .font((compact ? Font.footnote : .subheadline).weight(.bold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            // Whole, at full size: the headsign beside it wraps instead.
+            .fixedSize()
             .foregroundStyle(colors.map { Color($0.text) } ?? Color(.systemBackground))
             .padding(.horizontal, 6)
-            .frame(minWidth: compact ? compactWidth : width, minHeight: compact ? compactHeight : height)
+            .frame(minWidth: min(compact ? compactWidth : width, 72), minHeight: compact ? compactHeight : height)
             // Routes without a colour of their own: the reverse of the text.
             .background(colors.map { Color($0.background) } ?? Color.primary, in: .rect(cornerRadius: compact ? 5 : 6))
             .opacity(dimmed ? 0.45 : 1)
@@ -114,18 +114,43 @@ struct CompactArrivalRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 10) {
-            RouteBadge(route: row.route, colors: row.badge, compact: true, dimmed: row.isCanceled)
-            Text(verbatim: row.headsign)
-                .font(.subheadline)
-                .strikethrough(row.isCanceled)
-                .foregroundStyle(row.isCanceled ? Color.secondaryText : Color.primary)
-                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-            Spacer(minLength: 4)
-            MinutesText(row: row, numberFont: .headline, unitFont: .headline)
+        Group {
+            if typeSize.isAccessibilitySize {
+                // Too big for one line: badge and minutes, then where it goes.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        badge
+                        Spacer(minLength: 4)
+                        minutes
+                    }
+                    headsign
+                }
+                .padding(.vertical, 4)
+            } else {
+                HStack(spacing: 10) {
+                    badge
+                    headsign.lineLimit(1)
+                    Spacer(minLength: 4)
+                    minutes
+                }
+            }
         }
         .frame(minHeight: 40)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel)
+    }
+    private var badge: some View {
+        RouteBadge(route: row.route, colors: row.badge, compact: true, dimmed: row.isCanceled)
+    }
+
+    private var headsign: some View {
+        Text(verbatim: row.headsign)
+            .font(.subheadline)
+            .strikethrough(row.isCanceled)
+            .foregroundStyle(row.isCanceled ? Color.secondaryText : Color.primary)
+    }
+
+    private var minutes: some View {
+        MinutesText(row: row, numberFont: .headline, unitFont: .headline)
     }
 }

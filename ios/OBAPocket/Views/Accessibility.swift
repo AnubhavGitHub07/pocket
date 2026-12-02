@@ -54,6 +54,18 @@ struct ScrollingScreen<Content: View, Actions: View>: View {
     }
 }
 
+extension View {
+    /// No blur where content scrolls under an edge (iOS 26): it fades text
+    /// below readable contrast.
+    @ViewBuilder func withoutScrollEdgeBlur() -> some View {
+        if #available(iOS 26, *) {
+            scrollEdgeEffectHidden(true)
+        } else {
+            self
+        }
+    }
+}
+
 private struct OverlayBackground<S: Shape>: ViewModifier {
     let shape: S
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency

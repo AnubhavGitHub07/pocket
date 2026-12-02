@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsStartOver = false
     @State private var showsWantMore = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -21,7 +22,11 @@ struct SettingsView: View {
                     }
                     .accessibilityElement(children: .combine)
 
-                    HStack(spacing: 12) {
+                    // Side by side, or stacked when the text is very large.
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                        : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Schedule and map", comment: "Settings: the downloaded schedule and stop map.")
                             Text(settings.updateStatus ?? settings.scheduleLine)
@@ -29,7 +34,7 @@ struct SettingsView: View {
                                 .foregroundStyle(settings.updateFailure != nil ? Color.statusEarly : Color.secondaryText)
                         }
                         .accessibilityElement(children: .combine)
-                        Spacer()
+                        if !typeSize.isAccessibilitySize { Spacer() }
                         if settings.isUpdating {
                             ProgressView()
                                 .accessibilityLabel(Text("Updating", comment: "VoiceOver: the schedule is being downloaded again."))
@@ -73,6 +78,8 @@ struct SettingsView: View {
                         confirmsStartOver = true
                     } label: {
                         Text("Change Agency (Start Over)", comment: "Settings button: delete everything and choose another agency.")
+                            // The system red is short of 4.5:1 on white.
+                            .foregroundStyle(Color.statusEarly)
                     }
                     // Not while Update Now is downloading.
                     .disabled(settings.isUpdating || app.isChangingAgency)
@@ -99,6 +106,8 @@ struct SettingsView: View {
                     }
                 }
             }
+            // The system's grey for headers and values is a little too faint.
+            .foregroundStyle(Color.primary, Color.secondaryText)
             .navigationTitle(Text("Settings", comment: "Settings screen’s title."))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

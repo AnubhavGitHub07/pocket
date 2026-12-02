@@ -108,7 +108,7 @@ struct MapScreen: View {
 
             Group {
                 if let selected = map.selected {
-                    SelectedStopPanel(map: map, stop: selected) {
+                    SelectedStopPanel(map: map, stop: selected, maxHeight: screenHeight * 0.6) {
                         path.append(selected)
                     }
                 } else {
@@ -126,6 +126,8 @@ struct MapScreen: View {
                 in: UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14)
             )
             .background(ignoresSafeAreaEdges: .bottom)
+            // One shadow for the shape, not one behind each piece of text.
+            .compositingGroup()
             .shadow(color: .black.opacity(0.15), radius: 8, y: -2)
         }
     }
@@ -234,6 +236,7 @@ private struct StopPin: View {
                 .overlay {
                     Circle().strokeBorder(isSelected ? Color.white : Color.brandFill, lineWidth: isSelected ? 3 : 2)
                 }
+                .compositingGroup()
                 .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
                 .frame(width: 44, height: 44)
                 .contentShape(.circle)
@@ -267,6 +270,7 @@ private struct LocateButton: View {
                 .foregroundStyle(.blue)
                 .frame(width: min(size, 64), height: min(size, 64))
                 .overlayBackground(in: .circle)
+                .compositingGroup()
                 .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
         }
         .accessibilityLabel(Text("Show my location", comment: "VoiceOver name for the button that centres the map on the rider."))

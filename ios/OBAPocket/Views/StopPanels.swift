@@ -15,9 +15,7 @@ struct MyStopsPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button {
-                withAnimation(reduceMotion ? nil : .snappy) { map.sheetExpanded.toggle() }
-            } label: {
+            Button(action: toggleExpanded) {
                 VStack(spacing: 8) {
                     Capsule()
                         .fill(Color(.systemGray3))
@@ -59,7 +57,13 @@ struct MyStopsPanel: View {
             }
             .frame(height: map.sheetExpanded ? expandedHeight : min(contentHeight, 260))
             .scrollBounceBehavior(.basedOnSize)
+            // No blur at the edges: it fades the rows' text.
+            .withoutScrollEdgeBlur()
         }
+    }
+
+    private func toggleExpanded() {
+        withAnimation(reduceMotion ? nil : .snappy) { map.sheetExpanded.toggle() }
     }
 
     @ViewBuilder private var content: some View {
@@ -158,10 +162,26 @@ private struct BoardCard: View {
 struct SelectedStopPanel: View {
     let map: MapModel
     let stop: StopSummary
+    /// The most of the screen it takes; it scrolls beyond that (very large
+    /// text), so the map stays in sight.
+    let maxHeight: CGFloat
     let showAllArrivals: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
+        ScrollView {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .frame(height: min(contentHeight, maxHeight))
+        .scrollBounceBehavior(.basedOnSize)
+        // No blur at the edges: it fades the rows' text.
+        .withoutScrollEdgeBlur()
+        .announces(map.selectionProblem)
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -242,6 +262,5 @@ struct SelectedStopPanel: View {
         .padding(.horizontal, 16)
         .padding(.top, 16)
         .padding(.bottom, 12)
-        .announces(map.selectionProblem)
     }
 }
