@@ -3,20 +3,39 @@ import Observation
 
 /// The stops the rider saved ("My Stops"), in the order they saved them.
 ///
-/// Stored as stop IDs in `defaults`; PR 4 passes an App Group suite here so
-/// the widget can read the same list.
+/// Stored as stop IDs in `defaults`: the App Group's, so the widget reads
+/// the same list (`ids(in:)`).
 @MainActor
 @Observable
 final class SavedStops {
+    nonisolated static let key = "savedStopIDs"
+
     private(set) var ids: [String]
 
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let key: String
+    /// Called after every change: the app reloads the widget.
+    @ObservationIgnored private let onChange: () -> Void
 
-    init(defaults: UserDefaults, key: String = "savedStopIDs") {
+    init(defaults: UserDefaults, onChange: @escaping () -> Void = {}) {
         self.defaults = defaults
-        self.key = key
-        ids = defaults.stringArray(forKey: key) ?? []
+        self.onChange = onChange
+        ids = Self.ids(in: defaults)
+    }
+
+    /// The saved stops in `defaults`, for the widget.
+    nonisolated static func ids(in defaults: UserDefaults) -> [String] {
+        defaults.stringArray(forKey: key) ?? []
+    }
+
+    /// Moves the saved stops from `old` to `new`, unless `new` already has
+    /// a list (then `old`'s is stale): once, when they moved to the App
+    /// Group's defaults.
+    nonisolated static func migrate(from old: UserDefaults, to new: UserDefaults) {
+        guard let saved = old.stringArray(forKey: key) else { return }
+        if new.object(forKey: key) == nil {
+            new.set(saved, forKey: key)
+        }
+        old.removeObject(forKey: key)
     }
 
     func contains(_ id: String) -> Bool { ids.contains(id) }
@@ -28,12 +47,14 @@ final class SavedStops {
         } else {
             ids.append(id)
         }
-        defaults.set(ids, forKey: key)
+        defaults.set(ids, forKey: Self.key)
+        onChange()
     }
 
     /// Forgets every stop (Change Agency: the old stops mean nothing now).
     func removeAll() {
         ids = []
-        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: Self.key)
+        onChange()
     }
 }

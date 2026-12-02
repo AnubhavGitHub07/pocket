@@ -41,8 +41,19 @@ protocol PocketService: Sendable {
 final class LivePocketService: PocketService {
     private let pocket: Pocket
 
-    init(dataDirectory: URL) throws {
-        pocket = try Pocket(dataDir: dataDirectory.path(percentEncoded: false))
+    /// The app's: setup works in `work`, and the finished schedule goes in
+    /// `shared` (see `StorageLocation`).
+    init(work: URL, shared: URL) throws {
+        pocket = try Pocket.withDirectories(
+            workDir: work.path(percentEncoded: false),
+            sharedDir: shared.path(percentEncoded: false)
+        )
+    }
+
+    /// The widget's: reads the schedule in `shared`, never writing or
+    /// locking anything there. Make a new one to see an update.
+    init(readingFrom shared: URL) throws {
+        pocket = try Pocket.reader(sharedDir: shared.path(percentEncoded: false))
     }
 
     @concurrent func isSetUp() async -> Bool { pocket.isSetUp() }

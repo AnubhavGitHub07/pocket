@@ -1,9 +1,12 @@
 import SwiftUI
+import WidgetKit
 
 @main
 struct OBAPocketApp: App {
     @State private var app: AppModel?
     @State private var startupProblem: String?
+    /// A link (the widget's) that came before the app model was made.
+    @State private var pendingLink: URL?
 
     var body: some Scene {
         WindowGroup {
@@ -23,11 +26,22 @@ struct OBAPocketApp: App {
                 }
             }
             .tint(.accentColor)
+            .onOpenURL { url in
+                if let app {
+                    Task { await app.open(url) }
+                } else {
+                    pendingLink = url
+                }
+            }
             .task {
                 guard app == nil else { return }
                 do {
                     let app = try Self.makeApp()
                     self.app = app
+                    if let pendingLink {
+                        self.pendingLink = nil
+                        await app.open(pendingLink)
+                    }
                     await app.start()
                 } catch {
                     startupProblem = riderMessage(for: error)
@@ -44,9 +58,16 @@ struct OBAPocketApp: App {
             defaults.removePersistentDomain(forName: "demo")
             return AppModel(service: DemoPocketService(), savedStops: SavedStops(defaults: defaults))
         }
-        return AppModel(
-            service: try LivePocketService(dataDirectory: StorageLocation.pocketDataDirectory()),
-            savedStops: SavedStops(defaults: StorageLocation.savedStopsDefaults)
+        let reloadWidgets = { WidgetCenter.shared.reloadAllTimelines() }
+        let directories = try StorageLocation.pocketDirectories()
+        let app = AppModel(
+            service: try LivePocketService(work: directories.work, shared: directories.shared),
+            savedStops: SavedStops(defaults: StorageLocation.savedStopsDefaults, onChange: reloadWidgets),
+            reloadWidgets: reloadWidgets
         )
+        // The data may have just moved into the App Group, or changed in a
+        // previous run the widget didn't hear about.
+        reloadWidgets()
+        return app
     }
 }

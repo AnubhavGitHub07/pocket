@@ -352,8 +352,8 @@ fn reset_forgets_everything() {
     pocket.reset().unwrap();
     assert!(!pocket.is_set_up());
     assert_eq!(pocket.saved_config(), None);
-    let data = dir.path().join("data");
-    assert_eq!(std::fs::read_dir(&data).unwrap().count(), 0);
+    // Only the (unlocked) lock file is left.
+    assert_eq!(names(&dir.path().join("data")), [LOCK_FILE]);
     assert!(!open(&dir).is_set_up());
 }
 
@@ -606,4 +606,205 @@ fn empty_header_rows_are_left_out() {
     };
     let status = pocket.setup(config, quiet()).unwrap();
     assert!(status.config.headers.is_empty());
+}
+
+/// The app's two directories: its own (`work`) and the one shared with the
+/// widget (`shared`, an App Group container on iOS).
+fn open_split(dir: &tempfile::TempDir) -> Arc<Pocket> {
+    Pocket::with_directories(
+        dir.path().join("work").to_str().unwrap().into(),
+        dir.path().join("shared").to_str().unwrap().into(),
+    )
+    .unwrap()
+}
+
+/// The widget's view of the shared directory.
+fn reader(dir: &tempfile::TempDir) -> Arc<Pocket> {
+    Pocket::reader(dir.path().join("shared").to_str().unwrap().into()).unwrap()
+}
+
+/// The names in `dir`, sorted; none if it's missing.
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn setup_keeps_its_working_files_out_of_the_shared_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, config) = feed_server();
+    let pocket = open_split(&dir);
+    let shared = dir.path().join("shared");
+    // Whenever setup reports, the shared directory holds only finished
+    // files: never the lock, the download, or a database being built.
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let listener = {
+        let (shared, seen) = (shared.clone(), seen.clone());
+        Arc::new(OnProgress(move |_: &SetupProgress| {
+            lock(&seen).extend(names(&shared));
+        }))
+    };
+    pocket.setup(config.clone(), listener).unwrap();
+    let seen = lock(&seen).clone();
+    assert!(
+        seen.iter()
+            .all(|n| n == DB_FILE || n.starts_with("state.json")),
+        "{seen:?}"
+    );
+    assert_eq!(names(&shared), [DB_FILE, "state.json"]);
+    assert_eq!(names(&dir.path().join("work")), [LOCK_FILE]);
+    assert!(pocket.is_set_up());
+    // An update swaps in the new schedule the same way.
+    pocket.setup(config, quiet()).unwrap();
+    assert_eq!(names(&shared), [DB_FILE, "state.json"]);
+    assert!(
+        !pocket
+            .search_stops("pike".into(), 5)
+            .unwrap()
+            .stops
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_reader_shows_the_shared_schedule_with_realtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, config) = feed_server();
+    open_split(&dir).setup(config.clone(), quiet()).unwrap();
+    let widget = reader(&dir);
+    assert!(widget.is_set_up());
+    assert_eq!(widget.saved_config(), Some(config));
+    let boards = widget
+        .arrivals_for_stops(vec!["1000".into()], MONDAY_2PM, 60)
+        .unwrap();
+    assert_eq!(boards.len(), 1);
+    assert_eq!(boards[0].realtime, RealtimeStatus::Available);
+    assert!(widget.stop("1000".into()).unwrap().is_some());
+}
+
+#[test]
+fn a_reader_catches_up_with_links_saved_after_the_schedule() {
+    // Update Now moves the new schedule in, then saves its links: a widget
+    // reading in between pairs the old links with the new schedule.
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    let (_server, config) = feed_server();
+    open_split(&dir).setup(config, quiet()).unwrap();
+    let links = std::fs::read(State::path(&shared)).unwrap();
+    let mut old = State::load(&shared).unwrap();
+    old.source_hash = Some("the previous schedule".into());
+    old.save(&shared).unwrap();
+
+    let widget = reader(&dir);
+    assert!(!widget.is_set_up());
+    std::fs::write(State::path(&shared), links).unwrap();
+    assert!(widget.is_set_up());
+}
+
+#[test]
+fn a_reader_never_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    // Nothing set up: the shared directory doesn't exist, and opening it
+    // to read doesn't make it.
+    let widget = reader(&dir);
+    assert!(!widget.is_set_up());
+    assert!(matches!(
+        widget.setup(file_config(&dir), quiet()),
+        Err(PocketError::Storage { .. })
+    ));
+    assert!(matches!(widget.reset(), Err(PocketError::Storage { .. })));
+    assert!(!shared.exists());
+
+    // Set up: reading changes nothing in it.
+    open_split(&dir).setup(file_config(&dir), quiet()).unwrap();
+    let before = names(&shared);
+    let widget = reader(&dir);
+    assert!(widget.is_set_up());
+    assert!(widget.arrivals("1000".into(), MONDAY_2PM, 60).is_ok());
+    assert!(widget.feed_status().is_ok());
+    assert_eq!(names(&shared), before);
+}
+
+#[test]
+fn a_reader_leaves_files_with_setups_names_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(shared.join(DOWNLOAD_FILE), b"partial").unwrap();
+    let _widget = reader(&dir);
+    assert_eq!(names(&shared), [DOWNLOAD_FILE]);
+}
+
+#[test]
+fn reset_deletes_the_shared_files_but_not_the_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open_split(&dir);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    let shared = dir.path().join("shared");
+    // Something else in the shared directory (made mid-reset, say) neither
+    // fails reset nor is deleted.
+    std::fs::write(shared.join("other"), b"x").unwrap();
+    pocket.reset().unwrap();
+    assert!(!pocket.is_set_up());
+    assert_eq!(names(&shared), ["other"]);
+    assert!(!reader(&dir).is_set_up());
+    assert!(!open_split(&dir).is_set_up());
+    // And it sets up again.
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    assert!(reader(&dir).is_set_up());
+}
+
+#[test]
+fn launch_clears_a_schedule_left_between_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    // Killed after building the map, before moving it to the shared
+    // directory.
+    std::fs::write(work.join(DB_FILE), b"built").unwrap();
+    // And a save of the links cut short, from before the split.
+    std::fs::write(State::tmp_path(&work), b"{").unwrap();
+    let pocket = open_split(&dir);
+    assert!(!work.join(DB_FILE).exists());
+    assert!(!State::tmp_path(&work).exists());
+    assert!(!pocket.is_set_up());
+}
+
+#[test]
+#[cfg(unix)]
+fn one_directory_by_two_names_keeps_its_schedule() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("data");
+    let link = dir.path().join("link");
+    let config = file_config(&dir);
+    Pocket::new(real.to_str().unwrap().into())
+        .unwrap()
+        .setup(config, quiet())
+        .unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let pocket =
+        Pocket::with_directories(real.to_str().unwrap().into(), link.to_str().unwrap().into())
+            .unwrap();
+    assert!(pocket.is_set_up());
+}
+
+#[test]
+fn storage_counts_both_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open_split(&dir);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    let db = std::fs::metadata(dir.path().join("shared").join(DB_FILE))
+        .unwrap()
+        .len();
+    std::fs::write(dir.path().join("work").join("extra"), vec![0u8; 1000]).unwrap();
+    let used = pocket.feed_status().unwrap().storage_bytes;
+    assert!(used >= db + 1000, "{used} < {db} + 1000");
 }

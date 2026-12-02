@@ -101,6 +101,31 @@ private func temporaryDirectory() throws -> URL {
     try reopened.reset()
     #expect(!reopened.isSetUp())
 }
+
+/// The app's layout: setup works in its own directory, the widget reads the
+/// shared one.
+@Test func theWidgetReadsWhatTheAppSetUp() throws {
+    let dir = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let zip = try fixtureZip(in: dir)
+    let work = dir.appending(path: "work").path(percentEncoded: false)
+    let shared = dir.appending(path: "shared").path(percentEncoded: false)
+
+    let app = try Pocket.withDirectories(workDir: work, sharedDir: shared)
+    let config = FeedConfig(
+        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+    _ = try app.setup(config: config, listener: Recorder())
+    #expect(try FileManager.default.contentsOfDirectory(atPath: shared).sorted() == ["feed.sqlite", "state.json"])
+
+    let widget = try Pocket.reader(sharedDir: shared)
+    #expect(widget.isSetUp())
+    let boards = try widget.arrivalsForStops(stopIds: ["1000"], nowUnix: monday2pm, windowMinutes: 35)
+    #expect(boards.first?.stopName == "3rd Ave & Pike St")
+    #expect(throws: PocketError.self) { try widget.reset() }
+
+    try app.reset()
+    #expect(try !Pocket.reader(sharedDir: shared).isSetUp())
+}
 #endif
 
 @Test func errorsCarryRiderMessages() throws {
@@ -145,6 +170,7 @@ private func temporaryDirectory() throws -> URL {
         ("Couldn't save to this device: disk full.", .storage("disk full")),
         ("The real-time feed couldn't be read.", .realtimeUnreadable),
         ("Something new.", .other("Something new.")),
+        ("The header \u{201c}X Key\u{201d} can't be sent. Check its name and value for spaces or line breaks.", .invalidHeader("X Key")),
     ]
     for (message, problem) in cases {
         #expect(RiderProblem(message: message) == problem, "\(message)")

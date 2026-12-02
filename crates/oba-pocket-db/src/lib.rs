@@ -66,9 +66,17 @@ pub struct FeedDb {
 
 impl FeedDb {
     /// Opens a database written by [`import`], read-only.
+    ///
+    /// Opened as immutable: SQLite takes no file locks, so the file can sit
+    /// in an iOS App Group container shared with a widget (a suspended app
+    /// holding a lock there is killed). That's safe because nothing changes
+    /// a database in place: [`import`] renames a new file over it, and this
+    /// connection keeps reading the file it opened.
     pub fn open(path: &Path) -> Result<FeedDb, Error> {
-        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = Connection::open_with_flags(path, flags)?;
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_URI;
+        let conn = Connection::open_with_flags(immutable_uri(path), flags)?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA_VERSION {
             return Err(Error::NotAFeedDb);
@@ -156,9 +164,52 @@ fn date_key(date: NaiveDate) -> i64 {
     i64::from(date.year()) * 10_000 + i64::from(date.month()) * 100 + i64::from(date.day())
 }
 
+/// `path` as a SQLite URI that opens it immutable (no locking, no
+/// journal). `%`, `?` and `#` are escaped; SQLite reads the rest as is.
+fn immutable_uri(path: &Path) -> String {
+    let mut uri = String::from("file:");
+    for c in path.to_string_lossy().chars() {
+        match c {
+            '%' => uri.push_str("%25"),
+            '?' => uri.push_str("%3f"),
+            '#' => uri.push_str("%23"),
+            c => uri.push(c),
+        }
+    }
+    uri.push_str("?immutable=1");
+    uri
+}
+
 #[cfg(test)]
 mod tests {
     use crate::testutil::{FILES, db_of, fixture_db};
+
+    /// Reading takes no file locks: iOS kills a suspended app holding one
+    /// in an App Group container (0xdead10cc), and the database is shared
+    /// with the widget. Here another connection holds an exclusive lock,
+    /// which would make an ordinary reader fail with "database is locked".
+    #[test]
+    fn reads_without_taking_locks() {
+        let (dir, _) = fixture_db();
+        let path = dir.path().join("feed.sqlite");
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let db = crate::FeedDb::open(&path).unwrap();
+        assert_eq!(db.agency_name().unwrap().as_deref(), Some("Metro Transit"));
+        assert!(db.stop("1000").unwrap().is_some());
+    }
+
+    /// Paths with characters a SQLite URI treats specially still open.
+    #[test]
+    fn opens_paths_with_uri_characters() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir
+            .path()
+            .join("Application Support %20 #1 ?x")
+            .join("feed.sqlite");
+        crate::import(crate::testutil::zip_of(&FILES), &path, |_| {}).unwrap();
+        assert!(crate::FeedDb::open(&path).is_ok());
+    }
 
     #[test]
     fn agency_name_is_the_first_agencys() {

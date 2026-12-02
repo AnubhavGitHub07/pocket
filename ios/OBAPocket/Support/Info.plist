@@ -33,5 +33,17 @@
 		<string>zh-Hans</string>
 		<string>zh-Hant</string>
 	</array>
+	<!-- obapocket://stop?id=431: the widget's link to a stop (PocketLink). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>org.onebusaway.pocket</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>obapocket</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

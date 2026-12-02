@@ -1,19 +1,29 @@
-//! [`Pocket`]: the app's one object, owning its data directory.
+//! [`Pocket`]: the app's one object, owning its data.
 //!
-//! The data directory holds:
+//! The data lives in two directories, which may be the same one. The
+//! shared directory (on iOS, in the App Group container the widget reads)
+//! holds only finished files, each replaced whole by a rename, and is never
+//! locked:
 //!
 //! - `feed.sqlite`: the imported feed (`oba-pocket-db`), for the map,
-//!   search, and arrivals.
+//!   search, and arrivals. Opened immutable, so reading takes no locks.
 //! - `state.json`: the feed links and setup's real-time check. Written once
 //!   setup succeeds: with the database, it means the app is set up.
+//!
+//! The work directory (the app's own) holds setup's files:
+//!
 //! - `schedule.zip.part`: the schedule while it downloads; deleted once
 //!   imported.
-//! - `feed.sqlite.importing`: the database while it's built; renamed over
-//!   `feed.sqlite` once complete.
-//! - `setup.lock`: locked for the whole of a setup, so another process (the
-//!   widget) or `Pocket` opening the directory leaves its files alone.
+//! - `feed.sqlite.importing`: the database while it's built; renamed to
+//!   `feed.sqlite` once complete, then moved into the shared directory.
+//! - `setup.lock`: locked for the whole of a setup, so a `Pocket` opening
+//!   the directory leaves its files alone. iOS kills a suspended app that
+//!   holds a lock in a shared container, hence keeping it here.
+//!
+//! A [`Pocket::reader`] (the widget) opens only the shared directory and
+//! never writes to it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -32,6 +42,9 @@ const DOWNLOAD_FILE: &str = "schedule.zip.part";
 /// Where `oba_pocket_db::import` builds `DB_FILE`.
 const IMPORTING_FILE: &str = "feed.sqlite.importing";
 const LOCK_FILE: &str = "setup.lock";
+/// Where `move_file` copies `DB_FILE` into the shared directory when it
+/// can't rename it there (a different volume).
+const COPYING_FILE: &str = "feed.sqlite.copying";
 
 /// Told how setup is going. Called on the thread running `setup`.
 #[uniffi::export(with_foreign)]
@@ -95,7 +108,12 @@ pub struct MapRegion {
 /// new one is ready.
 #[derive(Debug, uniffi::Object)]
 pub struct Pocket {
-    dir: PathBuf,
+    /// Setup's files: the download, the database while it's built, the lock.
+    work: PathBuf,
+    /// The finished database and the links: what a reader opens.
+    shared: PathBuf,
+    /// False for a [`reader`](Self::reader): never writes, never locks.
+    writable: bool,
     db: Mutex<Option<FeedDb>>,
     state: Mutex<Option<State>>,
     /// Held for the whole of `setup` and `reset`: one at a time.
@@ -121,34 +139,65 @@ fn unix_now() -> i64 {
 #[uniffi::export]
 impl Pocket {
     /// Opens the app's data in `data_dir` (a directory of its own, created
-    /// if missing), picking up a previous setup.
+    /// if missing), picking up a previous setup. The same as
+    /// [`with_directories`](Self::with_directories) with one directory for
+    /// both.
     #[uniffi::constructor]
     pub fn new(data_dir: String) -> Result<Arc<Pocket>, PocketError> {
-        let dir = PathBuf::from(data_dir);
-        std::fs::create_dir_all(&dir)?;
+        Self::with_directories(data_dir.clone(), data_dir)
+    }
+
+    /// Opens the app's data, picking up a previous setup: setup works in
+    /// `work_dir` (the app's own), and the finished schedule and links go
+    /// in `shared_dir` (an App Group container, for the widget's
+    /// [`reader`](Self::reader)). Each is a directory of its own, created if
+    /// missing.
+    #[uniffi::constructor]
+    pub fn with_directories(
+        work_dir: String,
+        shared_dir: String,
+    ) -> Result<Arc<Pocket>, PocketError> {
+        let (work, mut shared) = (PathBuf::from(work_dir), PathBuf::from(shared_dir));
+        std::fs::create_dir_all(&work)?;
+        std::fs::create_dir_all(&shared)?;
+        // One directory spelled two ways (a symlink, `..`) is one directory:
+        // otherwise its installed schedule would count as setup's leftover.
+        if work != shared
+            && let (Ok(a), Ok(b)) = (work.canonicalize(), shared.canonicalize())
+            && a == b
+        {
+            shared = work.clone();
+        }
         // Left by a setup the app was killed during: only taking up space.
         // Skipped while a setup (in this process or another) holds the lock:
         // these are its files.
         // The lock is held until they're gone, so a setup can't start
         // between the check and the deletion.
-        if let Ok(file) = lock_file(&dir)
+        if let Ok(file) = lock_file(&work)
             && file.try_lock().is_ok()
         {
-            for leftover in [DOWNLOAD_FILE, IMPORTING_FILE] {
-                let _ = std::fs::remove_file(dir.join(leftover));
+            // The links' temp file too: only setup saves them.
+            for leftover in work_files(&work, &shared)
+                .into_iter()
+                .chain([State::tmp_path(&shared)])
+            {
+                let _ = std::fs::remove_file(leftover);
             }
             drop(file);
         }
-        let state = State::load(&dir);
-        let db = state.as_ref().and_then(|s| open_db(&dir, s));
-        Ok(Arc::new(Pocket {
-            dir,
-            db: Mutex::new(db),
-            state: Mutex::new(state),
-            setup_lock: Mutex::new(()),
-            cancels: AtomicU64::new(0),
-            realtime: Mutex::default(),
-        }))
+        Ok(Self::open(work, shared, true))
+    }
+
+    /// Opens the schedule in `shared_dir` to read, as the widget does,
+    /// while the app's [`with_directories`](Self::with_directories) may be
+    /// updating it. Never writes there, creates nothing, and takes no
+    /// locks; [`setup`](Self::setup) and [`reset`](Self::reset) fail with
+    /// [`PocketError::Storage`]. It keeps reading the schedule it opened:
+    /// open a new one to see an update.
+    #[uniffi::constructor]
+    pub fn reader(shared_dir: String) -> Result<Arc<Pocket>, PocketError> {
+        let shared = PathBuf::from(shared_dir);
+        Ok(Self::open(shared.clone(), shared, false))
     }
 
     /// True once setup has succeeded: the map and arrivals are ready.
@@ -213,10 +262,12 @@ impl Pocket {
             Source::parse(link)?;
         }
         net::check_headers(&config.headers)?;
-        std::fs::create_dir_all(&self.dir)?;
+        self.check_writable()?;
+        std::fs::create_dir_all(&self.work)?;
+        std::fs::create_dir_all(&self.shared)?;
         // Held until setup returns: keeps another process's `Pocket::new`
         // from deleting this setup's download and database as leftovers.
-        let setup_file = lock_file(&self.dir)?;
+        let setup_file = lock_file(&self.work)?;
         setup_file.lock()?;
 
         let (zip, downloaded) = match source {
@@ -233,7 +284,7 @@ impl Pocket {
                 (path, false)
             }
             Source::Http(_) => {
-                let dest = self.dir.join(DOWNLOAD_FILE);
+                let dest = self.work.join(DOWNLOAD_FILE);
                 let body = net::open(&source, &config.headers, Timeout::Download)?;
                 setup::download(body, &dest, &canceled, |bytes, total_bytes| {
                     listener.on_progress(SetupProgress::Downloading { bytes, total_bytes });
@@ -241,18 +292,24 @@ impl Pocket {
                 (dest, true)
             }
         };
-        let imported = setup::import(&zip, &self.dir.join(DB_FILE), &canceled, |fraction| {
+        // Built in the work directory, then moved whole into the shared one.
+        let built = self.work.join(DB_FILE);
+        let imported = setup::import(&zip, &built, &canceled, |fraction| {
             listener.on_progress(SetupProgress::Building { fraction });
         });
         if downloaded {
             let _ = std::fs::remove_file(&zip);
         }
         let meta = imported?;
+        let installed = self.shared.join(DB_FILE);
+        if built != installed {
+            move_file(&built, &installed)?;
+        }
         listener.on_progress(SetupProgress::Built { stops: meta.stops });
         // From here the new schedule is in place: finish setting it up even
         // if canceled, so the saved links always match the schedule. Queries
         // keep the previous schedule and links until both are swapped below.
-        let db = FeedDb::open(&self.dir.join(DB_FILE))?;
+        let db = FeedDb::open(&installed)?;
         // Save the new links before the real-time check (up to 20 s), so an
         // app killed during it doesn't relaunch with the new schedule and
         // the previous agency's links.
@@ -262,7 +319,7 @@ impl Pocket {
             last_realtime: None,
             source_hash: source_hash.clone(),
         }
-        .save(&self.dir)?;
+        .save(&self.shared)?;
 
         listener.on_progress(SetupProgress::CheckingRealtime);
         let status = match &config.trip_updates_url {
@@ -297,7 +354,7 @@ impl Pocket {
         // The new links are already saved; failing to add the real-time
         // check to them mustn't leave the previous schedule in memory and
         // the new one on disk.
-        let _ = state.save(&self.dir);
+        let _ = state.save(&self.shared);
         {
             let mut db_slot = lock(&self.db);
             *db_slot = Some(db);
@@ -335,7 +392,11 @@ impl Pocket {
             imported_at: meta.imported_at,
             stop_count: meta.stops,
             route_count: meta.routes,
-            storage_bytes: dir_size(&self.dir),
+            storage_bytes: if self.work == self.shared {
+                dir_size(&self.shared)
+            } else {
+                dir_size(&self.shared) + dir_size(&self.work)
+            },
             last_realtime,
         })
     }
@@ -445,9 +506,12 @@ impl Pocket {
         })
     }
 
-    /// Deletes everything (Change Agency): cancels any setup, then empties
-    /// the data directory. Afterwards the app isn't set up.
+    /// Deletes everything (Change Agency): cancels any setup, then deletes
+    /// the schedule, the links, and setup's files. Afterwards the app isn't
+    /// set up. The directories stay, as does anything else in them (another
+    /// process's files mustn't fail it).
     pub fn reset(&self) -> Result<(), PocketError> {
+        self.check_writable()?;
         self.cancel_setup();
         let _one_at_a_time = lock(&self.setup_lock);
         // Both at once (db before state, as everywhere), and held until the
@@ -458,16 +522,54 @@ impl Pocket {
         *state = None;
         *db = None;
         lock(&self.realtime).clear();
-        match std::fs::remove_dir_all(&self.dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
+        // The links first: without them, a reader isn't set up.
+        let shared = [
+            State::tmp_path(&self.shared),
+            State::path(&self.shared),
+            self.shared.join(DB_FILE),
+        ];
+        for file in shared
+            .into_iter()
+            .chain(work_files(&self.work, &self.shared))
+        {
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
         }
-        std::fs::create_dir_all(&self.dir)?;
         Ok(())
     }
 }
 
 impl Pocket {
+    /// A `Pocket` on these directories, with the schedule and links in
+    /// `shared` if set up.
+    fn open(work: PathBuf, shared: PathBuf, writable: bool) -> Arc<Pocket> {
+        let state = State::load(&shared);
+        let db = state.as_ref().and_then(|s| open_db(&shared, s));
+        Arc::new(Pocket {
+            work,
+            shared,
+            writable,
+            db: Mutex::new(db),
+            state: Mutex::new(state),
+            setup_lock: Mutex::new(()),
+            cancels: AtomicU64::new(0),
+            realtime: Mutex::default(),
+        })
+    }
+
+    /// Fails for a [`reader`](Self::reader).
+    fn check_writable(&self) -> Result<(), PocketError> {
+        if self.writable {
+            Ok(())
+        } else {
+            Err(PocketError::Storage {
+                detail: "this copy of the schedule is read-only".into(),
+            })
+        }
+    }
+
     /// Runs `f` on the open database, or fails with
     /// [`PocketError::NotSetUp`].
     fn with_db<T>(
@@ -482,7 +584,14 @@ impl Pocket {
             // next launch. The links' file is protected the same way.
             let mut state = lock(&self.state);
             self.reload_state(&mut state);
-            *db = state.as_ref().and_then(|s| open_db(&self.dir, s));
+            *db = state.as_ref().and_then(|s| open_db(&self.shared, s));
+            // A reader may have read the links and the database either side
+            // of the app's setup replacing them, so they don't match: read
+            // the links again (setup saves them right after the database).
+            if db.is_none() && !self.writable && state.is_some() {
+                *state = State::load(&self.shared);
+                *db = state.as_ref().and_then(|s| open_db(&self.shared, s));
+            }
         }
         f(db.as_ref().ok_or(PocketError::NotSetUp)?)
     }
@@ -491,7 +600,7 @@ impl Pocket {
     /// unreadable at launch (protected until the phone is first unlocked).
     fn reload_state(&self, state: &mut Option<State>) {
         if state.is_none() {
-            *state = State::load(&self.dir);
+            *state = State::load(&self.shared);
         }
     }
 
@@ -586,6 +695,40 @@ fn open_db(dir: &std::path::Path, state: &State) -> Option<FeedDb> {
             .as_ref()
             .is_none_or(|hash| *hash == db.meta().source_hash)
     })
+}
+
+/// Setup's files, all gone once a setup finishes: the download, the
+/// database being built, and (when `work` isn't `shared`, where it would be
+/// the installed one) the built database not yet moved, and its copy into
+/// `shared` under way.
+fn work_files(work: &Path, shared: &Path) -> Vec<PathBuf> {
+    let mut files = vec![work.join(DOWNLOAD_FILE), work.join(IMPORTING_FILE)];
+    if work != shared {
+        files.push(work.join(DB_FILE));
+        files.push(shared.join(COPYING_FILE));
+        // Left by an install from before the directories were split.
+        files.push(State::tmp_path(work));
+    }
+    files
+}
+
+/// Moves `from` over `to` whole: a rename, or if they're on different
+/// volumes, a synced copy renamed into place.
+fn move_file(from: &Path, to: &Path) -> Result<(), PocketError> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    let tmp = to.with_file_name(COPYING_FILE);
+    let copied = (|| {
+        std::fs::copy(from, &tmp)?;
+        std::fs::File::open(&tmp)?.sync_all()?;
+        std::fs::rename(&tmp, to)
+    })();
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let _ = std::fs::remove_file(from);
+    Ok(copied?)
 }
 
 /// `dir`'s setup lock file, created if missing.

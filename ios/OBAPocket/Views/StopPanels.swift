@@ -88,6 +88,19 @@ struct MyStopsPanel: View {
                 }
             }
             if map.sheetExpanded {
+                if !map.board.isEmpty {
+                    Label {
+                        Text("Your first stop is also a Home Screen widget.",
+                             comment: "My Stops: the first saved stop can be added to the Home Screen as a widget.")
+                    } icon: {
+                        Image(systemName: "apps.iphone")
+                            .accessibilityHidden(true)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                }
                 WantMoreLink(action: wantMore) {
                     Text("Want trip planning, live bus maps and alerts? \(WantMoreLink.link)",
                          comment: "My Stops: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
@@ -133,7 +146,7 @@ private struct BoardCard: View {
 
             if rows.isEmpty {
                 Divider()
-                Text(MapModel.noBuses)
+                Text(ArrivalWindow.noBuses)
                     .font(.subheadline)
                     .foregroundStyle(Color.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -208,7 +221,7 @@ struct SelectedStopPanel: View {
                         } else if map.selectedRows == nil {
                             Text("Finding the next buses…", comment: "The selected stop, while its arrivals load.")
                         } else {
-                            Text(MapModel.noBuses)
+                            Text(ArrivalWindow.noBuses)
                         }
                     }
                         .font(.subheadline)

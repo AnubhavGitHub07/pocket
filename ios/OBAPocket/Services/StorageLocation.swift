@@ -1,25 +1,89 @@
 import Foundation
 
-/// Where the app keeps its data. The one place that decides it: PR 4 moves
-/// both to an App Group container shared with the widget.
+/// Where the app and its widget keep their data: the one place that decides.
+///
+/// - Application Support/Pocket, the app's own: setup's working files (the
+///   download, the database while it's built, `setup.lock`).
+/// - Pocket in the App Group container, shared with the widget: only the
+///   finished schedule (`feed.sqlite`) and its links (`state.json`), each
+///   replaced whole. Nothing there is ever locked, since iOS kills a
+///   suspended app that holds a lock in a shared container (0xdead10cc).
+/// - Saved stops: the App Group's defaults.
 enum StorageLocation {
-    /// `Pocket`'s directory: the schedule database and feed links. Its own
-    /// directory, since `Pocket.reset()` empties it.
-    static func pocketDataDirectory() throws -> URL {
+    static let appGroup = "group.org.onebusaway.pocket"
+
+    /// The shared Pocket directory, or nil if the App Group isn't available
+    /// (a build without the entitlement). Not created: the widget only
+    /// reads it.
+    static var sharedPocketDirectory: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
+            .appending(path: "Pocket", directoryHint: .isDirectory)
+    }
+
+    /// The app's two directories for `Pocket`, created, with an install
+    /// from before the widget moved into them.
+    static func pocketDirectories() throws -> (work: URL, shared: URL) {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true
         )
-        let dir = support.appending(path: "Pocket", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        // The database can be rebuilt from the feed: keep it out of backups.
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        var marked = dir
-        try? marked.setResourceValues(values)
-        return dir
+        let work = support.appending(path: "Pocket", directoryHint: .isDirectory)
+        // Without the App Group the widget can't see the schedule, but the
+        // app still works.
+        let shared = sharedPocketDirectory ?? work
+        for dir in [work, shared] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            // The database can be rebuilt from the feed: keep it out of backups.
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var marked = dir
+            try? marked.setResourceValues(values)
+        }
+        if shared != work {
+            // Retried at the next launch: a failure mustn't keep the app
+            // from opening.
+            try? migrateLegacyInstall(work: work, shared: shared)
+        }
+        return (work, shared)
     }
 
-    /// Where saved stops live.
-    static var savedStopsDefaults: UserDefaults { .standard }
+    /// Moves the schedule and links of an install from before the widget
+    /// (both in `work`) into `shared`, the database first: the links are
+    /// what make it set up. Safe to run again after being interrupted, and
+    /// at every launch. Call before opening `Pocket`, so nothing is using
+    /// the files; the widget never writes them.
+    static func migrateLegacyInstall(work: URL, shared: URL) throws {
+        let fm = FileManager.default
+        let oldLinks = work.appending(path: "state.json")
+        // A database in `work` without links is a newer setup's, built but
+        // not yet moved: the core clears it.
+        guard fm.fileExists(atPath: oldLinks.path(percentEncoded: false)) else { return }
+        let oldDB = work.appending(path: "feed.sqlite")
+        let newLinks = shared.appending(path: "state.json")
+        if fm.fileExists(atPath: newLinks.path(percentEncoded: false)) {
+            // Already set up in the new place: these are stale copies.
+            try? fm.removeItem(at: oldDB)
+            try fm.removeItem(at: oldLinks)
+            return
+        }
+        if fm.fileExists(atPath: oldDB.path(percentEncoded: false)) {
+            let newDB = shared.appending(path: "feed.sqlite")
+            try? fm.removeItem(at: newDB)
+            try fm.moveItem(at: oldDB, to: newDB)
+        }
+        try fm.moveItem(at: oldLinks, to: newLinks)
+    }
+
+    /// Where saved stops live: the App Group's defaults, with any saved
+    /// before the widget moved there.
+    static var savedStopsDefaults: UserDefaults {
+        let shared = sharedDefaults
+        if shared != .standard { SavedStops.migrate(from: .standard, to: shared) }
+        return shared
+    }
+
+    /// The App Group's defaults, as the widget reads them (no migrating).
+    static var sharedDefaults: UserDefaults {
+        UserDefaults(suiteName: appGroup) ?? .standard
+    }
 }

@@ -37,6 +37,25 @@ struct SavedStopsTests {
         #expect(relaunched.ids == ["431"])
     }
 
+    @Test func tellsTheWidgetWhenTheListChanges() {
+        var changes = 0
+        let saved = SavedStops(defaults: defaults) { changes += 1 }
+        saved.toggle("431")
+        saved.toggle("575")
+        saved.toggle("431")
+        #expect(changes == 3)
+        saved.removeAll()
+        #expect(changes == 4)
+        #expect(SavedStops.ids(in: defaults).isEmpty)
+    }
+
+    @Test func theWidgetReadsTheSameList() {
+        let saved = SavedStops(defaults: defaults)
+        saved.toggle("431")
+        saved.toggle("575")
+        #expect(SavedStops.ids(in: defaults) == ["431", "575"])
+    }
+
     @Test func removeAllForgetsEverything() {
         let saved = SavedStops(defaults: defaults)
         saved.toggle("431")

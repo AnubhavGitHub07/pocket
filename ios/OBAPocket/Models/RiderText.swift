@@ -53,6 +53,11 @@ extension RiderProblem {
                 "“\(url)” isn’t a web address. Links start with https://.",
                 comment: "The variable is the text the rider entered as a link."
             ))
+        case let .invalidHeader(name):
+            locale.text(Words(
+                "The header “\(name)” can’t be sent. Check its name and value for spaces or line breaks.",
+                comment: "A custom header in Your Agency’s Feeds has characters it can’t have. The variable is the header’s name, as the rider typed it."
+            ))
         case .notAGTFSZip:
             locale.text("That link didn’t download a GTFS schedule. Check that it points to the agency’s GTFS .zip file.")
         case let .badSchedule(detail):

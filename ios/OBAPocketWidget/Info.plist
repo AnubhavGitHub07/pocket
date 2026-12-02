@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged with the keys project.yml generates (GENERATE_INFOPLIST_FILE).
+     CFBundleLocalizations matches the app's (OBAPocket/Support/Info.plist). -->
+<plist version="1.0">
+<dict>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.widgetkit-extension</string>
+	</dict>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>am</string>
+		<string>ar</string>
+		<string>es</string>
+		<string>fa</string>
+		<string>fil</string>
+		<string>fr</string>
+		<string>hi</string>
+		<string>ht</string>
+		<string>ja</string>
+		<string>km</string>
+		<string>ko</string>
+		<string>lo</string>
+		<string>om</string>
+		<string>pa</string>
+		<string>pl</string>
+		<string>pt</string>
+		<string>ru</string>
+		<string>sm</string>
+		<string>so</string>
+		<string>ti</string>
+		<string>uk</string>
+		<string>vi</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+	</array>
+</dict>
+</plist>
