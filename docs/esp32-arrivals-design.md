@@ -46,7 +46,7 @@ The mobile apps' stop UI and the **`arrivals-and-departures-for-stop`** endpoint
 | PSRAM | Optional but strongly preferred (4–8 MB), used for large buffers and RT decoding |
 | Flash | 4 MB (firmware, config, small state) |
 | Storage | microSD card (e.g., 32 GB), SDMMC mode preferred over SPI for throughput |
-| Display | Built: Adafruit's 2.13" tricolor e-ink FeatherWing (250×122, SSD1680), on the SPI bus it shares with the microSD card. See §10.1 |
+| Display | Built: Adafruit's 2.13" tricolor e-ink FeatherWing (250×122, SSD1680), on the SPI bus it shares with the microSD card (§10.1); and a 16×2 I²C character LCD on a Freenove ESP32-WROVER (§10.2) |
 | Network | Wi-Fi |
 
 Storage capacity is not a constraint with the SD card. The constraints are RAM and processing time.
@@ -342,6 +342,18 @@ The first display is Adafruit's 2.13" HD tricolor eInk FeatherWing on an ESP32 F
 - **Same drawing everywhere.** `oba-pocket-core`'s `screen` feature (no_std; embedded-graphics + u8g2 bitmap fonts) draws the frame straight into the SSD1680's two RAM planes. The firmware sends those bytes; `oba-pocket screen out.png` renders the same frame on a desktop for previews.
 - **Stop titles.** Stops on opposite sides of a street often share a GTFS name, so a stop's config can set a `title`, which replaces the name in the index.
 
+### 10.2 The 16×2 character LCD
+
+The second display is a 1602 character LCD (HD44780 behind a PCF8574 I²C expander) on a Freenove ESP32-WROVER, picked with the firmware's `wrover-lcd` feature. Its rules differ from e-ink's:
+
+- **It redraws instantly,** so it counts down **minutes** (`3m`, `now`) like the OneBusAway apps, recomputed each time a screen is shown, not only when a poll lands.
+- **A route per screen.** The top row holds the stop's name (or `title`), cut to 16 characters. The bottom row holds one route and as many of its next times as fit: `C  6m 14m 24m`. Screens step every 3 s through each stop's routes (in order of their next bus), then the next stop. Destinations don't fit; at most stops a route goes one way, and a `title` like "SLU northbound" carries the direction. Long route names shorten to their first word (`C Line` → `C`). `~` marks a headway estimate; `canc` and `skip` mark canceled and skipped stops. No color, so lateness isn't flagged; the minutes already reflect it.
+- **Its own thread.** A poll can spend ~20 s downloading, so the LCD rotates on a separate thread that reads the latest arrivals from a mutex. Before the first poll it shows what the board is doing (joining Wi-Fi, setting the clock).
+- **ASCII only.** The LCD's ROM is ASCII plus Japanese katakana. `~` (an arrow in ROM) is a custom glyph; other characters outside ASCII show as `?` (issue #25 covers the e-ink side).
+- **5 V.** The module needs 5 V and pulls SDA and SCL up to it, while the ESP32's pins are 3.3 V. A BSS138 level shifter between them is the safe wiring.
+
+`oba-pocket-core`'s `lcd` module lays out the screens (no_std, no feature needed); the firmware only sends characters.
+
 ---
 
 ## 11. Performance expectations
@@ -385,7 +397,7 @@ These are estimates to validate early with a real King County Metro bundle.
 
 1. **`oba-pocket-core` + `oba-pocket-cli` on a laptop:** streaming GTFS indexer + arrivals engine + RT matching, validated against a live OBA server for a Seattle stop. Build the core as no_std + alloc from day one.
 2. **Port to ESP32 std mode:** SD card, Wi-Fi, SNTP, index load, RT polling; print arrivals to serial.
-3. **Display:** render the arrivals list. *Done for the tricolor e-ink FeatherWing (§10.1).*
+3. **Display:** render the arrivals list. *Done for the tricolor e-ink FeatherWing (§10.1) and a 16×2 character LCD (§10.2).*
 4. **On-device static rebuild:** download/unzip/index a full King County Metro bundle on the device; measure time.
 5. **Polish:** captive portal, OTA, error states, enclosure.
 6. **Parity harness:** automated comparison against OBA across several stops and times of day.

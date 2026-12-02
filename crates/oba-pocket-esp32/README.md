@@ -1,7 +1,7 @@
 # oba-pocket-esp32
 
 OneBusAway Pocket on an ESP32: arrivals for your stops on a tricolor e-ink
-display, straight from the agency's GTFS-RT feeds. This is milestones 2 and 3
+display or a 16×2 character LCD, straight from the agency's GTFS-RT feeds. This is milestones 2 and 3
 of the [ESP32 design doc](../../docs/esp32-arrivals-design.md): SD card,
 Wi-Fi, SNTP, index load, real-time polling, and the display.
 
@@ -9,6 +9,15 @@ It runs on ESP-IDF (std) and builds with Espressif's Xtensa Rust fork, so it
 sits outside the Cargo workspace.
 
 ## Hardware
+
+Two boards are supported. Pick one with a Cargo feature:
+
+| Feature | Board | Display | Index from |
+|---|---|---|---|
+| `feather-eink` (default) | Adafruit ESP32 Feather V2 | 2.13" tricolor e-ink FeatherWing | microSD card |
+| `wrover-lcd` | Freenove ESP32-WROVER | 16×2 I²C character LCD ("1602 IIC") | the firmware |
+
+### Feather V2 + e-ink FeatherWing
 
 - [Adafruit ESP32 Feather V2](https://www.adafruit.com/product/5400)
   (ESP32-PICO-V3-02, 8 MB flash, 2 MB PSRAM)
@@ -31,10 +40,39 @@ command and waits a fixed ~15 s per refresh instead of polling BUSY. Note the
 panel's RAM offset is 0, not Adafruit_EPD's 1, which draws everything 8 px
 low on this panel.
 
+### Freenove ESP32-WROVER + 16×2 LCD
+
+The LCD module (an HD44780 behind a PCF8574 I²C expander, usually at address
+0x27 or 0x3F; the firmware finds it) takes four jumper wires. On Freenove's
+GPIO extension board, they all go on the left side:
+
+| LCD pin | Board pin |
+|---|---|
+| GND | GND |
+| VDD | 5V |
+| SDA | GPIO 13 |
+| SCL | GPIO 14 |
+
+GPIO 13 and 14 keep clear of the camera connector (which uses 21 and 22, the
+usual I²C pins), the PSRAM (16, 17) and the strapping pins.
+
+The module needs 5 V (its contrast is poor at 3.3 V) and pulls SDA and SCL up
+to 5 V, but the ESP32's pins are 3.3 V. Put a BSS138 I²C level shifter
+between them: LV to 3V3, HV to 5V, GND to both, and SDA and SCL through it.
+Wired straight, the backpack's pull-ups push about 0.3 mA into the ESP32's
+clamp diodes. That usually works, and Freenove's own tutorial does it, but
+it's out of spec.
+
+The WROVER has no SD slot, so it loads the index built into the firmware.
+The `lcdprobe` binary looks for the LCD on the I²C bus (listing whatever else
+answers if it isn't found) and writes a test line, to check the wiring.
+
 The `sdprobe` binary helps on other boards: it tries the common SDMMC and SPI
 pin sets and reports which one mounts a card.
 
-## The display
+## The displays
+
+### E-ink
 
 The panel shows each stop's name (or its `title` from `pocket.toml`) and
 stop ID in a black bar, then its next buses: route, headsign, and clock time.
@@ -55,8 +93,29 @@ copyright and permission notice to ship with the firmware: see
 
 To preview the board on a desktop, `oba-pocket screen board.png` (from the
 repo root) draws it from live data with the same code, scaled up 3×.
-`FLIP_DISPLAY` in `src/main.rs` turns the image 180° for an upside-down
+`FLIP_DISPLAY` in `src/board_feather.rs` turns the image 180° for an upside-down
 mount.
+
+### LCD
+
+The top row shows the stop's name (or its `title`), cut to 16 characters.
+The bottom row shows a route and as many of its next times as fit. The
+screen steps every 3 s through each stop's routes, soonest first, then the
+next stop:
+
+```
+South Lake Union
+C  6m 14m 24m
+```
+
+There's no room for destinations, so give stops a `title` that says the
+direction (say, "SLU northbound") when it matters. Times count down in
+minutes (`now` when it's due), recomputed each time a screen is shown. `~`
+marks a headway estimate; `canc` and `skip` mark a canceled trip and a
+skipped stop. Route names longer than 4 characters shorten to their first
+word (`C Line` shows as `C`). The LCD rotates on its own thread, so it keeps
+counting through a poll's download, and the serial log prints its screens
+after each poll. Characters outside ASCII show as `?`.
 
 ## Setup
 
@@ -73,9 +132,10 @@ compiles ESP-IDF v5.5.5, which takes several minutes.
    stops): `mise run index`. This writes `index.obax`, which is compiled in.
 2. `cp cfg.example.toml cfg.toml` and fill in your Wi-Fi. `cfg.toml` is
    compiled in and git-ignored.
-3. `mise run flash` builds, flashes, and opens the serial monitor.
+3. `mise run flash` builds, flashes, and opens the serial monitor. For the
+   WROVER and LCD, `mise run flash-lcd`.
 
-On first boot (and after reflashing with a different index), the device installs
+On the Feather, on first boot (and after reflashing with a different index), the device installs
 the index on the SD card at `/sdcard/pocket/index.obax`, then loads it from
 there, decoding as it reads. Building the index on the device from the GTFS
 zip is milestone 4.

@@ -43,7 +43,7 @@ The static GTFS zip is cached for 24 hours, and the schedule index built from it
 |---|---|
 | [`oba-pocket-core`](crates/oba-pocket-core) | `no_std` + `alloc`. Streaming GTFS CSV reader, filtered schedule index, GTFS-RT decoder, arrivals engine. No I/O; platforms supply bytes and the time. |
 | [`oba-pocket-cli`](crates/oba-pocket-cli) | The `oba-pocket` binary: config, HTTP + cache, reading GTFS from the zip, a text board. |
-| [`oba-pocket-esp32`](crates/oba-pocket-esp32) | Firmware for an ESP32 Feather V2 with a tricolor e-ink FeatherWing. Outside the workspace (Xtensa toolchain). |
+| [`oba-pocket-esp32`](crates/oba-pocket-esp32) | Firmware for an ESP32 Feather V2 with a tricolor e-ink FeatherWing, or a Freenove ESP32-WROVER with a 16×2 character LCD. Outside the workspace (Xtensa toolchain). |
 
 The core's arrivals logic follows OneBusAway's `arrivals-and-departures-for-stop`: OneBusAway's 5/35-minute window, service days anchored at noon minus 12 h (so DST works), trips past 24:00, `calendar_dates` exceptions, matching trip updates by (trip ID, start date), predictions at the stop or carried forward from an earlier stop, untimed stops interpolated by distance, `frequencies.txt` trips (exact instances matched by `start_time`; headway-based windows listed once, "every N min", like OneBusAway), canceled trips, skipped stops, `NO_DATA`, and stale-prediction cutoffs. It is checked against the production Puget Sound OneBusAway server by `oba-pocket parity`.
 
