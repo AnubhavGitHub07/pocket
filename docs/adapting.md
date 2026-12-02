@@ -76,8 +76,7 @@ Headsigns drop out when a row is too narrow for them.
   `oba-pocket lcd --size 20x4` shows. The firmware driver (`src/lcd.rs`) is
   still written for 2 rows. Set its `SIZE` (e.g. `Geometry::LCD_2004`), and set `ROW_START` to
   your module's row addresses: `0x00, 0x40, 0x14, 0x54` for 20×4, or
-  `0x00, 0x40, 0x10, 0x50` for 16×4. Then make `show` and `cells` take
-  `ROWS` rows. We haven't run this on hardware yet, so please report back.
+  `0x00, 0x40, 0x10, 0x50` for 16×4. The rest follows `SIZE`. We haven't run this on hardware yet, so please report back.
 
 ### B. A pixel display with an embedded-graphics driver
 

@@ -87,7 +87,10 @@ fn run(mut lcd: lcd::Lcd<'static>, content: &Mutex<Content>) {
             std::thread::sleep(wait);
             continue;
         }
-        match lcd.show([&rows[0], &rows[1]]) {
+        // As many rows as the driver has (`lcd::SIZE`), blank past the end.
+        match lcd.show(std::array::from_fn(|i| {
+            rows.get(i).map_or("", String::as_str)
+        })) {
             Ok(()) => failing = false,
             Err(e) if !failing => {
                 warn!("LCD: {e:#}");

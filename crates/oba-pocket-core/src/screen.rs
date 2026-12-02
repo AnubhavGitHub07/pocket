@@ -625,9 +625,18 @@ impl Board {
                     break;
                 }
                 let time_font = if r.live { &l.bold } else { &l.regular };
-                let route = fit(&l.bold, &r.route, route_w);
-                pen.text(&l.bold, &route, l.margin, baseline(y), Role::Ink, false)?;
                 let time_w = width(time_font, &r.time);
+                let pad = 2;
+                let box_pad = if r.alert && l.alert == AlertStyle::Inverse {
+                    pad
+                } else {
+                    0
+                };
+                // On a narrow display the time (and its alert box) keeps
+                // its room; the route is cut rather than drawn under it.
+                let route_room = route_w.min(right - time_w - box_pad - l.gap - l.margin);
+                let route = fit(&l.bold, &r.route, route_room);
+                pen.text(&l.bold, &route, l.margin, baseline(y), Role::Ink, false)?;
                 let head_x = l.margin + route_w + l.gap;
                 let head_w = right - time_w - l.gap - head_x;
                 if head_w >= l.min_headsign_w {
@@ -638,9 +647,9 @@ impl Board {
                     (false, _) => Role::Ink,
                     (true, AlertStyle::Color) => Role::Alert,
                     (true, AlertStyle::Inverse) => {
-                        let pad = 2;
                         let box_w = (time_w + 2 * pad).max(0) as u32;
-                        pen.fill(right + pad - box_w as i32, y, box_w, l.row_h - 1, Role::Ink)?;
+                        let box_h = l.row_h.saturating_sub(1);
+                        pen.fill(right + pad - box_w as i32, y, box_w, box_h, Role::Ink)?;
                         Role::Paper
                     }
                 };
@@ -1102,6 +1111,30 @@ mod tests {
                 below(&footer),
                 "{w}x{h}: drawing over the footer"
             );
+        }
+    }
+
+    #[test]
+    fn a_narrow_display_cuts_the_route_rather_than_drawing_under_the_time() {
+        let mut panel = Panel::new(Size::new(64, 32), TimeStyle::Countdown);
+        panel.layout.alert = AlertStyle::Inverse;
+        let draw = |route: &str| {
+            let a = [arrival(route, "x", 10, Some(200))];
+            let b = Board::new(&[("S", "1", &a[..])], NOW, Los_Angeles, 35, &panel);
+            let mut c = Canvas::new(64, 32);
+            let Ok(()) = b.draw_on(&mut c, &panel, NOW);
+            c
+        };
+        let (long, short) = (draw("C Line 1111"), draw("7"));
+        // The late time's box, the gap before it, and everything right of
+        // it are the same whatever the route.
+        let row = (Layout::SMALL.title_h + Layout::SMALL.title_gap) as i32;
+        let time_w = width(&Layout::SMALL.regular, "13 min");
+        let box_x = 64 - Layout::SMALL.margin - time_w - 2;
+        for y in row..row + Layout::SMALL.row_h as i32 {
+            for x in box_x - Layout::SMALL.gap..64 {
+                assert_eq!(long.get(x, y), short.get(x, y), "({x}, {y})");
+            }
         }
     }
 
