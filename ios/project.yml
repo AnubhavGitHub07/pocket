@@ -131,3 +131,8 @@ schemes:
       targets:
         - OBAPocketTests
         - OBAPocketUITests
+      environmentVariables:
+        # `xcodebuild test ... WIDGET_SCREENSHOTS=/some/dir` turns on
+        # WidgetScreenshotTests (the app-hosted tests don't see
+        # TEST_RUNNER_ variables).
+        WIDGET_SCREENSHOTS: $(WIDGET_SCREENSHOTS)

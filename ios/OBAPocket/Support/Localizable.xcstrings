@@ -6604,13 +6604,13 @@
         "am" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "እስከ %@ ድረስ"
+            "value" : "በ%@ የተዘመነ"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "حتى %@"
+            "value" : "آخر تحديث %@"
           }
         },
         "en" : {
@@ -6628,7 +6628,7 @@
         "fa" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "تا %@"
+            "value" : "به‌روزرسانی %@"
           }
         },
         "fil" : {
@@ -6646,7 +6646,7 @@
         "hi" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "%@ तक"
+            "value" : "%@ पर अपडेट किया गया"
           }
         },
         "ht" : {
@@ -6676,19 +6676,19 @@
         "lo" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "ຮອດ %@"
+            "value" : "ອັບເດດເວລາ %@"
           }
         },
         "om" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Hanga %@tti"
+            "value" : "Sa'aatii %@tti haaromfame"
           }
         },
         "pa" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "%@ ਤੱਕ"
+            "value" : "%@ ਵਜੇ ਅੱਪਡੇਟ ਕੀਤਾ"
           }
         },
         "pl" : {
@@ -6712,19 +6712,19 @@
         "sm" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "E oʻo i le %@"
+            "value" : "Faʻafouina i le %@"
           }
         },
         "so" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Ilaa %@"
+            "value" : "La cusbooneysiiyay %@"
           }
         },
         "ti" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "ክሳብ %@"
+            "value" : "ኣብ %@ ዝተሓደሰ"
           }
         },
         "uk" : {

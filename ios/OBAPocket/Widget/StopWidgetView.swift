@@ -9,7 +9,11 @@ struct StopWidgetView: View {
     let family: WidgetFamily
 
     var body: some View {
-        content.widgetURL(entry.content.url)
+        content
+            // Past this, the small size can't fit a stop and its next bus;
+            // the Lock Screen sizes grow further, dropping lines to fit.
+            .dynamicTypeSize(...(family.isAccessory ? .accessibility3 : .xxxLarge))
+            .widgetURL(entry.content.url)
     }
 
     @ViewBuilder private var content: some View {
@@ -38,6 +42,12 @@ struct StopWidgetView: View {
         case .unavailable, .board:
             String(localized: "Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load.")
         }
+    }
+}
+
+private extension WidgetFamily {
+    var isAccessory: Bool {
+        self == .accessoryRectangular || self == .accessoryInline || self == .accessoryCircular
     }
 }
 
@@ -92,19 +102,36 @@ private struct SmallBoard: View {
             asOfText(board)
                 .font(.caption2)
                 .foregroundStyle(Color.secondaryText)
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .combine)
     }
 
+    private func badge(_ row: ArrivalRow) -> some View {
+        RouteBadge(route: row.route, colors: row.badge, compact: true)
+    }
+
+    private func minutes(_ row: ArrivalRow) -> some View {
+        MinutesText(row: row, numberFont: .title.weight(.semibold), unitFont: .caption.weight(.medium))
+    }
+
     private func buses(_ first: ArrivalRow, _ next: [ArrivalRow]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .center, spacing: 6) {
-                    RouteBadge(route: first.route, colors: first.badge, compact: true)
-                    Spacer(minLength: 0)
-                    MinutesText(row: first, numberFont: .title.weight(.semibold), unitFont: .caption.weight(.medium))
+                // The minutes go under the badge when both won't fit on a
+                // line (long words for "min", large text).
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 6) {
+                        badge(first).fixedSize()
+                        Spacer(minLength: 0)
+                        minutes(first)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        badge(first)
+                        minutes(first)
+                    }
                 }
                 Text(first.status)
                     .font(.caption2.weight(.medium))
@@ -194,6 +221,17 @@ private struct RectangularBoard: View {
     let board: StopWidgetBoard
 
     var body: some View {
+        // At large text sizes, the headsign and then the time give way.
+        ViewThatFits(in: .vertical) {
+            lines(headsign: true, asOf: true)
+            lines(headsign: false, asOf: true)
+            lines(headsign: false, asOf: false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func lines(headsign: Bool, asOf: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let first = split(board.rows)?.first {
                 HStack(spacing: 4) {
@@ -206,19 +244,20 @@ private struct RectangularBoard: View {
                 .font(.headline)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(first.accessibilityLabel)
-                Text(verbatim: first.headsign)
-                    .font(.caption)
-                    .accessibilityHidden(true)
+                if headsign {
+                    Text(verbatim: first.headsign)
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                }
             } else {
                 StopTitle(title: board.title, font: .headline)
-                noBusesText.font(.caption)
+                if headsign { noBusesText.font(.caption) }
             }
-            asOfText(board)
-                .font(.caption2)
+            if asOf {
+                asOfText(board).font(.caption2)
+            }
         }
         .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -242,18 +281,32 @@ private struct WidgetMessage: View {
     let compact: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 2 : 6) {
-            if !compact {
-                Image(systemName: "bus.fill")
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
-            }
-            Text(text)
-                .font(compact ? .caption : .footnote.weight(.medium))
-                .minimumScaleFactor(0.8)
-            Spacer(minLength: 0)
+        // The bus gives way to the words at large text sizes.
+        ViewThatFits(in: .vertical) {
+            message(bus: !compact)
+            message(bus: false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func message(bus: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if bus {
+                Image(systemName: "bus.fill")
+                    .font(.title2)
+                    .foregroundStyle(Color(Palette.accent))
+                    .accessibilityHidden(true)
+            }
+            if compact {
+                // The Lock Screen size is short: shrink rather than clip.
+                Text(text)
+                    .font(.caption)
+                    .minimumScaleFactor(0.5)
+            } else {
+                Text(text)
+                    .font(.footnote.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

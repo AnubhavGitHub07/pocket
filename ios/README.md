@@ -60,10 +60,44 @@ The app opens on Welcome until an agency is set up, then on the stop map.
   actor; the tests use a fake.
 - `Services/SavedStops.swift`: My Stops, as ordered stop IDs in
   `UserDefaults`.
-- `Services/StorageLocation.swift`: where both live. `Pocket` gets
-  `Application Support/Pocket`, and saved stops the standard defaults; the
-  widget will need both in an App Group container, which is a change to this
-  one file.
+- `Services/StorageLocation.swift`: where both live, shared with the widget
+  through the App Group `group.org.onebusaway.pocket`:
+  - `Application Support/Pocket` (the app's own): setup's lock and its
+    working files (the download, the half-built schedule).
+  - `<App Group>/Pocket`: only the finished `feed.sqlite` and `state.json`,
+    which setup moves in when it's done. The widget opens them read-only and
+    takes no locks, so iOS never kills the app for holding a lock in a
+    shared container while suspended.
+  - Saved stops: the App Group's `UserDefaults` suite.
+
+  Installs from before the widget kept everything in
+  `Application Support/Pocket` and the standard defaults; the first launch
+  moves the schedule and saved stops across, once.
+
+### The widget
+
+`OBAPocketWidget` (a WidgetKit extension) shows a saved stop's next buses:
+small and medium on the Home Screen, rectangular and inline on the Lock
+Screen. It shows the first saved stop unless the rider picks another (Edit
+Widget, `ChooseStopIntent`), and always says when its times are from.
+Tapping it opens the app at that stop (`obapocket://stop?id=…`, in
+`Widget/PocketLink.swift`).
+
+Its timeline, views and link are in `OBAPocket/Widget`, compiled into both
+targets so the app's tests cover them. Each timeline reads the shared
+schedule with `Pocket.reader(sharedDir:)` and lays out a minute-by-minute
+countdown for the next half hour; the app asks for new timelines whenever
+saved stops change, setup finishes, Update Now runs or the agency is reset.
+
+`WidgetScreenshotTests` renders every size and state, light and dark, at
+the default and a large text size:
+
+```sh
+xcodebuild test -project OBAPocket.xcodeproj -scheme "OBA Pocket" \
+  -destination "platform=iOS Simulator,name=iPhone 17" \
+  -only-testing:OBAPocketTests/WidgetScreenshotTests \
+  -testLanguage ar WIDGET_SCREENSHOTS=/tmp/widget
+```
 
 Launch with `-demo` for made-up downtown Seattle stops and buses, with no
 network (the UI test does this).
@@ -104,6 +138,9 @@ Add `ios/OBAPocketCore` to an Xcode project as a local package and link the
 import OBAPocketCore
 
 let pocket = try Pocket(dataDir: dataDirectory.path())
+// Or, to share the schedule with an extension:
+// Pocket.withDirectories(workDir: appOnly.path(), sharedDir: appGroup.path())
+// and, in the extension, Pocket.reader(sharedDir: appGroup.path()).
 if !pocket.isSetUp() {
     _ = try pocket.setup(config: seattlePreset(), listener: progress)
 }
@@ -116,6 +153,9 @@ data directory. `setup` reports progress on the thread running it, and
 `cancelSetup()` stops it from any thread.
 
 Give `Pocket` a directory of its own (`reset()` empties it), such as one in
-Application Support, or in an App Group container so the widget can read it.
+Application Support. To share the schedule, give `withDirectories` the
+app's own directory for setup's working files and lock, and an App Group
+directory for the finished schedule; a `reader` on the App Group directory
+sees each finished setup, never writes, and takes no file locks.
 `PocketError` conforms to `LocalizedError`; its `message` is written for
 riders.
