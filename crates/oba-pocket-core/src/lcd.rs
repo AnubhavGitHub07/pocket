@@ -23,13 +23,23 @@ pub struct Geometry {
     pub cols: usize,
     /// Rows: the stop's name, then routes. At least 2 are used.
     pub rows: usize,
+    /// What the character ROM has: ASCII on the common A00 ROM.
+    pub charset: Charset,
 }
 
 impl Geometry {
     /// The common 16×2 ("1602") module.
-    pub const LCD_1602: Geometry = Geometry { cols: 16, rows: 2 };
+    pub const LCD_1602: Geometry = Geometry {
+        cols: 16,
+        rows: 2,
+        charset: Charset::Ascii,
+    };
     /// The common 20×4 ("2004") module.
-    pub const LCD_2004: Geometry = Geometry { cols: 20, rows: 4 };
+    pub const LCD_2004: Geometry = Geometry {
+        cols: 20,
+        rows: 4,
+        charset: Charset::Ascii,
+    };
 }
 
 /// One screen: [`Geometry::rows`] rows, each exactly [`Geometry::cols`]
@@ -39,9 +49,13 @@ pub type Screen = Vec<String>;
 /// Every screen in one cycle at `now`: each stop with its routes in turn,
 /// soonest first, as many per screen as there are rows under the stop's
 /// name, or with a note when nothing's coming. Never empty. Text is folded
-/// to ASCII, the LCD's character ROM.
+/// to the geometry's charset.
 pub fn screens(snapshot: &Snapshot, now: i64, geometry: Geometry) -> Vec<Screen> {
-    let Geometry { cols, rows } = geometry;
+    let Geometry {
+        cols,
+        rows,
+        charset,
+    } = geometry;
     let per_screen = rows.max(2) - 1;
     let screen = |title: &str, lines: &[String]| -> Screen {
         core::iter::once(title)
@@ -51,7 +65,7 @@ pub fn screens(snapshot: &Snapshot, now: i64, geometry: Geometry) -> Vec<Screen>
     };
     let mut out = Vec::new();
     for stop in &snapshot.stops {
-        let title = fold_title(&stop.title, &stop.stop_id, Charset::Ascii);
+        let title = fold_title(&stop.title, &stop.stop_id, charset);
         let upcoming: Vec<_> = stop.buses().filter(|b| b.minutes_away(now) >= 0).collect();
         if upcoming.is_empty() {
             let note = format!("No buses in {}m", snapshot.minutes_after);
@@ -72,7 +86,7 @@ pub fn screens(snapshot: &Snapshot, now: i64, geometry: Geometry) -> Vec<Screen>
                     .iter()
                     .filter(|b| b.route() == route)
                     .map(|b| time(b, now));
-                line(route, times, cols)
+                line(&fold(route, charset), times, cols)
             })
             .collect();
         for chunk in lines.chunks(per_screen) {
@@ -103,7 +117,7 @@ fn time(b: &impl Departure, now: i64) -> String {
 /// `C  8m 13m 23m`: the route, then as many of its times as fit whole in
 /// `cols`.
 fn line(route: &str, times: impl Iterator<Item = String>, cols: usize) -> String {
-    let route = short_route(&fold(route, Charset::Ascii));
+    let route = short_route(route);
     // A short route still lines up with two-character ones.
     let mut out = format!("{route:<2}");
     for t in times {
@@ -139,7 +153,7 @@ fn fit(s: &str, width: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display::StopSnapshot;
+    use crate::display::{KEEP_PER_ROUTE, StopSnapshot};
     use crate::{Arrival, ArrivalFrequency};
 
     const NOW: i64 = 1_796_076_000;
@@ -151,14 +165,12 @@ mod tests {
 
     /// The buses as given, departed or not, as at an earlier poll.
     fn pages(stops: &[(&str, &[Arrival<'_>])]) -> Snapshot {
-        Snapshot {
-            stops: stops
+        crate::testutil::snapshot(
+            stops
                 .iter()
-                .map(|(t, list)| StopSnapshot::new(t, "1", list, NOW - 3600))
+                .map(|(t, list)| StopSnapshot::new(t, "1", list, NOW - 3600, KEEP_PER_ROUTE))
                 .collect(),
-            tz: chrono_tz::America::Los_Angeles,
-            minutes_after: 35,
-        }
+        )
     }
 
     fn rows(p: &Snapshot, now: i64) -> Vec<String> {
@@ -242,10 +254,17 @@ mod tests {
         // A wide row fits more times.
         let many: Vec<_> = (1..8).map(|i| arrival("8", i * 5)).collect();
         let p = pages(&[("Stop", &many)]);
-        let wide = Geometry { cols: 24, rows: 2 };
+        let wide = Geometry {
+            cols: 24,
+            ..Geometry::LCD_1602
+        };
         assert_eq!(screens(&p, NOW, wide)[0][1], "8  5m 10m 15m 20m 25m   ");
         // One row still shows the stop's name and a route.
-        assert_eq!(screens(&p, NOW, Geometry { cols: 16, rows: 1 })[0].len(), 2);
+        let one_row = Geometry {
+            rows: 1,
+            ..Geometry::LCD_1602
+        };
+        assert_eq!(screens(&p, NOW, one_row)[0].len(), 2);
     }
 
     #[test]
@@ -278,11 +297,13 @@ mod tests {
     fn a_frequent_route_does_not_crowd_out_the_others() {
         let mut list: Vec<Arrival<'_>> = (0..14).map(|m| arrival("C Line", m * 2 + 1)).collect();
         list.push(arrival("40", 30));
-        let p = Snapshot {
-            stops: alloc::vec![StopSnapshot::new("Stop", "1", &list, NOW)],
-            tz: chrono_tz::America::Los_Angeles,
-            minutes_after: 35,
-        };
+        let p = crate::testutil::snapshot(alloc::vec![StopSnapshot::new(
+            "Stop",
+            "1",
+            &list,
+            NOW,
+            KEEP_PER_ROUTE
+        )]);
         let s = screens(&p, NOW, Geometry::LCD_1602);
         assert_eq!(s.len(), 2);
         assert_eq!(s[1][1], fit("40 30m", COLS));

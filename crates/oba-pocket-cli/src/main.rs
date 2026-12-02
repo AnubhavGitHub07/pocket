@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use oba_pocket_core::display::Snapshot;
+use oba_pocket_core::display::{KEEP_PER_ROUTE, Snapshot};
 use oba_pocket_core::lcd::{self, Geometry};
 use oba_pocket_core::screen::{AlertStyle, Board, Panel, TimeStyle};
 use oba_pocket_core::{Index, Realtime, StopFilter, arrivals, render};
@@ -178,18 +178,20 @@ fn run(cli: Cli) -> Result<()> {
                     None => Panel::FEATHERWING_213,
                 };
                 if *mono {
-                    panel.layout = panel.layout.with_alert(AlertStyle::Inverse);
+                    panel.layout.alert = AlertStyle::Inverse;
                 }
                 let board = if *countdown {
                     // As a display that redraws between polls would: from a
                     // snapshot of the poll's buses.
                     panel.time = TimeStyle::Countdown;
-                    let snapshot = Snapshot::for_index(index, &per_stop, now, window.1);
+                    // One route can fill the board.
+                    let keep = panel.rows_that_fit(1);
+                    let snapshot = Snapshot::for_index(index, &per_stop, now, window.1, keep);
                     Board::for_snapshot(&snapshot, now, &panel)
                 } else {
                     Board::for_index(index, &per_stop, now, window.1, &panel)
                 };
-                screen_png::write(&board, &panel, now, *mono, *scale, path)?;
+                screen_png::write(&board, &panel, now, *scale, path)?;
                 eprintln!("Wrote {}", path.display());
                 return Ok(());
             }
@@ -197,8 +199,9 @@ fn run(cli: Cli) -> Result<()> {
                 let geometry = Geometry {
                     cols: *cols as usize,
                     rows: *rows as usize,
+                    ..Geometry::LCD_1602
                 };
-                let snapshot = Snapshot::for_index(index, &per_stop, now, window.1);
+                let snapshot = Snapshot::for_index(index, &per_stop, now, window.1, KEEP_PER_ROUTE);
                 let edge = format!("+{}+", "-".repeat(geometry.cols));
                 let mut out = String::new();
                 for screen in lcd::screens(&snapshot, now, geometry) {

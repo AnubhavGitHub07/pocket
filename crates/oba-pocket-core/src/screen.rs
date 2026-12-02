@@ -165,6 +165,17 @@ impl DrawTarget for Frame {
         }
         Ok(())
     }
+
+    fn clear(&mut self, role: Role) -> Result<(), Infallible> {
+        let (black, red) = match role {
+            Role::Paper => (0xFF, 0x00),
+            Role::Ink => (0x00, 0x00),
+            Role::Alert => (0xFF, 0xFF),
+        };
+        self.black.fill(black);
+        self.red.fill(red);
+        Ok(())
+    }
 }
 
 /// Draws [`Role`]s on any display, through `map`: wrap a display driver's
@@ -284,6 +295,8 @@ pub struct Layout {
     /// Headsigns are left out when there's less room than this for them.
     pub min_headsign_w: i32,
     pub alert: AlertStyle,
+    /// What the fonts can draw; text is folded to it.
+    pub charset: Charset,
     /// Stop names.
     pub title: FontRenderer,
     /// Routes and real-time times.
@@ -306,6 +319,7 @@ impl Layout {
         max_route_w: 64,
         min_headsign_w: 24,
         alert: AlertStyle::Color,
+        charset: Charset::Latin1,
         title: FontRenderer::new::<fonts::u8g2_font_helvB08_tf>().with_ignore_unknown_chars(true),
         bold: FontRenderer::new::<fonts::u8g2_font_helvB10_tf>().with_ignore_unknown_chars(true),
         regular: FontRenderer::new::<fonts::u8g2_font_helvR10_tf>().with_ignore_unknown_chars(true),
@@ -324,6 +338,7 @@ impl Layout {
         max_route_w: 32,
         min_headsign_w: 20,
         alert: AlertStyle::Color,
+        charset: Charset::Latin1,
         title: FontRenderer::new::<fonts::u8g2_font_helvB08_tf>().with_ignore_unknown_chars(true),
         bold: FontRenderer::new::<fonts::u8g2_font_helvB08_tf>().with_ignore_unknown_chars(true),
         regular: FontRenderer::new::<fonts::u8g2_font_helvR08_tf>().with_ignore_unknown_chars(true),
@@ -337,11 +352,6 @@ impl Layout {
         } else {
             Layout::DEFAULT
         }
-    }
-
-    /// With alerts drawn as `alert`.
-    pub fn with_alert(self, alert: AlertStyle) -> Layout {
-        Layout { alert, ..self }
     }
 }
 
@@ -425,17 +435,15 @@ fn short_clock(t: i64, tz: Tz) -> String {
     crate::render::format_time(t, tz, "%-I:%M")
 }
 
-fn row(d: &impl Departure, now: i64, tz: Tz, style: TimeStyle) -> Row {
+fn row(d: &impl Departure, now: i64, tz: Tz, style: TimeStyle, charset: Charset) -> Row {
     let (time, alert) = match d.status() {
         ArrivalStatus::Canceled => ("canceled".into(), true),
         ArrivalStatus::Skipped => ("skipped".into(), true),
         ArrivalStatus::Scheduled => {
             let when = match style {
                 TimeStyle::Clock => short_clock(d.at(), tz),
-                TimeStyle::Countdown => match d.minutes_away(now) {
-                    m if m <= 0 => "now".into(),
-                    m => alloc::format!("{m} min"),
-                },
+                // Never negative: departed buses are dropped.
+                TimeStyle::Countdown => crate::render::minutes(d.minutes_away(now).max(0)),
             };
             let late = d
                 .deviation_secs()
@@ -449,8 +457,8 @@ fn row(d: &impl Departure, now: i64, tz: Tz, style: TimeStyle) -> Row {
         }
     };
     Row {
-        route: fold(d.route(), Charset::Latin1),
-        headsign: fold(d.headsign(), Charset::Latin1),
+        route: fold(d.route(), charset),
+        headsign: fold(d.headsign(), charset),
         time,
         alert,
         live: d.is_live(),
@@ -493,7 +501,7 @@ impl Board {
     /// Buses that have already left are dropped: a clock time already past
     /// is no use on a screen that refreshes every few minutes. The rows that
     /// fit on `panel` are shared out among the stops in turn. Text is folded
-    /// to the fonts' Latin-1.
+    /// to the layout's charset.
     pub fn new<D: Departure>(
         stops: &[(&str, &str, &[D])],
         now: i64,
@@ -530,12 +538,12 @@ impl Board {
             .zip(&upcoming)
             .zip(take.iter().zip(&note))
             .map(|(((name, id, _), list), (&n, &noted))| Section {
-                title: fold_title(name, id, Charset::Latin1),
-                stop_id: fold(id, Charset::Latin1),
+                title: fold_title(name, id, panel.layout.charset),
+                stop_id: fold(id, panel.layout.charset),
                 rows: list
                     .iter()
                     .take(n)
-                    .map(|d| row(d, now, tz, panel.time))
+                    .map(|d| row(*d, now, tz, panel.time, panel.layout.charset))
                     .collect(),
                 empty: noted.then(|| alloc::format!("No buses in the next {minutes_after} min")),
             })
@@ -891,7 +899,7 @@ mod tests {
         ];
         for (name, size, alert) in cases {
             let mut panel = Panel::new(size, TimeStyle::Countdown);
-            panel.layout = panel.layout.with_alert(alert);
+            panel.layout.alert = alert;
             let b = Board::new(&stops, NOW, Los_Angeles, 35, &panel);
             let mut c = Canvas::new(size.width, size.height);
             let Ok(()) = b.draw_on(&mut c, &panel, NOW);
@@ -931,7 +939,7 @@ mod tests {
 
     #[test]
     fn rows_show_clock_times_and_mark_late_and_canceled() {
-        let r = |a: &Arrival<'_>| row(a, NOW, Los_Angeles, TimeStyle::Clock);
+        let r = |a: &Arrival<'_>| row(a, NOW, Los_Angeles, TimeStyle::Clock, Charset::Latin1);
         let on_time = r(&arrival("7", "Rainier Beach", 5, Some(30)));
         assert_eq!(
             (on_time.time.as_str(), on_time.alert, on_time.live),
@@ -955,7 +963,8 @@ mod tests {
 
     #[test]
     fn rows_can_count_down() {
-        let r = |a: &Arrival<'_>, now| row(a, now, Los_Angeles, TimeStyle::Countdown);
+        let r =
+            |a: &Arrival<'_>, now| row(a, now, Los_Angeles, TimeStyle::Countdown, Charset::Latin1);
         let a = arrival("7", "x", 5, Some(180));
         assert_eq!(r(&a, NOW).time, "8 min");
         assert_eq!(r(&a, NOW + 8 * 60 + 20).time, "now");
@@ -967,11 +976,7 @@ mod tests {
             arrival("7", "Rainier Beach", 4, None),
             arrival("7", "Rainier Beach", 15, None),
         ];
-        let snap = Snapshot {
-            stops: vec![StopSnapshot::new("Pike", "1", &list, NOW)],
-            tz: Los_Angeles,
-            minutes_after: 35,
-        };
+        let snap = crate::testutil::snapshot(vec![StopSnapshot::new("Pike", "1", &list, NOW, 8)]);
         let panel = Panel::new(Size::new(128, 64), TimeStyle::Countdown);
         let times = |now| -> Vec<String> {
             Board::for_snapshot(&snap, now, &panel).sections[0]

@@ -13,18 +13,12 @@ use esp_idf_svc::hal::gpio::Pins;
 use esp_idf_svc::hal::i2c::I2C0;
 use esp_idf_svc::hal::spi::SPI2;
 use log::{info, warn};
-use oba_pocket_core::display::Snapshot;
-use oba_pocket_core::lcd::{Geometry, screens};
+use oba_pocket_core::display::{KEEP_PER_ROUTE, Snapshot};
+use oba_pocket_core::lcd::screens;
 use oba_pocket_core::{Arrival, Index, IndexHeader};
 
 use crate::display::Display;
 use crate::{INDEX, lcd, unix_now};
-
-/// The screens' size: the driver's, which handles 2 rows.
-const GEOMETRY: Geometry = Geometry {
-    cols: lcd::COLS,
-    rows: lcd::ROWS,
-};
 
 /// How long each bus stays on the bottom row.
 const ROTATE: Duration = Duration::from_secs(3);
@@ -81,8 +75,8 @@ fn run(mut lcd: lcd::Lcd<'static>, content: &Mutex<Content>) {
                 )
             }
             Content::Buses(snapshot) => {
-                let screens = screens(snapshot, unix_now(), GEOMETRY);
-                let screen = screens[step % screens.len()].clone();
+                let mut screens = screens(snapshot, unix_now(), lcd::SIZE);
+                let screen = screens.swap_remove(step % screens.len());
                 step = step.wrapping_add(1);
                 (screen, ROTATE)
             }
@@ -120,11 +114,11 @@ impl Display for Lcd {
         now: i64,
         minutes_after: u32,
     ) -> Snapshot {
-        Snapshot::for_index(index, per_stop, now, minutes_after)
+        Snapshot::for_index(index, per_stop, now, minutes_after, KEEP_PER_ROUTE)
     }
 
     fn show(&mut self, snapshot: Snapshot, now: i64) {
-        for screen in screens(&snapshot, now, GEOMETRY) {
+        for screen in screens(&snapshot, now, lcd::SIZE) {
             info!("LCD: [{}]", screen.join("] ["));
         }
         *self.content.lock().unwrap_or_else(|e| e.into_inner()) = Content::Buses(snapshot);

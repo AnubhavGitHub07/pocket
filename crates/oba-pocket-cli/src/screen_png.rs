@@ -11,7 +11,7 @@ use embedded_graphics_core::Pixel;
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::geometry::{OriginDimensions, Size};
 use embedded_graphics_core::pixelcolor::{Rgb888, RgbColor};
-use oba_pocket_core::screen::{Board, Mapped, Panel, Role};
+use oba_pocket_core::screen::{AlertStyle, Board, Mapped, Panel, Role};
 
 /// The tricolor panel's off-white, black and dull red.
 const PAPER: Rgb888 = Rgb888::new(0xEE, 0xEC, 0xE6);
@@ -50,16 +50,10 @@ impl DrawTarget for Canvas {
 
 /// Draws `board` as `panel` shows it, through the same [`Mapped`] adapter a
 /// display driver would use, and writes it to `path` scaled up by `scale`.
-/// `mono` draws alerts in black, as a two-colour display would.
-pub fn write(
-    board: &Board,
-    panel: &Panel,
-    updated: i64,
-    mono: bool,
-    scale: u32,
-    path: &Path,
-) -> Result<()> {
+/// A panel that draws alerts inverted has two colours, so alerts are black.
+pub fn write(board: &Board, panel: &Panel, updated: i64, scale: u32, path: &Path) -> Result<()> {
     let size = panel.size;
+    let mono = panel.layout.alert == AlertStyle::Inverse;
     let mut canvas = Canvas {
         size,
         px: vec![PAPER; (size.width * size.height) as usize],

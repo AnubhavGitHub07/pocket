@@ -56,8 +56,10 @@ cargo run -p oba-pocket -- lcd --size 20x4
 | ![128×64 mono, countdown](img/board-128x64-mono.png) | `--size 128x64 --mono --countdown`: late times inverted |
 
 Displays under about 100 px tall or 200 px wide get `Layout::SMALL` (8 px
-Helvetica throughout). Others get the reference layout. Headsigns drop out
-when a row is too narrow for them.
+Helvetica throughout). Others get the reference layout. Text is folded to
+the layout's `charset` (Latin-1 for these fonts; set it to match fonts you
+choose), and an LCD's to its `Geometry::charset` (ASCII on the usual ROM).
+Headsigns drop out when a row is too narrow for them.
 
 ## Pick your path
 
@@ -72,7 +74,7 @@ when a row is too narrow for them.
 - **Another size (20×4, 16×4, 40×2):** the layout in core already handles
   it. A 20×4 shows a stop and three routes per screen, as
   `oba-pocket lcd --size 20x4` shows. The firmware driver (`src/lcd.rs`) is
-  still written for 2 rows. Set `COLS` and `ROWS`, and set `ROW_START` to
+  still written for 2 rows. Set its `SIZE` (e.g. `Geometry::LCD_2004`), and set `ROW_START` to
   your module's row addresses: `0x00, 0x40, 0x14, 0x54` for 20×4, or
   `0x00, 0x40, 0x10, 0x50` for 16×4. Then make `show` and `cells` take
   `ROWS` rows. We haven't run this on hardware yet, so please report back.
@@ -95,7 +97,8 @@ ST7789/ILI9341 TFTs (`mipidsi`), Waveshare and GoodDisplay e-ink
      cooldown.
    - **Fast refresh** (OLED, TFT, LCD, partial-refresh e-ink): copy
      `board_wrover.rs`. Use `TimeStyle::Countdown`. Keep the `Snapshot`
-     that `prepare` returns. Redraw on a thread every few seconds with
+     that `prepare` returns, built with `panel.rows_that_fit(1)` buses
+     per route so one route can fill the screen. Redraw on a thread every few seconds with
      `Board::for_snapshot(&snapshot, unix_now(), &panel)`, so the
      countdowns keep moving through a poll's ~20 s download.
 3. **Draw through `Mapped`**, which turns the board's roles into your
@@ -106,7 +109,7 @@ ST7789/ILI9341 TFTs (`mipidsi`), Waveshare and GoodDisplay e-ink
 
    // Once, in setup. A two-colour display draws alerts inverted.
    let mut panel = Panel::new(Size::new(128, 64), TimeStyle::Countdown);
-   panel.layout = panel.layout.with_alert(AlertStyle::Inverse);
+   panel.layout.alert = AlertStyle::Inverse;
 
    // Each redraw.
    let board = Board::for_snapshot(&snapshot, unix_now(), &panel);

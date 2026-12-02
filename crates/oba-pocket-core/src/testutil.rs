@@ -125,6 +125,15 @@ pub fn departure<'a>(route: &'a str, headsign: &'a str, now: i64, min: i64) -> c
     }
 }
 
+/// A snapshot of `stops` in Seattle, with a 35-minute window.
+pub fn snapshot(stops: Vec<crate::display::StopSnapshot>) -> crate::display::Snapshot {
+    crate::display::Snapshot {
+        stops,
+        tz: chrono_tz::America::Los_Angeles,
+        minutes_after: 35,
+    }
+}
+
 /// GTFS-RT messages declared with prost, used only to *encode* test fixtures
 /// independently of the core's hand-written decoder. Tags follow
 /// gtfs-realtime.proto.
