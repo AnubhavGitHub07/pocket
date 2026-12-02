@@ -109,6 +109,22 @@ struct StopWidgetTimeline: Sendable {
 }
 
 extension StopWidgetTimeline {
+    /// When to make the next timeline after `entries`. A minute's entries
+    /// run out after half an hour; a problem may pass sooner. The app
+    /// reloads the widget whenever its data changes.
+    /// `hasSavedLinks`: the app saved its links, readable or not.
+    static func refresh(after entries: [StopWidgetEntry], hasSavedLinks: Bool, now: Date = .now) -> Date {
+        let last = entries.last?.date ?? now
+        return switch entries.first?.content {
+        case .board: last.addingTimeInterval(60)
+        case .unavailable: last.addingTimeInterval(5 * 60)
+        // Set up, but the files couldn't be read (the phone not yet unlocked
+        // since a restart): try again soon rather than say "set up".
+        case .notSetUp where hasSavedLinks: last.addingTimeInterval(5 * 60)
+        default: last.addingTimeInterval(30 * 60)
+        }
+    }
+
     /// The most buses (not counting canceled ones) any size shows.
     static let shownBuses = 4
 

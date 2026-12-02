@@ -770,8 +770,11 @@ fn launch_clears_a_schedule_left_between_directories() {
     // Killed after building the map, before moving it to the shared
     // directory.
     std::fs::write(work.join(DB_FILE), b"built").unwrap();
+    // And a save of the links cut short, from before the split.
+    std::fs::write(State::tmp_path(&work), b"{").unwrap();
     let pocket = open_split(&dir);
     assert!(!work.join(DB_FILE).exists());
+    assert!(!State::tmp_path(&work).exists());
     assert!(!pocket.is_set_up());
 }
 

@@ -698,6 +698,8 @@ fn work_files(work: &Path, shared: &Path) -> Vec<PathBuf> {
     if work != shared {
         files.push(work.join(DB_FILE));
         files.push(shared.join(COPYING_FILE));
+        // Left by an install from before the directories were split.
+        files.push(State::tmp_path(work));
     }
     files
 }

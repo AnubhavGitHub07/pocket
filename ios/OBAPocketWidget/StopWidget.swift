@@ -50,14 +50,7 @@ struct StopWidgetProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: ChooseStopIntent, in context: Context) async -> Timeline<StopWidgetEntry> {
         let entries = await entries(for: configuration)
-        let last = entries.last?.date ?? .now
-        // A minute's entries run out after half an hour; a problem may pass
-        // sooner. The app reloads the widget whenever its data changes.
-        let next: Date = switch entries.first?.content {
-        case .board: last.addingTimeInterval(60)
-        case .unavailable: last.addingTimeInterval(5 * 60)
-        default: last.addingTimeInterval(30 * 60)
-        }
+        let next = StopWidgetTimeline.refresh(after: entries, hasSavedLinks: WidgetData.hasSavedLinks)
         return Timeline(entries: entries, policy: .after(next))
     }
 
@@ -72,6 +65,13 @@ enum WidgetData {
     /// app may have updated or reset it).
     static func service() -> (any PocketService)? {
         StorageLocation.sharedPocketDirectory.flatMap { try? LivePocketService(readingFrom: $0) }
+    }
+
+    /// The app saved its links (it's set up), whether or not they can be
+    /// read yet: a file's existence shows even while it's protected.
+    static var hasSavedLinks: Bool {
+        guard let dir = StorageLocation.sharedPocketDirectory else { return false }
+        return FileManager.default.fileExists(atPath: dir.appending(path: "state.json").path(percentEncoded: false))
     }
 
     static var savedStopIDs: [String] {

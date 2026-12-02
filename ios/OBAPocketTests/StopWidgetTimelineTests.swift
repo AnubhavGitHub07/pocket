@@ -28,6 +28,16 @@ struct StopWidgetTimelineTests {
         #expect(rows.last?.minutes == "20 min")
     }
 
+    @Test func triesAgainSoonWhenTheSavedSchedulesCantBeReadYet() {
+        // Before the first unlock after a restart, the files are there but
+        // can't be opened: "set up your city" mustn't stay for half an hour.
+        let notSetUp = [StopWidgetEntry(date: now, content: .notSetUp)]
+        #expect(StopWidgetTimeline.refresh(after: notSetUp, hasSavedLinks: true) == now.addingTimeInterval(5 * 60))
+        #expect(StopWidgetTimeline.refresh(after: notSetUp, hasSavedLinks: false) == now.addingTimeInterval(30 * 60))
+        let unavailable = [StopWidgetEntry(date: now, content: .unavailable(stopID: "431"))]
+        #expect(StopWidgetTimeline.refresh(after: unavailable, hasSavedLinks: true) == now.addingTimeInterval(5 * 60))
+    }
+
     @Test func notSetUpWithoutTheSharedData() async {
         let entries = await StopWidgetTimeline(service: nil, savedStopIDs: ["431"], locale: us)
             .entries(stopID: nil, now: now)
