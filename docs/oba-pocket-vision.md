@@ -1,6 +1,6 @@
 # OneBusAway Pocket: Vision
 
-**Status:** Draft vision, from discussion on 2026-11-30
+**Status:** Draft vision, from discussion on 2026-11-30; revised 2026-12-01: on phones and desktops, the app opens on a map of the agency's stops
 **Author:** Aaron Brethorst (with Claude)
 **Related:** `esp32-arrivals-design.md` (first concrete target)
 
@@ -24,9 +24,9 @@ The audience is hobbyists and enthusiasts willing to track down their agency's f
 
 ## 2. Principles
 
-1. **Taste, not the full meal.** OBA Pocket does one thing very well: arrivals for a few stops you care about. Everything else points to a real OBA deployment.
+1. **Taste, not the full meal.** OBA Pocket does one thing very well: arrivals for a few stops you care about. On phones and desktops, the app opens on a map of the agency's stops: find your stop, see its next buses, save it. Everything else points to a real OBA deployment.
 2. **Same logic as OBA.** The arrivals engine mirrors the business logic of OBA's `arrivals-and-departures-for-stop`. If OBA Pocket and an OBA server disagree about a bus, that's a bug.
-3. **Smallest target first.** Design the core for the ESP32 (520 KB RAM). Anything that works there works everywhere. Bigger platforms are a bonus, not the design center.
+3. **Smallest target first.** Design the core for the ESP32 (520 KB RAM). Anything that works there works everywhere. Bigger platforms are a bonus, not the design center: features that need the whole feed (the map) live outside the `no_std` core, so the ESP32 never pays for them.
 4. **One core, many shells.** All transit logic lives in one crate. Platform wrappers handle only networking, storage, time, UI, and scheduling.
 5. **No server, ever.** Not ours, not the user's. Only the agency's feeds.
 
@@ -52,9 +52,20 @@ The audience is hobbyists and enthusiasts willing to track down their agency's f
    oba-pocket-esp32  oba-pocket-ffi  oba-pocket-cli  oba-pocket-desktop
    ESP-IDF std       UniFFI          terminal +      Tauri or native
    device            bindings        parity harness  (future)
-                      │       │
+                      │       │  ▲
                     Swift   Kotlin
                     (iOS)   (Android)
+                                 │
+                      ┌──────────┴─────────────────┐
+                      │       oba-pocket-db        │
+                      │  std, phones + desktops    │
+                      │  (optional feature)        │
+                      │                            │
+                      │  full feed → SQLite        │
+                      │  stops-for-location        │
+                      │  same arrivals engine, on  │
+                      │  a per-stop index from it  │
+                      └────────────────────────────┘
 ```
 
 ### Core crate
@@ -63,6 +74,16 @@ The audience is hobbyists and enthusiasts willing to track down their agency's f
 - Platform environment supplied via small traits (byte sources, index storage, clock).
 - Everything streaming, even though desktops could load more into memory, so the same code path is tested everywhere.
 - The ESP32 design doc (§4.1, §6–§8) defines the core's index format and arrivals logic.
+- The arrivals engine reads only the compact index. The full-feed database builds one for whichever stops it needs, so the engine runs unchanged on phones and desktops.
+
+### Full-feed database (phones and desktops)
+
+The compact index holds only the configured stops, in memory. That is right for the ESP32 and for a widget, but a map needs every stop, and arrivals for any stop the rider taps. King County Metro's feed has about 6,300 stops and 1.1 million stop times (65 MB of `stop_times.txt`); its compact index for two stops is 40 KB.
+
+- `oba-pocket-db` imports the whole feed into SQLite: stops with coordinates and codes (indexed by latitude for map queries), routes, trips, stop times, calendars, and frequencies. King County Metro's feed imports in about a second into a 51 MB database.
+- For a tapped stop it builds a compact index the way the core builds one from the zip: it hands `build_index` small CSVs holding only the rows the build reads (the stop, every trip serving it with all of that trip's stop times, and their routes and calendars). That takes milliseconds, and arrivals come from the same code as the board. A parity test checks that both paths give the same arrivals.
+- It ports the core of OneBusAway's `stops-for-location`: stops within a bounding box (lat/lon plus radius or span), a stop-code lookup, a result cap with `limitExceeded`, and each stop's routes active on the day.
+- The import reads the static GTFS zip the app already downloaded for the compact index, so the map costs no extra download, only local processing and storage. The first import runs during setup, right after the download; later ones run in the background (`BGProcessingTask` on iOS) after each static refresh. The board and widget keep using the compact index for saved stops, so they never wait on it and stay within widget memory limits.
 
 ### Bindings and wrappers
 
@@ -85,6 +106,7 @@ The stop-plus-routes filter is the natural "taste" boundary.
 ### In scope
 
 - Arrivals for a handful of saved stops (one or two on ESP32; a few favorites on phones and desktops)
+- **A stop map (phones and desktops), the home screen:** the agency's stops around you or wherever you pan, a tap for that stop's arrivals, and "save to My Stops". It is how riders find stops, and it is always on: setup downloads the GTFS zip and builds the map from it in one step. Saved stops sit in a sheet over the map. A stop can also be found by name or number.
 - Optional route filter per stop
 - Scheduled + real-time predictions, minutes away, early/late status
 - Canceled trips and skipped stops
@@ -94,13 +116,13 @@ The stop-plus-routes filter is the natural "taste" boundary.
 ### Out of scope (point to a real OBA deployment)
 
 - Trip planning
-- Network-wide maps and live vehicle maps
-- Search across all stops, routes, or the whole network
+- Live vehicle maps, route maps, and anything on the map beyond stops and their arrivals
+- Search across routes or places (looking up a stop by its number is fine)
 - Multi-agency or regional merging
 - Accounts, sync, push notifications from a server
 - Anything requiring a backend
 
-On phones and desktops, the filter can relax from "one stop" to "a few favorites," but the capability set should not grow beyond the list above. The upgrade path is a clear "Want more? Find or start a OneBusAway deployment for your region" prompt.
+On phones and desktops, the filter can relax from "one stop" to "a few favorites," and the map lets you browse stops, but the capability set should not grow beyond the list above. The map is for finding and checking stops, not for getting around: no vehicles, no route lines, no directions. The upgrade path is a clear "Want more? Find or start a OneBusAway deployment for your region" prompt, and the map is a natural place for it.
 
 ---
 
@@ -113,13 +135,15 @@ On phones and desktops, the filter can relax from "one stop" to "a few favorites
 | RT polling | Continuous, ~30 s | Foreground only; widgets/Live Activities refresh on OS terms | While open |
 | Storage | SD card | App sandbox | App data dir |
 | Onboarding | Config file → captive portal | In-app feed picker | In-app feed picker |
+| Stop map | None | Home screen; full feed in SQLite (hundreds of MB for a large agency) | Home screen; same database |
 
 Phone-specific notes:
 
 - **iOS background limits.** Static rebuilds must run via `BGProcessingTask` (charging, Wi-Fi). Real-time only refreshes in the foreground, or on the OS's schedule for widgets.
 - **Widgets and Live Activities** are a natural fit for "my one bus," and match the desk-gadget experience on a phone.
 - **App Store review.** Bring-your-own-feed apps are easier to justify when the user picks their feed from a catalog or enters it. A feed catalog backed by Mobility Database or Transitland would help onboarding a lot.
-- **Large feeds on phones.** Download size on cellular matters; prefer Wi-Fi for static updates.
+- **Large feeds on phones.** Download size on cellular matters; prefer Wi-Fi for static updates. The map's database is the largest thing the app stores, so Settings shows its size.
+- **The map is MapKit**, with stops clustered when zoomed out and searched again when the map comes to rest. Pins come from `stops-for-location` in the database, never from a server.
 
 ---
 
@@ -153,6 +177,8 @@ Some agencies require API keys for GTFS-RT; the config needs a place for headers
 4. How much should OBA Pocket's arrivals logic be formally specified, so Maglev and OBA Pocket can be tested against the same spec?
 5. Licensing: settled on **Apache 2.0**, matching OneBusAway (2026-11-30).
 6. Feed catalog: depend on Mobility Database's API at runtime, or bundle a periodically updated snapshot?
+7. Map: in a region with a full OneBusAway deployment, does the map pull riders away from it, or toward it? And what does a phone do with a feed too big to store or index comfortably?
+8. Database size and import time on a phone, for King County Metro and for a large feed: to be measured before committing to SQLite over an unfiltered compact index.
 
 ---
 
@@ -161,6 +187,7 @@ Some agencies require API keys for GTFS-RT; the config needs a place for headers
 1. **Core + CLI** with parity harness against a Seattle OBA server.
 2. **ESP32 device** (see ESP32 design doc).
 3. **iOS app** (SwiftUI + widget/Live Activity) via UniFFI.
-4. **Android app** (Compose + widget) via UniFFI.
-5. **Feed catalog** onboarding.
-6. **Desktop** wrapper.
+4. **Stop map** (part of the iOS app's first release): `oba-pocket-db`, the schedule trait, `stops-for-location`, and the map as the app's home screen.
+5. **Android app** (Compose + widget + map) via UniFFI.
+6. **Feed catalog** onboarding.
+7. **Desktop** wrapper.

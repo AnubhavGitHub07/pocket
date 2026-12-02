@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/oba-pocket-core", "crates/oba-pocket-cli"]
+members = ["crates/oba-pocket-core", "crates/oba-pocket-cli", "crates/oba-pocket-db"]
 # Built with its own toolchain and target; see its README.
 exclude = ["crates/oba-pocket-esp32"]
 

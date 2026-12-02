@@ -27,6 +27,17 @@ cargo run --release -- --watch     # refresh real-time data every 30 s, the sche
 
 A stop in `pocket.toml` can set `title = "3rd & Pike (southbound)"` to replace its GTFS name everywhere, e.g. to tell apart the stops on either side of a street.
 
+### The whole feed: finding stops, arrivals for any stop
+
+```sh
+cargo run --release -- import-db                                   # the feed into SQLite, about a second for King County Metro
+cargo run --release -- stops-near --lat 47.6097 --lon -122.3378    # like OneBusAway's stops-for-location
+cargo run --release -- search-stops pike                           # by name, or the start of a stop number
+cargo run --release -- arrivals --stop 431 --stop 575              # any stops, configured or not
+```
+
+These use the feed database the phone app's stop map is built on (`oba-pocket-db`), kept in the cache directory (`--db` puts it elsewhere). `stops-near` takes `--radius` in meters or `--lat-span`/`--lon-span` in degrees, `--query` to look up a stop code, and `--max-count`.
+
 ### Checking parity with OneBusAway
 
 ```sh
@@ -42,6 +53,7 @@ The static GTFS zip is cached for 24 hours, and the schedule index built from it
 | Crate | What it is |
 |---|---|
 | [`oba-pocket-core`](crates/oba-pocket-core) | `no_std` + `alloc`. Streaming GTFS CSV reader, filtered schedule index, GTFS-RT decoder, arrivals engine, and display layouts (pixel boards of any size, character LCDs of any size). No I/O; platforms supply bytes and the time. |
+| [`oba-pocket-db`](crates/oba-pocket-db) | `std`, for phones and desktops. Imports the whole feed into SQLite, finds stops (on a map, near a point, by name or number), and builds the core's index for any stop from it. |
 | [`oba-pocket-cli`](crates/oba-pocket-cli) | The `oba-pocket` binary: config, HTTP + cache, reading GTFS from the zip, a text board. |
 | [`oba-pocket-esp32`](crates/oba-pocket-esp32) | Firmware for an ESP32 Feather V2 with a tricolor e-ink FeatherWing, or a Freenove ESP32-WROVER with a 16×2 character LCD. Outside the workspace (Xtensa toolchain). |
 

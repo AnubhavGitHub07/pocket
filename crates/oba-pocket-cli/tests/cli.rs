@@ -395,3 +395,132 @@ fn lcd_prints_its_screens_at_any_size() {
         .failure()
         .stderr(predicate::str::contains("at least 2 rows"));
 }
+
+/// Runs a feed database command against `db`.
+fn run_db(s: &Setup, db: &Path, args: &[&str]) -> assert_cmd::assert::Assert {
+    let mut all = args.to_vec();
+    all.extend(["--db", db.to_str().unwrap()]);
+    run_with(s, &all)
+}
+
+#[test]
+fn the_feed_database_finds_stops_and_shows_any_stops_arrivals() {
+    let s = setup(STOP_1000, Some(&fixtures().join("tripupdates.pb")));
+    let db = s.dir.path().join("feed.sqlite");
+    run_db(&s, &db, &["import-db"])
+        .success()
+        .stderr(predicate::str::contains(
+            "Imported 3 stops, 2 routes, 3 trips, and 9 stop times",
+        ));
+
+    run_db(
+        &s,
+        &db,
+        &["stops-near", "--lat", "47.6097", "--lon", "-122.3378"],
+    )
+    .success()
+    .stdout(predicate::str::is_match(r"1000\s+1000\s+3rd Ave & Pike St\s+7, E Line").unwrap())
+    .stdout(predicate::str::contains("3rd Ave & Pine St"))
+    .stdout(predicate::str::contains("Somewhere Else").not());
+    run_db(
+        &s,
+        &db,
+        &[
+            "stops-near",
+            "--lat",
+            "47.6097",
+            "--lon",
+            "-122.3378",
+            "--max-count",
+            "1",
+        ],
+    )
+    .success()
+    .stdout(predicate::str::contains("More stops"));
+    run_db(&s, &db, &["stops-near", "--lat", "0", "--lon", "0"])
+        .success()
+        .stdout(predicate::str::contains("No stops found"));
+
+    run_db(&s, &db, &["search-stops", "pine"])
+        .success()
+        .stdout(predicate::str::contains("1001"))
+        .stdout(predicate::str::contains("Pike").not());
+
+    // The same board as the configured stop's, built from the database.
+    let board = run(&s).success().get_output().stdout.clone();
+    run_db(&s, &db, &["arrivals", "--stop", "1000"])
+        .success()
+        .stdout(board);
+    run_db(&s, &db, &["arrivals", "--stop", "1001", "--stop", "1000"])
+        .success()
+        .stdout(predicate::str::contains("3rd Ave & Pine St (stop 1001)"))
+        .stdout(predicate::str::contains("3rd Ave & Pike St (stop 1000)"));
+    run_db(&s, &db, &["arrivals", "--stop", "4242"])
+        .failure()
+        .stderr(predicate::str::contains("stop 4242 is not in stops.txt"));
+}
+
+#[test]
+fn feed_database_results_as_json() {
+    let s = setup(STOP_1000, None);
+    let db = s.dir.path().join("feed.sqlite");
+    run_db(&s, &db, &["import-db"]).success();
+    let out = run_db(
+        &s,
+        &db,
+        &[
+            "--json",
+            "stops-near",
+            "--lat",
+            "47.6097",
+            "--lon",
+            "-122.3378",
+            "--radius",
+            "50",
+        ],
+    )
+    .success()
+    .get_output()
+    .stdout
+    .clone();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["limitExceeded"], false);
+    let stop = &v["stops"][0];
+    assert_eq!(stop["id"], "1000");
+    assert_eq!(stop["code"], "1000");
+    assert_eq!(stop["lat"], 47.6097);
+    assert_eq!(stop["routes"], serde_json::json!(["7", "E Line"]));
+    assert_eq!(v["stops"].as_array().unwrap().len(), 1);
+
+    let out = run_db(&s, &db, &["--json", "arrivals", "--stop", "1000"])
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["stops"][0]["stopId"], "1000");
+}
+
+#[test]
+fn feed_database_errors_are_clear() {
+    let s = setup(STOP_1000, None);
+    let db = s.dir.path().join("feed.sqlite");
+    run_db(&s, &db, &["search-stops", "pike"])
+        .failure()
+        .stderr(predicate::str::contains("import-db"));
+
+    let bad = s.dir.path().join("bad.zip");
+    std::fs::write(&bad, "<html>503</html>").unwrap();
+    std::fs::write(
+        &s.config,
+        format!(
+            "[feeds]\nstatic = {:?}\n{STOP_1000}",
+            bad.display().to_string()
+        ),
+    )
+    .unwrap();
+    run_db(&s, &db, &["import-db"])
+        .failure()
+        .stderr(predicate::str::contains("not a readable GTFS zip"));
+    assert!(!db.exists());
+}

@@ -1,4 +1,4 @@
-stop_id,stop_name
-1000,"3rd Ave & Pike St"
-1001,3rd Ave & Pine St
-999,Somewhere Else
+stop_id,stop_code,stop_name,stop_lat,stop_lon
+1000,1000,"3rd Ave & Pike St",47.6097,-122.3378
+1001,1001,3rd Ave & Pine St,47.6110,-122.3390
+999,999,Somewhere Else,47.7000,-122.3000

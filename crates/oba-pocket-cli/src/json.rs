@@ -104,3 +104,39 @@ pub fn board<'a>(index: &'a Index, per_stop: &[Vec<Arrival<'a>>], now: i64) -> B
             .collect(),
     }
 }
+
+/// Stops from the feed database.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stops<'a> {
+    pub stops: Vec<JsonStop<'a>>,
+    /// Set by searches that cap their results by area.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_exceeded: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JsonStop<'a> {
+    pub id: &'a str,
+    pub code: Option<&'a str>,
+    pub name: &'a str,
+    pub lat: f64,
+    pub lon: f64,
+    pub direction: Option<&'a str>,
+    pub routes: &'a [String],
+}
+
+impl<'a> From<&'a oba_pocket_db::Stop> for JsonStop<'a> {
+    fn from(s: &'a oba_pocket_db::Stop) -> Self {
+        JsonStop {
+            id: &s.id,
+            code: s.code.as_deref(),
+            name: &s.name,
+            lat: s.lat,
+            lon: s.lon,
+            direction: s.direction.as_deref(),
+            routes: &s.routes,
+        }
+    }
+}

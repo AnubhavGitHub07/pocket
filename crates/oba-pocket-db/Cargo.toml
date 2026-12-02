@@ -1,0 +1,21 @@
+[package]
+name = "oba-pocket-db"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false }
+chrono-tz = { version = "0.10.4", default-features = false }
+oba-pocket-core = { version = "0.1.0", path = "../oba-pocket-core" }
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "cache"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

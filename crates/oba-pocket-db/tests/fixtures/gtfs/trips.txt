@@ -1,0 +1,9 @@
+route_id,service_id,trip_id,trip_headsign,direction_id
+100,WK,7-1,Rainier Beach,0
+100,WK,7-2,Rainier Beach,0
+200,WK,E-1,Downtown Seattle,1
+200,WK,E-2,Downtown Seattle,1
+300,SAT,G-1,Galaxy,0
+400,WK,F-1,Rainier Beach,0
+400,WK,F-2,Rainier Beach,0
+100,HOL,H-1,Pine St,0

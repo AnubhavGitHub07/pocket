@@ -17,7 +17,8 @@ pub fn parse_gtfs_time(s: &str) -> Option<u32> {
     if parts.next().is_some() || m > 59 || sec > 59 {
         return None;
     }
-    Some(h * 3600 + m * 60 + sec)
+    // A huge hour would overflow: not a time.
+    h.checked_mul(3600)?.checked_add(m * 60 + sec)
 }
 
 /// Parses a GTFS date (`YYYYMMDD`).
@@ -84,6 +85,7 @@ mod tests {
         assert_eq!(parse_gtfs_time("08:61:00"), None);
         assert_eq!(parse_gtfs_time("08:00:00:00"), None);
         assert_eq!(parse_gtfs_time("ab:cd:ef"), None);
+        assert_eq!(parse_gtfs_time("9999999:00:00"), None);
     }
 
     #[test]

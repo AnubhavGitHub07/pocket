@@ -2,6 +2,7 @@
 //! agency's GTFS and GTFS-RT feeds. No OneBusAway server required.
 
 mod config;
+mod feed_db;
 mod fetch;
 mod gtfs_zip;
 mod index_cache;
@@ -86,6 +87,8 @@ enum Command {
         #[arg(long, value_name = "COLSxROWS", default_value = "16x2", value_parser = parse_lcd_size)]
         size: (u32, u32),
     },
+    #[command(flatten)]
+    Db(feed_db::DbCommand),
 }
 
 /// `COLSxROWS` with at least 2 rows: the layout always uses a row for the
@@ -119,12 +122,16 @@ fn main() {
 
 fn run(cli: Cli) -> Result<()> {
     let config = Config::load(&cli.config)?;
-    let cache_dir = match cli.cache_dir {
-        Some(dir) => dir,
+    let cache_dir = match &cli.cache_dir {
+        Some(dir) => dir.clone(),
         None => dirs::cache_dir()
             .context("no cache directory on this system; pass --cache-dir")?
             .join("oba-pocket"),
     };
+    // The feed database commands don't need the configured stops' index.
+    if let Some(Command::Db(command)) = &cli.command {
+        return run_db(command, &cli, &config, &cache_dir);
+    }
 
     let filters: Vec<StopFilter> = config
         .stops
@@ -135,6 +142,8 @@ fn run(cli: Cli) -> Result<()> {
             title: s.title.clone(),
         })
         .collect();
+    let window = (config.window.minutes_before, config.window.minutes_after);
+
     let started = Instant::now();
     let source = schedule::Source {
         static_gtfs: config.feeds.static_gtfs.clone(),
@@ -162,7 +171,6 @@ fn run(cli: Cli) -> Result<()> {
         return Ok(());
     }
 
-    let window = (config.window.minutes_before, config.window.minutes_after);
     // The one-shot commands work from a single snapshot of arrivals.
     if let Some(command) = &cli.command {
         let index = &schedule.index;
@@ -225,7 +233,7 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{out}");
                 return Ok(());
             }
-            Command::ExportIndex { .. } => unreachable!("handled above"),
+            Command::ExportIndex { .. } | Command::Db(_) => unreachable!("handled above"),
         }
     }
 
@@ -246,20 +254,10 @@ fn run(cli: Cli) -> Result<()> {
         realtime.merge_previous(std::mem::take(&mut previous), now);
         let per_stop = arrivals::for_stops(index, &realtime, now, window.0, window.1);
         let mut out = String::new();
-        if cli.json {
-            out = serde_json::to_string(&json::board(index, &per_stop, now))?;
-            out.push('\n');
-        } else {
-            if cli.watch.is_some() {
-                out.push_str("\x1b[2J\x1b[H");
-            }
-            for (i, (stop, list)) in index.stops.iter().zip(&per_stop).enumerate() {
-                if i > 0 {
-                    out.push('\n');
-                }
-                out += &render::board(&stop.name, &stop.id, list, now, index.timezone, window.1);
-            }
+        if cli.watch.is_some() && !cli.json {
+            out.push_str("\x1b[2J\x1b[H");
         }
+        out += &board(index, &per_stop, now, window.1, cli.json)?;
         print!("{out}");
         std::io::stdout().flush()?;
 
@@ -269,6 +267,71 @@ fn run(cli: Cli) -> Result<()> {
             None => return Ok(()),
         }
     }
+}
+
+/// Runs a feed database command.
+fn run_db(
+    command: &feed_db::DbCommand,
+    cli: &Cli,
+    config: &Config,
+    cache_dir: &std::path::Path,
+) -> Result<()> {
+    use feed_db::DbCommand;
+    let db_path = |db: &feed_db::DbArg| db.path(cache_dir, &config.feeds.static_gtfs);
+    let now = cli.now.unwrap_or_else(unix_now);
+    match command {
+        DbCommand::ImportDb { db } => feed_db::import(config, cache_dir, &db_path(db), cli.refresh),
+        DbCommand::StopsNear(args) => {
+            feed_db::stops_near(&feed_db::open(&db_path(&args.db))?, args, now, cli.json)
+        }
+        DbCommand::SearchStops { query, limit, db } => {
+            feed_db::search(&feed_db::open(&db_path(db))?, query, *limit, cli.json)
+        }
+        DbCommand::Arrivals { stops, db } => {
+            let filters: Vec<StopFilter> = stops
+                .iter()
+                .map(|id| StopFilter {
+                    stop_id: id.clone(),
+                    routes: Vec::new(),
+                    title: None,
+                })
+                .collect();
+            let index = feed_db::open(&db_path(db))?.index_for_stops(&filters)?;
+            let realtime = fetch_realtime(config, &index);
+            let (before, after) = (config.window.minutes_before, config.window.minutes_after);
+            let per_stop = arrivals::for_stops(&index, &realtime, now, before, after);
+            print!("{}", board(&index, &per_stop, now, after, cli.json)?);
+            Ok(())
+        }
+    }
+}
+
+/// The arrivals board for every stop in `index`: text, or JSON.
+fn board(
+    index: &Index,
+    per_stop: &[Vec<arrivals::Arrival<'_>>],
+    now: i64,
+    minutes_after: u32,
+    as_json: bool,
+) -> Result<String> {
+    if as_json {
+        return Ok(serde_json::to_string(&json::board(index, per_stop, now))? + "\n");
+    }
+    let mut out = String::new();
+    for (i, (stop, list)) in index.stops.iter().zip(per_stop).enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        out += &render::board(
+            &stop.name,
+            &stop.id,
+            list,
+            now,
+            index.timezone,
+            minutes_after,
+        );
+    }
+    Ok(out)
 }
 
 /// Fetches and decodes the configured real-time feeds. Failures are reported
