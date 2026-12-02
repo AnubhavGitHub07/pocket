@@ -138,7 +138,6 @@ private struct LinkField: View {
                 .autocorrectionDisabled()
                 // Links and keys read left to right in every language.
                 .environment(\.layoutDirection, .leftToRight)
-                .accessibilityHint(error.map { Text($0) } ?? Text(verbatim: ""))
             if let error {
                 Label {
                     Text(error)
@@ -148,7 +147,7 @@ private struct LinkField: View {
                 }
                 .font(.footnote)
                 .foregroundStyle(Color.statusEarly)
-                .accessibilityHidden(true)
+                // Read by VoiceOver right after the field, hints on or off.
             }
         }
         .padding(.vertical, 2)

@@ -23,8 +23,8 @@ struct SearchArea: View {
         Binding {
             map.query
         } set: { [focused] text in
-            if text.contains("\n") {
-                map.query = text.replacing("\n", with: "")
+            if text.contains(where: \.isNewline) {
+                map.query = text.filter { !$0.isNewline }
                 focused.wrappedValue = false
             } else {
                 map.query = text

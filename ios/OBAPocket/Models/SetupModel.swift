@@ -196,7 +196,6 @@ final class SetupModel {
         announcement = Announcement(id: (announcement?.id ?? 0) + 1, text: text)
     }
 
-
     private func freshSteps() -> [Step] {
         [
             Step(id: .download, title: locale.text(Words("Downloading the schedule", comment: "Setup step."))),

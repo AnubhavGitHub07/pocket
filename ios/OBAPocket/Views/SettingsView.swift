@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var showsWantMore = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var canChangeAgency: Bool { !settings.isUpdating && !app.isChangingAgency }
+
     var body: some View {
         NavigationStack {
             List {
@@ -78,11 +80,12 @@ struct SettingsView: View {
                         confirmsStartOver = true
                     } label: {
                         Text("Change Agency (Start Over)", comment: "Settings button: delete everything and choose another agency.")
-                            // The system red is short of 4.5:1 on white.
-                            .foregroundStyle(Color.statusEarly)
+                            // The system red is short of 4.5:1 on white. Grey
+                            // while disabled, since a set colour hides that.
+                            .foregroundStyle(canChangeAgency ? Color.statusEarly : Color.secondaryText)
                     }
                     // Not while Update Now is downloading.
-                    .disabled(settings.isUpdating || app.isChangingAgency)
+                    .disabled(!canChangeAgency)
                     .confirmationDialog(
                         Text("Start over with a different agency?", comment: "Confirmation title for Change Agency."),
                         isPresented: $confirmsStartOver,
@@ -121,7 +124,7 @@ struct SettingsView: View {
             }
             // Covers a failed update too: SetupModel announces its message,
             // so `updateFailure` isn't announced again.
-            .announces(settings.update?.announcement)
+            .announces(settings.announcement)
             .announces(settings.problem ?? app.problem)
             .task { await settings.load() }
             .sheet(isPresented: $showsWantMore) {

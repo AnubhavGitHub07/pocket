@@ -15,6 +15,9 @@ final class SettingsModel {
     private(set) var update: SetupModel?
     /// Why the last update failed.
     private(set) var updateFailure: String?
+    /// The finished update's last announcement (the map ready, or why it
+    /// failed), kept after `update` is cleared so VoiceOver still says it.
+    private var finishedAnnouncement: Announcement?
     /// Called after Update Now succeeds, so the map reloads.
     @ObservationIgnored var onUpdated: () -> Void = {}
 
@@ -40,6 +43,10 @@ final class SettingsModel {
     /// Update Now's progress, or why it failed.
     var updateStatus: String? { update?.statusLine ?? updateFailure }
 
+    /// What VoiceOver should say about Update Now: each step, then how it
+    /// ended.
+    var announcement: Announcement? { update?.announcement ?? finishedAnnouncement }
+
     func load() async {
         do {
             let status = try await service.feedStatus()
@@ -60,6 +67,7 @@ final class SettingsModel {
         // Checked again after the await: a second tap may have started one.
         guard !isUpdating, let config = await service.savedConfig(), !isUpdating else { return }
         updateFailure = nil
+        finishedAnnouncement = nil
         let setup = SetupModel(config: config, service: service, locale: locale)
         update = setup
         await setup.run()
@@ -68,6 +76,7 @@ final class SettingsModel {
         case .finished: onUpdated()
         case .running, .canceled: break
         }
+        finishedAnnouncement = setup.announcement
         update = nil
         await load()
     }
