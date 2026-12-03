@@ -112,7 +112,7 @@ class MapModel(
     suspend fun load() {
         // After Update Now, stop names and directions may have changed.
         knownStops.clear()
-        val region = runCatching { service.mapRegion() }.getOrNull()
+        val region = orNull { service.mapRegion() }
         _state.update { it.copy(initialRegion = region) }
         // The pins and the selected stop may be from the old schedule.
         lastBounds?.let { viewportChanged(it) }
@@ -214,7 +214,7 @@ class MapModel(
 
     /** A saved stop tapped in My Stops: centre on it and select it. */
     suspend fun open(id: String) {
-        val stop = runCatching { service.stop(id) }.getOrNull() ?: return
+        val stop = orNull { service.stop(id) } ?: return
         choose(stop)
     }
 
@@ -305,9 +305,22 @@ class MapModel(
 
     private suspend fun summary(id: String): StopSummary? {
         if (knownStops.containsKey(id)) return knownStops[id]
-        val found = runCatching { service.stop(id) }.getOrNull()
+        val found = orNull { service.stop(id) }
         knownStops[id] = found
         return found
+    }
+
+    /**
+     * [block]'s result, or null if it fails. Unlike `runCatching`, a
+     * cancellation (the map leaving the screen) is passed on, not taken for
+     * a failure: a stop's name mustn't be remembered as unknown for that.
+     */
+    private suspend fun <T> orNull(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /** Refreshes My Stops and the selected stop. */

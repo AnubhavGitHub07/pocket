@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,7 +40,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
 import org.onebusaway.pocket.R
 import org.onebusaway.pocket.model.AppModel
 import org.onebusaway.pocket.model.SetupModel
@@ -53,7 +51,6 @@ import org.onebusaway.pocket.ui.theme.pocketColors
 @Composable
 fun BuildingScreen(app: AppModel, setup: SetupModel) {
     val state by setup.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     val running = state.phase == Phase.Running
     // Back cancels, while Cancel is offered; once the map is built, setup finishes anyway.
     BackHandler(enabled = state.canCancel || state.phase is Phase.Failed, onBack = app::cancelSetup)
@@ -117,8 +114,11 @@ fun BuildingScreen(app: AppModel, setup: SetupModel) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (state.phase) {
+                    // In the app's scope: showing the map takes this screen
+                    // away, which would cancel a screen-scoped coroutine
+                    // before the map loads.
                     Phase.Finished -> PrimaryButton(
-                        onClick = { scope.launch { app.showMap() } },
+                        onClick = { app.launch { showMap() } },
                         modifier = Modifier.testTag("show-map"),
                     ) { Text(stringResource(R.string.show_map)) }
                     is Phase.Failed -> {

@@ -19,30 +19,63 @@ import org.onebusaway.pocket.core.TransportException
  */
 class AndroidHttpTransport : HttpTransport {
     override fun send(request: HttpRequest): HttpResponse {
-        val connection = try {
-            URL(request.url).openConnection() as HttpURLConnection
+        // Real-time: a rider is waiting, so give up after about 20 seconds
+        // in all (as the core's own HTTP does), not 20 seconds per read.
+        val deadline = if (request.realtime) System.nanoTime() + REALTIME_TIMEOUT_MS * 1_000_000L else null
+        var url = try {
+            URL(request.url)
         } catch (e: Exception) {
             throw TransportException.Offline(e.toString())
         }
-        try {
-            connection.instanceFollowRedirects = true
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            // Real-time: a rider is waiting. The static zip: no overall
-            // limit, but a read that stalls this long fails.
-            connection.readTimeout = if (request.realtime) REALTIME_TIMEOUT_MS else STALL_TIMEOUT_MS
-            connection.setRequestProperty("User-Agent", "oba-pocket-android/${BuildConfig.VERSION_NAME}")
-            for (header in request.headers) {
-                connection.setRequestProperty(header.name, header.value)
+        var redirects = 0
+        while (true) {
+            val connection = try {
+                url.openConnection() as HttpURLConnection
+            } catch (e: Exception) {
+                throw TransportException.Offline(e.toString())
             }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else null
-            // With transparent gzip, Android drops Content-Length (it
-            // counted the compressed bytes): -1, unknown.
-            val length = connection.contentLengthLong.takeIf { it >= 0 && stream != null }
-            return Response(connection, status.toUShort(), length?.toULong(), stream)
-        } catch (e: IOException) {
-            connection.disconnect()
-            throw TransportException.Offline(e.toString())
+            try {
+                // Followed here: Android's own following won't go from
+                // http:// to https://, a common move for feed links.
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = CONNECT_TIMEOUT_MS
+                // Real-time: a rider is waiting. The static zip: no overall
+                // limit, but a read that stalls this long fails.
+                connection.readTimeout = if (request.realtime) REALTIME_TIMEOUT_MS else STALL_TIMEOUT_MS
+                connection.setRequestProperty("User-Agent", "oba-pocket-android/${BuildConfig.VERSION_NAME}")
+                for (header in request.headers) {
+                    connection.setRequestProperty(header.name, header.value)
+                }
+                val status = connection.responseCode
+                if (status in REDIRECT_STATUSES && redirects < MAX_REDIRECTS) {
+                    val next = connection.getHeaderField("Location")?.let { URL(url, it) }
+                    // Up to https:// or along the same scheme; never down
+                    // to http://, which would send the API key in the clear.
+                    val allowed = next != null &&
+                        (next.protocol == url.protocol || (url.protocol == "http" && next.protocol == "https"))
+                    if (allowed) {
+                        connection.disconnect()
+                        checkDeadline(deadline)
+                        url = next!!
+                        redirects += 1
+                        continue
+                    }
+                }
+                val stream = if (status in 200..299) connection.inputStream else null
+                // An error status has no body the core reads: let the
+                // connection go now, not when it's garbage collected.
+                if (stream == null) connection.disconnect()
+                // With transparent gzip, Android drops Content-Length (it
+                // counted the compressed bytes): -1, unknown.
+                val length = connection.contentLengthLong.takeIf { it >= 0 && stream != null }
+                return Response(connection, status.toUShort(), length?.toULong(), stream, deadline)
+            } catch (e: IOException) {
+                connection.disconnect()
+                throw TransportException.Offline(e.toString())
+            } catch (e: TransportException) {
+                connection.disconnect()
+                throw e
+            }
         }
     }
 
@@ -51,6 +84,8 @@ class AndroidHttpTransport : HttpTransport {
         private val status: UShort,
         private val length: ULong?,
         private val stream: InputStream?,
+        /** When a real-time fetch gives up, as `System.nanoTime`. */
+        private val deadline: Long?,
     ) : HttpResponse {
         override fun status(): UShort = status
 
@@ -60,10 +95,14 @@ class AndroidHttpTransport : HttpTransport {
             val input = stream ?: return ByteArray(0)
             val buffer = ByteArray(maxBytes.toInt())
             val n = try {
+                checkDeadline(deadline)
                 input.read(buffer)
             } catch (e: IOException) {
                 connection.disconnect()
                 throw TransportException.Offline(e.toString())
+            } catch (e: TransportException) {
+                connection.disconnect()
+                throw e
             }
             if (n < 0) {
                 connection.disconnect()
@@ -77,5 +116,13 @@ class AndroidHttpTransport : HttpTransport {
         const val CONNECT_TIMEOUT_MS = 15_000
         const val REALTIME_TIMEOUT_MS = 20_000
         const val STALL_TIMEOUT_MS = 60_000
+        const val MAX_REDIRECTS = 10
+        val REDIRECT_STATUSES = setOf(301, 302, 303, 307, 308)
+
+        fun checkDeadline(deadline: Long?) {
+            if (deadline != null && System.nanoTime() - deadline > 0) {
+                throw TransportException.Offline("timed out")
+            }
+        }
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -108,6 +109,12 @@ fun StopMap(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var positioned by remember { mutableStateOf(false) }
+    /**
+     * Where the camera last rested (latitude, longitude, zoom), kept when
+     * the activity is remade (a rotation, dark mode), so the map doesn't
+     * jump back to the whole agency.
+     */
+    var savedCamera by rememberSaveable { mutableStateOf<DoubleArray?>(null) }
     /** Each pin's place on the screen, for TalkBack; empty while the map moves. */
     var pinPlaces by remember { mutableStateOf<List<Pair<StopSummary, Offset>>>(emptyList()) }
     val currentPins by rememberUpdatedState(pins)
@@ -155,6 +162,7 @@ fun StopMap(
             }
             m.addOnCameraMoveStartedListener { pinPlaces = emptyList() }
             m.addOnCameraIdleListener {
+                m.cameraPosition.target?.let { savedCamera = doubleArrayOf(it.latitude, it.longitude, m.cameraPosition.zoom) }
                 val box = m.projection.visibleRegion.latLngBounds
                 viewportChanged(Bounds(box.latitudeSouth, box.latitudeNorth, box.longitudeWest, box.longitudeEast))
                 placePins(m)
@@ -172,6 +180,10 @@ fun StopMap(
                 val stop = hit?.getStringProperty("id")?.let { id -> currentPins.firstOrNull { it.id == id } }
                 stop?.let(select)
                 stop != null
+            }
+            savedCamera?.let { c ->
+                positioned = true
+                m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(c[0], c[1]), c[2]))
             }
             map = m
         }
