@@ -91,6 +91,8 @@
     <!-- TalkBack: real-time couldn't be used. -->
     <string name="setup_not_available">Not available</string>
     <string name="setup_skipped">Skipped</string>
+    <!-- TalkBack, when setup finishes. -->
+    <string name="setup_ready">Your map is ready.</string>
 
     <!-- The map -->
     <string name="search_placeholder">Stop name or number</string>
