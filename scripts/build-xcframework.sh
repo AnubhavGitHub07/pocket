@@ -22,6 +22,12 @@ rustup target add $targets
 export IPHONEOS_DEPLOYMENT_TARGET=17.0
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
+# Line tables, kept in the static libraries' objects (not split out beside
+# them), so the app's dSYM covers the Rust code and TestFlight crash reports
+# name its functions and lines. The app's binary is stripped as usual.
+export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off
+
 echo "Building $targets …"
 target_args=""
 for target in $targets; do

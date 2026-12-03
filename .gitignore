@@ -9,3 +9,7 @@
 
 # Generated from ios/project.yml by `mise run ios-project`.
 /ios/OBAPocket.xcodeproj/
+
+# The signing team (ios/Signing.xcconfig) and `mise run ios-archive`'s output.
+/ios/Signing.local.xcconfig
+/ios/build/
