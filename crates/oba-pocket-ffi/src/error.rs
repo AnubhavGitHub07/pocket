@@ -102,6 +102,7 @@ impl From<oba_pocket_db::Error> for PocketError {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl From<ureq::Error> for PocketError {
     fn from(e: ureq::Error) -> Self {
         match e {

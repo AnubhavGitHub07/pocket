@@ -5,3 +5,9 @@ ffi_module_name = "OBAPocketCoreFFI"
 # PocketError's rider-facing LocalizedError conformance is hand-written
 # (ios/OBAPocketCore/Sources/OBAPocketCore/PocketError+Message.swift).
 omit_localized_error_conformance = true
+
+# Names for the generated Kotlin: `import org.onebusaway.pocket.core.*` in the
+# Android app, loading liboba_pocket_ffi.so.
+[bindings.kotlin]
+package_name = "org.onebusaway.pocket.core"
+cdylib_name = "oba_pocket_ffi"

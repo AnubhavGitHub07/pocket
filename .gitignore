@@ -13,3 +13,12 @@
 # The signing team (ios/Signing.xcconfig) and `mise run ios-archive`'s output.
 /ios/Signing.local.xcconfig
 /ios/build/
+
+# Built by `mise run android-core`, and Gradle's output.
+/android/app/src/main/jniLibs/
+/android/app/src/main/java/org/onebusaway/pocket/core/
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/app/build/
+/android/local.properties

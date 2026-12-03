@@ -904,6 +904,7 @@ name = "oba-pocket-ffi"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "http",
  "oba-pocket-core",
  "oba-pocket-db",
  "serde",
