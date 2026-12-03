@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's bus (ios/Design/AppIcon), for the widget's messages: one colour, windows cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="21dp"
+    android:height="24dp"
+    android:viewportWidth="370"
+    android:viewportHeight="425">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M70,0H300A70,70 0,0 1,370 70V355A30,30 0,0 1,340 385H30A30,30 0,0 1,0 355V70A70,70 0,0 1,70 0Z M68,30h228v25h-228z M23,76h149v139h-149z M193,76h146v140h-146z M23,269h91v44h-91z M256,269h87v40h-87z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,350H86A30,30 0,0 1,116 380V393A30,30 0,0 1,86 423H42A30,30 0,0 1,12 393V380A30,30 0,0 1,42 350Z M284,350H328A30,30 0,0 1,358 380V393A30,30 0,0 1,328 423H284A30,30 0,0 1,254 393V380A30,30 0,0 1,284 350Z" />
+</vector>

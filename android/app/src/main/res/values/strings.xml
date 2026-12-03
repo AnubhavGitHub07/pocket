@@ -299,4 +299,22 @@
         <item quantity="one">%d day ago</item>
         <item quantity="other">%d days ago</item>
     </plurals>
+
+    <!-- The home screen widget -->
+    <!-- The widget's name in the widget picker. -->
+    <string name="widget_name">Next Buses</string>
+    <!-- The widget's description in the widget picker. Keep “OBA Pocket” (the app’s name) as is. -->
+    <string name="widget_description">Your saved stop’s next buses, from OBA Pocket.</string>
+    <!-- Widget, before an agency is set up. Keep “OBA Pocket” (the app’s name) as is. -->
+    <string name="widget_not_set_up">Open OBA Pocket to set up your city</string>
+    <!-- Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is. -->
+    <string name="widget_no_saved_stops">Save a stop in OBA Pocket to see it here</string>
+    <!-- Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM. -->
+    <string name="widget_as_of">As of %1$s</string>
+    <!-- Choosing the widget's stop: the screen's title. -->
+    <string name="widget_choose_stop">Choose Stop</string>
+    <!-- Choosing the widget's stop: what it does. -->
+    <string name="widget_choose_stop_detail">Choose which saved stop the widget shows.</string>
+    <!-- Closes a screen, keeping what's there. -->
+    <string name="done">Done</string>
 </resources>

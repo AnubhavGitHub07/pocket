@@ -296,4 +296,39 @@ class AppModelTest {
         app.openSettings()
         assertFalse(app.state.value.settings === first)
     }
+
+    // The widget's link, and telling it about changes
+
+    @Test fun aLinkBeforeTheMapShowsOpensThatStopOnceItDoes() = runTest {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        val app = app()
+        app.openStop("1108")
+        app.start()
+        advanceUntilIdle()
+        assertEquals("1108", app.state.value.map?.state?.value?.selected?.id)
+    }
+
+    @Test fun aLinkOnTheMapOpensThatStopAndClosesSettings() = runTest {
+        val app = appOnTheMap(importedDaysAgo = 1)
+        app.openSettings()
+        app.openStop("431")
+        advanceUntilIdle()
+        assertNull(app.state.value.settings)
+        assertEquals("431", app.state.value.map?.state?.value?.selected?.id)
+    }
+
+    @Test fun theWidgetHearsWhenTheScheduleChanges() = runTest {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        var changes = 0
+        val app = AppModel(
+            service, saved, XmlStrings, RiderFormats.US, modelScope(),
+            now = { eveningInstant }, deviceZone = SEATTLE, onScheduleChanged = { changes += 1 },
+        )
+        app.start()
+        assertEquals(1, changes)
+        app.changeAgency()
+        assertEquals(2, changes)
+    }
 }

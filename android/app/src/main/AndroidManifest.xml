@@ -17,10 +17,39 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- obapocket://stop?id=431, from the widget: the map on that stop. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="obapocket" android:host="stop" />
+            </intent-filter>
+        </activity>
+
+        <!-- The home screen widget: a saved stop's next buses. -->
+        <receiver
+            android:name=".widget.StopWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/stop_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.ChooseStopActivity"
+            android:exported="true"
+            android:label="@string/widget_choose_stop">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
     </application>

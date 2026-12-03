@@ -1,0 +1,129 @@
+package org.onebusaway.pocket.model
+
+import java.time.Instant
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.onebusaway.pocket.core.ArrivalStatus
+import org.onebusaway.pocket.core.PocketException
+import org.onebusaway.pocket.core.RealtimeStatus
+
+class StopWidgetTest {
+    private val now: Instant = Instant.ofEpochSecond(EVENING)
+    private val formatter = ArrivalFormatter(SEATTLE, XmlStrings, RiderFormats.US)
+
+    private fun timeline(service: FakePocketService?, saved: List<String>) =
+        StopWidgetTimeline(service, saved, XmlStrings, RiderFormats.US, SEATTLE)
+
+    @Test fun withNoScheduleItAsksToSetUp() = runTest {
+        assertEquals(StopWidgetContent.NotSetUp, timeline(null, listOf("431")).content(null, now))
+        assertEquals(StopWidgetContent.NotSetUp, timeline(FakePocketService(listOf(pike)), listOf("431")).content(null, now))
+    }
+
+    @Test fun withNoSavedStopsItAsksToSaveOne() = runTest {
+        val service = FakePocketService(listOf(pike), setUp = true)
+        assertEquals(StopWidgetContent.NoSavedStops, timeline(service, emptyList()).content(null, now))
+    }
+
+    @Test fun showsTheChosenStopWhileItsSavedElseTheFirst() = runTest {
+        val service = FakePocketService(listOf(pike, fourth), setUp = true)
+        val chosen = timeline(service, listOf("431", "1108")).content("1108", now) as StopWidgetContent.Board
+        assertEquals("1108", chosen.board.stopId)
+        assertEquals("Pike St & 4th Ave", chosen.board.title)
+        // Unsaved since: the first saved stop.
+        val first = timeline(service, listOf("431")).content("1108", now) as StopWidgetContent.Board
+        assertEquals("431", first.board.stopId)
+        val unchosen = timeline(service, listOf("1108", "431")).content(null, now) as StopWidgetContent.Board
+        assertEquals("1108", unchosen.board.stopId)
+    }
+
+    @Test fun aFailedReadIsUnavailableAndStillLinksToTheStop() = runTest {
+        val service = FakePocketService(listOf(pike), setUp = true)
+        service.isSetUp = true
+        service.failure = PocketException.Storage("Couldn’t read the schedule.")
+        val content = timeline(service, listOf("431")).content(null, now)
+        // isSetUp isn't scripted to fail, arrivals is.
+        assertEquals(StopWidgetContent.Unavailable("431"), content)
+        assertEquals("obapocket://stop?id=431", content.link)
+    }
+
+    @Test fun boardHasLiveStatusTimeAndALink() = runTest {
+        val service = FakePocketService(listOf(pike), setUp = true)
+        service.arrivals["431"] = listOf(item(scheduled = EVENING + 240, predicted = EVENING + 240, minutes = 4, status = ArrivalStatus.OnTime))
+        val content = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
+        assertTrue(content.board.isLive)
+        assertEquals(formatter.time(EVENING), content.board.asOf)
+        assertEquals("4 min", content.board.rows.single().minutes)
+        assertEquals("obapocket://stop?id=431", content.link)
+
+        service.realtime = RealtimeStatus.Unavailable("down")
+        val scheduled = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
+        assertFalse(scheduled.board.isLive)
+    }
+
+    @Test fun noBusesIsABoardWithNoRows() = runTest {
+        val service = FakePocketService(listOf(pike), setUp = true)
+        val content = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
+        assertTrue(content.board.rows.isEmpty())
+        assertNull(content.board.split())
+    }
+
+    @Test fun rowsDropGoneBusesAndStopAtFourComing() {
+        val arrivals = listOf(
+            item(scheduled = EVENING - 120, minutes = -2),
+            item(route = "D Line", scheduled = EVENING + 60, minutes = 1),
+            item(route = "X", scheduled = EVENING + 120, minutes = 2, status = ArrivalStatus.Canceled),
+            item(route = "C Line", scheduled = EVENING + 300, minutes = 5),
+            item(route = "21", scheduled = EVENING + 600, minutes = 10),
+            item(route = "40", scheduled = EVENING + 900, minutes = 15),
+            item(route = "62", scheduled = EVENING + 1200, minutes = 20),
+        )
+        val rows = StopWidgetTimeline.rows(arrivals, now, formatter)
+        // Gone dropped; the canceled one kept but not counted.
+        assertEquals(listOf("D Line", "X", "C Line", "21", "40"), rows.map { it.route })
+        assertEquals(4, rows.count { !it.isCanceled })
+    }
+
+    @Test fun rowsCountMinutesFromTheRefresh() {
+        val later = now.plusSeconds(150)
+        val rows = StopWidgetTimeline.rows(listOf(item(scheduled = EVENING + 300, predicted = EVENING + 420, minutes = 7)), later, formatter)
+        // 270 s from the refresh: rounded as the core rounds, 5 min.
+        assertEquals("5 min", rows.single().minutes)
+    }
+
+    @Test fun countedRoundsLikeTheCore() {
+        val bus = item(scheduled = EVENING + 89)
+        assertEquals(1L, bus.counted(now).minutesUntil)
+        assertEquals(2L, item(scheduled = EVENING + 90).counted(now).minutesUntil)
+        assertEquals(-1L, item(scheduled = EVENING - 31).counted(now).minutesUntil)
+        assertEquals(0L, item(scheduled = EVENING - 29).counted(now).minutesUntil)
+    }
+
+    @Test fun splitSkipsCanceledForTheFirstBus() {
+        val rows = StopWidgetTimeline.rows(
+            listOf(
+                item(route = "X", scheduled = EVENING + 60, status = ArrivalStatus.Canceled),
+                item(route = "E Line", scheduled = EVENING + 120),
+                item(route = "D Line", scheduled = EVENING + 180),
+            ),
+            now, formatter,
+        )
+        val (first, rest) = StopWidgetBoard("431", "3rd Ave & Pike St", rows, true, "8:52 PM").split()!!
+        assertEquals("E Line", first.route)
+        assertEquals(listOf("X", "D Line"), rest.map { it.route })
+    }
+
+    @Test fun linksRoundTrip() {
+        assertEquals("obapocket://stop?id=431", PocketLink.stop("431"))
+        assertEquals("431", PocketLink.stopId("obapocket://stop?id=431"))
+        assertEquals("1_431 & co", PocketLink.stopId(PocketLink.stop("1_431 & co")))
+        assertNull(PocketLink.stopId("obapocket://stop?id="))
+        assertNull(PocketLink.stopId("obapocket://map?id=431"))
+        assertNull(PocketLink.stopId("https://stop?id=431"))
+        assertNull(PocketLink.stopId(null))
+        assertNull(PocketLink.stopId("not a link"))
+    }
+}

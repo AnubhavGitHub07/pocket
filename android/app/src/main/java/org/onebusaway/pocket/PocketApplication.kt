@@ -3,6 +3,7 @@ package org.onebusaway.pocket
 import android.app.Application
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.onebusaway.pocket.core.Pocket
 import org.onebusaway.pocket.core.setHttpTransport
@@ -17,6 +18,8 @@ import org.onebusaway.pocket.service.LivePocketService
 import org.onebusaway.pocket.service.MemoryStore
 import org.onebusaway.pocket.service.SavedStops
 import org.onebusaway.pocket.service.SharedPreferencesStore
+import org.onebusaway.pocket.widget.WidgetData
+import org.onebusaway.pocket.widget.WidgetRefresh
 
 /**
  * OneBusAway Pocket: installs the core's HTTPS, and holds the app model,
@@ -54,13 +57,18 @@ class PocketApplication : Application() {
                 val pocket = Pocket.withDirectories(root.resolve("work").path, root.resolve("shared").path)
                 Triple(
                     LivePocketService(pocket),
-                    SavedStops(SharedPreferencesStore(this, "saved-stops")),
+                    SavedStops(SharedPreferencesStore(this, WidgetData.SAVED_STOPS)),
                     SharedPreferencesStore(this, "updates"),
                 )
+            }
+            if (!demo) {
+                // The widget shows My Stops: redraw it when they change.
+                scope.launch { savedStops.ids.drop(1).collect { WidgetRefresh.now(this@PocketApplication) } }
             }
             AppModel(
                 service, savedStops, strings, RiderFormats.device(this), scope,
                 visibility = visibility, updateStore = updates,
+                onScheduleChanged = { if (!demo) WidgetRefresh.now(this) },
             ).also { model -> scope.launch { model.start() } }
         }.recoverCatching { throw StartupException(riderMessage(it, strings)) }
         app = made

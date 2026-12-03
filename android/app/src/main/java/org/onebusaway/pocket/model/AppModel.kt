@@ -31,6 +31,8 @@ class AppModel(
     private val visibility: AppVisibility = AppVisibility.AlwaysForeground,
     /** Where the last automatic update's time is kept between launches. */
     private val updateStore: KeyValueStore? = null,
+    /** The schedule was set up, updated or deleted: the home screen widget redraws. */
+    private val onScheduleChanged: () -> Unit = {},
 ) {
     enum class Screen {
         /** Checking whether the app is set up. */
@@ -79,6 +81,9 @@ class AppModel(
 
     /** [showMap] is under way (a double tap on Show the Map). */
     private var showingMap = false
+
+    /** A stop a link (the widget) asked to open before the map showed. */
+    private var pendingStopId: String? = null
 
     /** Where Cancel on "Building your map" goes back to. */
     private var setupOrigin = Screen.Welcome
@@ -189,10 +194,29 @@ class AppModel(
             val map = MapModel(service, savedStops, formatter, scope, now)
             _state.update { it.copy(map = map, setup = null, screen = Screen.Map) }
             showScheduleAge()
+            onScheduleChanged()
             map.load()
+            pendingStopId?.let { id ->
+                pendingStopId = null
+                map.open(id)
+            }
         } finally {
             showingMap = false
         }
+    }
+
+    /**
+     * Opens [stopId]'s panel on the map, as the widget's link asks: now if
+     * the map is showing, else once it shows. Settings and Want More close.
+     */
+    fun openStop(stopId: String) {
+        _state.update { it.copy(settings = null, showsWantMore = false) }
+        val map = current.map
+        if (map == null || current.screen != Screen.Map) {
+            pendingStopId = stopId
+            return
+        }
+        scope.launch { map.open(stopId) }
     }
 
     // Keeping the schedule current
@@ -265,6 +289,7 @@ class AppModel(
             // and the ran-out warning carry on.
             runCatching { service.feedStatus() }.getOrNull()?.let { feedStatus = it }
             showScheduleAge()
+            onScheduleChanged()
             current.map?.load()
         }
         return settings
@@ -284,6 +309,7 @@ class AppModel(
                 return
             }
             savedStops.removeAll()
+            onScheduleChanged()
             lastSettings = null
             feedConfig = null
             feedStatus = null
