@@ -44,6 +44,21 @@ struct SetupModelTests {
         #expect(background.ended == 1)
     }
 
+    @Test func aFeedProblemAfterASuspensionIsStillAFailure() async {
+        let background = FakeBackgroundTime()
+        service.setupScript.withLock { $0 = { _, _ in
+            await background.expire()
+            throw PocketError.ServerError(message: "The server said 404.")
+        } }
+        let setup = SetupModel(config: seattlePreset(), service: service, locale: us, backgroundTime: background.time)
+        await setup.run()
+        #expect(service.state.withLock { $0.setupConfigs.count } == 1)
+        guard case .failed = setup.phase else {
+            Issue.record("\(setup.phase)")
+            return
+        }
+    }
+
     @Test func suspendedOverAndOverItGivesUp() async {
         let background = FakeBackgroundTime()
         service.setupScript.withLock { $0 = { _, _ in

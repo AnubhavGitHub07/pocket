@@ -111,8 +111,9 @@ final class SetupModel {
             let failure = await attempt()
             endBackgroundTime()
             guard let failure, phase == .running else { return }
-            // The download may have broken only because iOS suspended it.
-            if suspended, retries > 0 {
+            // The connection may have broken only because iOS suspended the
+            // app. Any other failure (a 404, a bad zip) is the feed's.
+            if suspended, retries > 0, case .Offline? = failure as? PocketError {
                 retries -= 1
                 continue
             }

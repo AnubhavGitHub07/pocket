@@ -27,6 +27,13 @@ struct ScheduleAgeTests {
         #expect(!age(lastServiceDate: 20261204).needsUpdate)
     }
 
+    @Test func oneThatRanOutIsDownloadedAgainAtMostDaily() {
+        // The agency still serves a schedule that has run out.
+        #expect(!age(importedDaysAgo: 0.5, lastServiceDate: 20261130).needsUpdate)
+        #expect(age(importedDaysAgo: 0.5, lastServiceDate: 20261130).hasEnded)
+        #expect(age(importedDaysAgo: 1, lastServiceDate: 20261130).needsUpdate)
+    }
+
     @Test func itRunsOutAfterItsLastDayInTheAgencysTimeZone() {
         // Dec 1 is still today in Seattle.
         #expect(!age(lastServiceDate: 20261201).hasEnded)

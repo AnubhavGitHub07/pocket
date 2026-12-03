@@ -62,7 +62,7 @@ final class DemoPocketService: PocketService {
 
     /// Two months from today, so the made-up schedule never runs out.
     private static func demoLastServiceDate() -> Int64 {
-        ScheduleAge.dateKey(.now.addingTimeInterval(60 * 86_400), in: .current)
+        ScheduleAge.dateKey(.now.addingTimeInterval(60 * 86_400), in: Calendar(identifier: .gregorian))
     }
 
     private static func status() -> FeedStatus {

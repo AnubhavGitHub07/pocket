@@ -10,6 +10,10 @@ struct ScheduleAge {
     static let updateAfter: TimeInterval = 7 * 86_400
     /// …or this close to its last day of service.
     static let updateBeforeEnd: TimeInterval = 2 * 86_400
+    /// But not for its last day if it was downloaded this recently: an
+    /// agency still serving a schedule that has run out would otherwise be
+    /// downloaded again every hour (and on each launch).
+    static let retryEndedAfter: TimeInterval = 86_400
 
     let lastServiceDate: Int64?
     let importedAt: Date
@@ -32,10 +36,11 @@ struct ScheduleAge {
         return lastServiceDate < Self.dateKey(now, in: calendar)
     }
 
-    /// A week old, or about to run out.
+    /// A week old, or about to run out (and not downloaded today).
     var needsUpdate: Bool {
-        if now.timeIntervalSince(importedAt) >= Self.updateAfter { return true }
-        guard let lastServiceDate else { return false }
+        let age = now.timeIntervalSince(importedAt)
+        if age >= Self.updateAfter { return true }
+        guard let lastServiceDate, age >= Self.retryEndedAfter else { return false }
         return lastServiceDate <= Self.dateKey(now.addingTimeInterval(Self.updateBeforeEnd), in: calendar)
     }
 

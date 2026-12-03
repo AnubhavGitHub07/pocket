@@ -268,7 +268,9 @@ final class AppModel {
         settings.onUpdated = { [weak self] in
             guard let self else { return }
             reloadWidgets()
-            feedStatus = try? await service.feedStatus()
+            // Unreadable just now: keep the old one, so updates by itself
+            // and the ran-out warning carry on.
+            if let status = try? await service.feedStatus() { feedStatus = status }
             showScheduleAge()
             await map?.load()
         }
