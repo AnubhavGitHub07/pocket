@@ -45,15 +45,29 @@ All of it is under `app/src/main/java/org/onebusaway/pocket/`.
 | `net` | `AndroidHttpTransport`: the core fetches feeds through Android's own HTTPS stack, installed once by `PocketApplication`. |
 | `service` | `PocketService`, the app's interface to the core (`LivePocketService` runs each call off the main thread), and `DemoPocketService`. `Storage.kt` holds saved stops and the automatic-update throttle in SharedPreferences. `AppVisibility` tracks whether the app is on screen. |
 | `model` | Plain Kotlin state holders, one per screen, each exposing a `StateFlow`. They're ported from the iPhone app's models, with the same rules: `AppModel` (which screen, first run, Change Agency, the automatic weekly update), `SetupModel` (building the map, with Cancel and Retry), `MapModel` (the viewport, search, the selected stop, My Stops, the 30-second refresh), `SettingsModel`, `FeedForm`, and `ScheduleAge`. Rider-facing text comes from `RiderText.kt`, `StopText.kt`, and `ArrivalRow.kt`. They take a `Strings` interface, so the JVM tests read the same `strings.xml`. |
-| `ui` | Jetpack Compose screens: `RootScreen` switches between `WelcomeScreen`, `FeedFormScreen`, `BuildingScreen`, and `map/MapScreen`, with `SettingsScreen` and `WantMoreScreen` as full-screen dialogs. `ui/map` has the MapLibre map (`StopMap`, with OpenFreeMap tiles), the search field, the bottom-sheet panels (My Stops and the selected stop), arrival rows, and location. `ui/theme` has the colors. |
+| `ui` | Jetpack Compose screens: `RootScreen` switches between `WelcomeScreen`, `FeedFormScreen`, `BuildingScreen`, and `map/MapScreen`, with `SettingsScreen` and `WantMoreScreen` as full-screen dialogs. `ui/map` has the MapLibre map (`StopMap`, with OpenFreeMap's Liberty style, or its Dark style in dark mode, switched with the theme), the search field, the bottom-sheet panels (My Stops and the selected stop), arrival rows, and location. `ui/theme` has the colors. |
+| `widget` | The home screen widget (Glance), matching the iPhone widget: see below. |
 
 `PocketApplication` makes one `AppModel` per process, so setup and Update Now keep running across rotation. `MainActivity` only shows it.
 
-Every string is in `app/src/main/res/values/strings.xml`, using the iPhone app's English. There are no translations yet.
+### The home screen widget
+
+`widget/StopWidget.kt` shows one saved stop's next buses in small and medium sizes (each with a taller variant), as the iPhone widget does. What it shows comes from `model/StopWidget.kt` (`StopWidgetTimeline`, unit tested), which reads the shared schedule through `Pocket.reader` and never writes. `ChooseStopActivity` is its configuration screen, where the rider picks which saved stop to show. Tapping the widget opens the app on that stop (`obapocket://stop?id=…`, handled by `MainActivity`).
+
+Android redraws widgets only when asked, unlike iOS timelines. `WidgetRefresh` redraws every 15 minutes with WorkManager, and at once when a stop is saved or unsaved, when the schedule changes, or when the language changes. The minutes are counted at each redraw, and the widget always shows "As of" with the time.
+
+### Strings and translations
+
+The English strings are in `app/src/main/res/values/strings.xml`, using the iPhone app's English. The translations in `values-<language>/` (the iPhone app's 24 languages; `b+zh+Hans`, `b+zh+Hant` and `b+fil` for Chinese and Filipino) were generated from `ios/OBAPocket/Support/Localizable.xcstrings`, matching each Android string to its iOS key by the English text. When iOS strings change, update the Android ones to match.
+
+Some strings exist only on Android: the TalkBack action labels (imperative, where iOS has third-person hints), the map credits, "No app on this phone can open the link" and Change Agency's message (which says "phone" where iOS says "iPhone"). These were translated for Android, not by the iPhone app's translators, and are worth a native speaker's review.
+
+"2 minutes ago" and file sizes come from the phone's own formatters (ICU), as on iOS. Their English strings are only for the JVM tests and are marked `translatable="false"`. `res/xml/locales_config.xml` lists the languages for Android's per-app language setting (Settings > Apps > OBA Pocket > Language), so keep it in step with the `values-*` folders. To try a language: `adb shell cmd locale set-app-locales org.onebusaway.pocket --locales ar`.
+
+`./gradlew :app:lintDebug` checks for missing or extra translations and mismatched format arguments. It must pass.
 
 Tests:
 
-- `app/src/test`: JVM unit tests for the models against a fake `PocketService`. `LiveCoreTest` also runs the real core on a small GTFS fixture.
+- `app/src/test`: JVM unit tests for the models (and the widget's content) against a fake `PocketService`. `LiveCoreTest` also runs the real core on a small GTFS fixture.
 - `app/src/androidTest`: Compose UI tests on the made-up data. They cover the first run through to a saved stop in My Stops, the feed form, Settings (Update Now and Change Agency), and an accessibility pass: every tappable element is at least 48 dp and labeled, every screen has a heading, and each bus is read as one sentence.
 
-Not done yet: the home-screen widget, and translations.
