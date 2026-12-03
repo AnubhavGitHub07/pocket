@@ -331,4 +331,27 @@ class AppModelTest {
         app.changeAgency()
         assertEquals(2, changes)
     }
+
+    @Test fun aNewLanguageRewritesTheTextAlreadyShown() = runTest {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        var spec = RiderFormats.Spec(java.util.Locale.US, "h:mm a", "MMM d", null)
+        var changes = 0
+        val app = AppModel(
+            service, saved, XmlStrings, RiderFormats { spec }, modelScope(),
+            now = { eveningInstant }, deviceZone = SEATTLE, onScheduleChanged = { changes += 1 },
+        )
+        app.start()
+        app.openSettings()
+        app.state.value.settings!!.load()
+        val before = app.state.value.settings!!.state.value.scheduleLine
+        spec = RiderFormats.Spec(java.util.Locale.US, "HH:mm", "d MMM", null)
+        app.languageChanged()
+        advanceUntilIdle()
+        val after = app.state.value.settings!!.state.value.scheduleLine
+        assertTrue(before, before.contains("PM") || before.contains("AM"))
+        assertFalse(after, after.contains("PM") || after.contains("AM"))
+        // The widget is redrawn in the new language too.
+        assertEquals(2, changes)
+    }
 }

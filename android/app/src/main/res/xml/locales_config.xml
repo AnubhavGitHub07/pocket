@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's languages, for Android's per-app language setting: keep in step with the values-* folders. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="am" />
+    <locale android:name="ar" />
+    <locale android:name="es" />
+    <locale android:name="fa" />
+    <locale android:name="fil" />
+    <locale android:name="fr" />
+    <locale android:name="hi" />
+    <locale android:name="ht" />
+    <locale android:name="ja" />
+    <locale android:name="km" />
+    <locale android:name="ko" />
+    <locale android:name="lo" />
+    <locale android:name="om" />
+    <locale android:name="pa" />
+    <locale android:name="pl" />
+    <locale android:name="pt" />
+    <locale android:name="ru" />
+    <locale android:name="sm" />
+    <locale android:name="so" />
+    <locale android:name="ti" />
+    <locale android:name="uk" />
+    <locale android:name="vi" />
+    <locale android:name="zh-Hans" />
+    <locale android:name="zh-Hant" />
+</locale-config>

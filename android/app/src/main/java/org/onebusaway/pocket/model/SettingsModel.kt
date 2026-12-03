@@ -94,7 +94,7 @@ class SettingsModel(
         val checked = Instant.ofEpochSecond(check.checkedAt)
         // A fetch this second (or a moment ahead of the phone's clock).
         val justNow = checked.epochSecond - now().epochSecond > -1
-        val elapsed = timeAgo(checked, now(), strings)
+        val elapsed = timeAgo(checked, now(), strings, formats)
         return when (val status = check.status) {
             RealtimeStatus.Available -> if (justNow) {
                 strings.get(R.string.settings_realtime_working_just_now)

@@ -75,5 +75,14 @@ class PocketApplication : Application() {
         return made
     }
 
+    private var language: String? = null
+
+    /** Rewrites the model's text when the activity comes back in another language. */
+    fun noticeLanguage(tags: String) {
+        val previous = language
+        language = tags
+        if (previous != null && previous != tags) app?.getOrNull()?.languageChanged()
+    }
+
     class StartupException(message: String) : Exception(message)
 }

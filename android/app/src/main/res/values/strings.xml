@@ -6,7 +6,7 @@
 -->
 <resources>
     <!-- The launcher's name for the app. -->
-    <string name="app_name">OBA Pocket</string>
+    <string name="app_name" translatable="false">OBA Pocket</string>
     <string name="app_full_name" translatable="false">OneBusAway Pocket</string>
 
     <!-- Startup -->
@@ -120,7 +120,7 @@
     <!-- TalkBack, for a saved stop on the map. The variable is its direction and number. -->
     <string name="stop_pin_saved">%1$s, saved</string>
     <!-- The map's credit, always shown. Keep "OpenStreetMap" as is. -->
-    <string name="map_attribution">© OpenStreetMap</string>
+    <string name="map_attribution" translatable="false">© OpenStreetMap</string>
     <string name="map_attribution_action">Show map credits</string>
     <string name="map_credits_title">Map credits</string>
     <string name="map_credits_body">Map tiles from OpenFreeMap, built with OpenMapTiles from OpenStreetMap data. © OpenStreetMap contributors.</string>
@@ -275,27 +275,27 @@
     <string name="get_oba">Get OneBusAway</string>
     <string name="keep_using">Keep Using OBA Pocket</string>
 
-    <!-- Sizes and times -->
-    <plurals name="file_size_bytes">
+    <!-- Sizes and times: English for the JVM tests only. The app writes these with the phone’s own formatters (ICU), which know every language, as the iPhone app does. -->
+    <plurals name="file_size_bytes" translatable="false">
         <item quantity="one">%1$s byte</item>
         <item quantity="other">%1$s bytes</item>
     </plurals>
-    <string name="file_size_kb">%1$s KB</string>
-    <string name="file_size_mb">%1$s MB</string>
-    <string name="file_size_gb">%1$s GB</string>
-    <plurals name="seconds_ago">
+    <string name="file_size_kb" translatable="false">%1$s KB</string>
+    <string name="file_size_mb" translatable="false">%1$s MB</string>
+    <string name="file_size_gb" translatable="false">%1$s GB</string>
+    <plurals name="seconds_ago" translatable="false">
         <item quantity="one">%d second ago</item>
         <item quantity="other">%d seconds ago</item>
     </plurals>
-    <plurals name="minutes_ago">
+    <plurals name="minutes_ago" translatable="false">
         <item quantity="one">%d minute ago</item>
         <item quantity="other">%d minutes ago</item>
     </plurals>
-    <plurals name="hours_ago">
+    <plurals name="hours_ago" translatable="false">
         <item quantity="one">%d hour ago</item>
         <item quantity="other">%d hours ago</item>
     </plurals>
-    <plurals name="days_ago">
+    <plurals name="days_ago" translatable="false">
         <item quantity="one">%d day ago</item>
         <item quantity="other">%d days ago</item>
     </plurals>

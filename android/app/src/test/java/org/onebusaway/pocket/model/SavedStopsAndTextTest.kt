@@ -79,4 +79,18 @@ class RiderTextTest {
     @Test fun noBusesNamesTheWindow() {
         assertEquals("No buses in the next 35 minutes.", ArrivalWindow.noBuses(XmlStrings))
     }
+
+    @Test fun thePhonesOwnUnitsAreUsedWhenThereAreSome() {
+        val units = object : UnitFormats {
+            override fun ago(amount: Int, unit: java.time.temporal.ChronoUnit) = "$amount $unit"
+            override fun bytes(value: Double, unit: ByteUnit, fractionDigits: Int) = "%.${fractionDigits}f $unit".format(java.util.Locale.US, value)
+        }
+        val formats = RiderFormats(java.util.Locale.US, "h:mm a", "MMM d", units)
+        val now = java.time.Instant.ofEpochSecond(EVENING)
+        assertEquals("3 Minutes", timeAgo(now.minusSeconds(200), now, XmlStrings, formats))
+        assertEquals("2 Days", timeAgo(now.minusSeconds(2 * 86_400), now, XmlStrings, formats))
+        assertEquals("51.3 Megabyte", fileSize(51_300_000, XmlStrings, formats))
+        assertEquals("512 Kilobyte", fileSize(512_000, XmlStrings, formats))
+        assertEquals("1 Byte", fileSize(1, XmlStrings, formats))
+    }
 }

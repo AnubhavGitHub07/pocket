@@ -17,6 +17,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = (application as PocketApplication).appModel(demo = intent.getBooleanExtra(EXTRA_DEMO, false))
         if (savedInstanceState == null) openLink(intent)
+        // Remade for a new language (Settings > Apps > OBA Pocket > Language).
+        (application as PocketApplication).noticeLanguage(resources.configuration.locales.toLanguageTags())
         setContent {
             PocketTheme {
                 app.fold(

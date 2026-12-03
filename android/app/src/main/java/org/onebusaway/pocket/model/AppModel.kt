@@ -263,6 +263,19 @@ class AppModel(
         }
     }
 
+    /**
+     * The rider chose another language (or clock setting): text already
+     * written in the old one (times, "2 minutes ago") is written again.
+     */
+    fun languageChanged() {
+        showScheduleAge()
+        onScheduleChanged()
+        scope.launch {
+            current.map?.refresh()
+            current.settings?.load()
+        }
+    }
+
     // Settings
 
     fun openSettings() {
