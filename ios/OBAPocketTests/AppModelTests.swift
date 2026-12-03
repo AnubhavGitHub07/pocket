@@ -12,6 +12,63 @@ struct AppModelTests {
         AppModel(service: service, savedStops: saved, sleep: noSleep, now: { Date(unixTime: evening) }, locale: us)
     }
 
+    // MARK: Keeping the schedule current
+
+    func appOnTheMap(importedDaysAgo days: Int64, lastServiceDate: Int64? = 20270301) async -> AppModel {
+        service.state.withLock {
+            $0.setUp = true
+            $0.savedConfig = seattlePreset()
+            $0.feedStatus.importedAt = evening - days * 86_400
+            $0.feedStatus.lastServiceDate = lastServiceDate
+        }
+        let app = app()
+        await app.start()
+        return app
+    }
+
+    @Test func aWeekOldScheduleUpdatesByItselfAtMostHourly() async {
+        let app = await appOnTheMap(importedDaysAgo: 8)
+        await app.updateScheduleIfOld()
+        #expect(service.state.withLock { $0.setupConfigs } == [seattlePreset()])
+        // Still old (the fake doesn't change it): not again within the hour.
+        await app.updateScheduleIfOld()
+        #expect(service.state.withLock { $0.setupConfigs.count } == 1)
+    }
+
+    @Test func aFreshScheduleIsLeftAlone() async {
+        let app = await appOnTheMap(importedDaysAgo: 1)
+        await app.updateScheduleIfOld()
+        #expect(service.state.withLock { $0.setupConfigs }.isEmpty)
+        #expect(app.map?.scheduleNote == nil)
+    }
+
+    @Test func settingsShowsTheUpdateItStartedByItself() async {
+        let app = await appOnTheMap(importedDaysAgo: 8)
+        let gate = AsyncStream<Void>.makeStream()
+        service.setupScript.withLock { $0 = { _, _ in
+            for await _ in gate.stream { break }
+            return FakePocketService.status()
+        } }
+        let update = Task { await app.updateScheduleIfOld() }
+        while service.state.withLock({ $0.setupConfigs.isEmpty }) { await Task.yield() }
+        app.openSettings()
+        #expect(app.settings?.isUpdating == true)
+        gate.continuation.yield()
+        await update.value
+    }
+
+    @Test func aScheduleThatRanOutSaysSoUntilItsUpdated() async {
+        let app = await appOnTheMap(importedDaysAgo: 1, lastServiceDate: 20261130)
+        #expect(app.map?.scheduleNote == "This schedule ran out on Nov 30, so times may be wrong. Update it in Settings.")
+        service.setupScript.withLock { $0 = { [service] _, _ in
+            service.state.withLock { $0.feedStatus.lastServiceDate = 20270301 }
+            return FakePocketService.status()
+        } }
+        await app.updateScheduleIfOld()
+        #expect(service.state.withLock { $0.setupConfigs.count } == 1)
+        #expect(app.map?.scheduleNote == nil)
+    }
+
     @Test func aNewInstallStartsOnWelcome() async {
         let app = app()
         #expect(app.screen == .launching)

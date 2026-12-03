@@ -53,6 +53,8 @@ final class MapModel {
 
     private(set) var board: [BoardStop] = []
     private(set) var boardStatus: String
+    /// The schedule has run out: say so above the stops (set by AppModel).
+    var scheduleNote: String?
     /// How far up the panel under the map is pulled.
     var sheetDetent: SheetDetent = .medium
     /// Pulled all the way up.

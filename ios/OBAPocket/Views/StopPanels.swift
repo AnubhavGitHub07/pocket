@@ -9,6 +9,7 @@ struct MyStopsPanel: View {
     let proxy: FloatingPanelProxy
     @Binding var headerHeight: CGFloat
     let locate: () -> Void
+    let openSettings: () -> Void
     let wantMore: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -60,6 +61,9 @@ struct MyStopsPanel: View {
 
     @ViewBuilder private var content: some View {
         VStack(spacing: 12) {
+            if let note = map.scheduleNote {
+                ScheduleNote(text: note, openSettings: openSettings)
+            }
             if map.board.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Tap any stop on the map to see when its next bus comes. Save the ones you ride, and they’ll wait for you here.",
@@ -165,6 +169,7 @@ struct SelectedStopPanel: View {
     let stop: StopSummary
     let proxy: FloatingPanelProxy
     @Binding var headerHeight: CGFloat
+    let openSettings: () -> Void
     let wantMore: () -> Void
 
     var body: some View {
@@ -212,6 +217,9 @@ struct SelectedStopPanel: View {
     /// the panel pulled up shows more of.
     private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let note = map.scheduleNote {
+                ScheduleNote(text: note, openSettings: openSettings)
+            }
             if map.selectedRoutes.count > 1 {
                 RouteFilter(routes: map.selectedRoutes, filter: $map.selectedFilter)
             }
@@ -271,6 +279,33 @@ struct SelectedStopPanel: View {
         .padding(.horizontal, 16)
         // The scroll view adds the home indicator's room below.
         .padding(.bottom, 16)
+    }
+}
+
+/// The schedule has run out: a warning above the buses that opens
+/// Settings, where it's updating or Update Now gets a new one.
+private struct ScheduleNote: View {
+    let text: String
+    let openSettings: () -> Void
+
+    var body: some View {
+        Button(action: openSettings) {
+            Label {
+                Text(text)
+                    .multilineTextAlignment(.leading)
+            } icon: {
+                Image(systemName: "calendar.badge.exclamationmark")
+                    .accessibilityHidden(true)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Color.statusEarly)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("schedule-note")
     }
 }
 

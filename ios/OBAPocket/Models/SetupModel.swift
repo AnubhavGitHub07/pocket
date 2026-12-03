@@ -7,6 +7,15 @@ typealias Sleep = @Sendable (Duration) async throws -> Void
 
 let realSleep: Sleep = { try await Task.sleep(for: $0) }
 
+/// Asks iOS for time to keep working once the app leaves the screen.
+/// `expired` is called if the time runs out (iOS is about to suspend the
+/// app); call the function returned when the work is done. Injected so
+/// tests can expire it.
+typealias BackgroundTime = @MainActor (_ expired: @escaping @MainActor () -> Void) -> @MainActor () -> Void
+
+/// No background time: for tests and previews.
+let noBackgroundTime: BackgroundTime = { _ in {} }
+
 /// Something VoiceOver should say once. `id` (unique across setups) tells
 /// two of the same apart.
 struct Announcement: Equatable {
@@ -56,14 +65,28 @@ final class SetupModel {
 
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let locale: Locale
+    @ObservationIgnored private let backgroundTime: BackgroundTime
+    /// iOS suspended the app during this attempt: its download may have
+    /// broken through no fault of the feed.
+    @ObservationIgnored private var wasSuspended = false
     @ObservationIgnored private var downloadedBytes: UInt64?
     /// `run` is under way (a double tap on Try Again).
     @ObservationIgnored private var isRunning = false
 
-    init(config: FeedConfig, service: any PocketService, locale: Locale = .current) {
+    /// Times setup starts again, unasked, after failing once iOS suspended
+    /// it.
+    static let retriesAfterSuspension = 2
+
+    init(
+        config: FeedConfig,
+        service: any PocketService,
+        locale: Locale = .current,
+        backgroundTime: @escaping BackgroundTime = noBackgroundTime
+    ) {
         self.config = config
         self.service = service
         self.locale = locale
+        self.backgroundTime = backgroundTime
         steps = freshSteps()
     }
 
@@ -76,12 +99,28 @@ final class SetupModel {
     }
 
     /// Runs setup (again, after a failure) until it finishes, fails, or is
-    /// canceled.
+    /// canceled. Keeps going for a while once the rider leaves the app; if
+    /// iOS suspends it anyway and the download breaks, starts again when
+    /// the app is back rather than calling that a failure.
     func run() async {
         // Canceled before it began, or already running.
         guard phase != .canceled, !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
+        var retries = Self.retriesAfterSuspension
+        while true {
+            wasSuspended = false
+            let endBackgroundTime = backgroundTime { [weak self] in self?.wasSuspended = true }
+            let retry = await attempt(retryIfSuspended: retries > 0)
+            endBackgroundTime()
+            guard retry else { return }
+            retries -= 1
+        }
+    }
+
+    /// One try at setup. True if it failed after iOS suspended it and
+    /// should start again (with `retryIfSuspended`).
+    private func attempt(retryIfSuspended: Bool) async -> Bool {
         steps = freshSteps()
         downloadedBytes = nil
         phase = .running
@@ -104,12 +143,16 @@ final class SetupModel {
         } catch {
             continuation.finish()
             await reports.value
+            if phase == .running, wasSuspended, retryIfSuspended {
+                return true
+            }
             if phase == .running {
                 let message = riderMessage(for: error, locale: locale)
                 phase = .failed(message: message)
                 announce(message)
             }
         }
+        return false
     }
 
     /// Once the map is built, the core finishes setup even if canceled, so

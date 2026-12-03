@@ -53,6 +53,9 @@ final class AppModel {
     @ObservationIgnored private let reloadWidgets: () -> Void
     /// A stop a link asked for before the map showed.
     @ObservationIgnored private var linkedStopID: String?
+    @ObservationIgnored private let backgroundTime: BackgroundTime
+    /// When the schedule last started updating by itself.
+    @ObservationIgnored private var lastAutomaticUpdate: Date?
 
     init(
         service: any PocketService,
@@ -60,7 +63,8 @@ final class AppModel {
         sleep: @escaping Sleep = realSleep,
         now: @escaping () -> Date = Date.init,
         locale: Locale = .current,
-        reloadWidgets: @escaping () -> Void = {}
+        reloadWidgets: @escaping () -> Void = {},
+        backgroundTime: @escaping BackgroundTime = noBackgroundTime
     ) {
         self.service = service
         self.savedStops = savedStops
@@ -68,6 +72,7 @@ final class AppModel {
         self.now = now
         self.locale = locale
         self.reloadWidgets = reloadWidgets
+        self.backgroundTime = backgroundTime
         formatter = ArrivalFormatter(locale: locale)
     }
 
@@ -143,7 +148,7 @@ final class AppModel {
 
     private func startSetup(_ config: FeedConfig, from origin: Screen) {
         setupOrigin = origin
-        let setup = SetupModel(config: config, service: service, locale: locale)
+        let setup = SetupModel(config: config, service: service, locale: locale, backgroundTime: backgroundTime)
         self.setup = setup
         screen = .building
         // A canceled setup's undo may be resetting: let it finish first, or
@@ -177,11 +182,54 @@ final class AppModel {
         self.map = map
         setup = nil
         screen = .map
+        if let status { showScheduleAge(status) }
         await map.load()
         if let linkedStopID {
             self.linkedStopID = nil
             await map.open(linkedStopID)
         }
+    }
+
+    // MARK: Keeping the schedule current
+
+    /// Waits this long between updates the app starts by itself, so a feed
+    /// that's down isn't downloaded on every visit.
+    static let automaticUpdateInterval: TimeInterval = 3600
+
+    /// Downloads a new schedule if the one on the map is a week old or
+    /// about to run out, as Update Now would (Settings shows its progress).
+    /// Run when the map shows and whenever the app comes back.
+    func updateScheduleIfOld() async {
+        guard screen == .map, map != nil, !isChangingAgency, lastSettings?.isUpdating != true else { return }
+        if let lastAutomaticUpdate, now().timeIntervalSince(lastAutomaticUpdate) < Self.automaticUpdateInterval {
+            return
+        }
+        guard let status = try? await service.feedStatus() else { return }
+        showScheduleAge(status)
+        guard ScheduleAge(status: status, now: now()).needsUpdate,
+              screen == .map, !isChangingAgency, lastSettings?.isUpdating != true else { return }
+        lastAutomaticUpdate = now()
+        // Settings' model, so opening Settings shows the update under way.
+        let settings = settings ?? lastSettings ?? makeSettings()
+        lastSettings = settings
+        await settings.updateNow()
+        if let status = try? await service.feedStatus() { showScheduleAge(status) }
+    }
+
+    /// Warns on the map once the schedule has run out.
+    private func showScheduleAge(_ status: FeedStatus) {
+        let age = ScheduleAge(status: status, now: now())
+        guard age.hasEnded, let day = age.lastServiceDay else {
+            map?.scheduleNote = nil
+            return
+        }
+        var style = Date.FormatStyle(locale: locale, calendar: age.calendar).month(.abbreviated).day()
+        style.timeZone = age.calendar.timeZone
+        let date = day.formatted(style)
+        map?.scheduleNote = locale.text(Words(
+            "This schedule ran out on \(date), so times may be wrong. Update it in Settings.",
+            comment: "On the map, once the downloaded schedule’s last day has passed. The variable is a date, such as Nov 30. “Settings” is a screen’s name."
+        ))
     }
 
     // MARK: Links
@@ -209,13 +257,22 @@ final class AppModel {
             settings = lastSettings
             return
         }
-        let settings = SettingsModel(service: service, now: now, locale: locale)
-        settings.onUpdated = { [weak self] in
-            self?.reloadWidgets()
-            Task { await self?.map?.load() }
-        }
+        let settings = makeSettings()
         self.settings = settings
         lastSettings = settings
+    }
+
+    private func makeSettings() -> SettingsModel {
+        let settings = SettingsModel(service: service, now: now, locale: locale, backgroundTime: backgroundTime)
+        settings.onUpdated = { [weak self] in
+            guard let self else { return }
+            reloadWidgets()
+            Task {
+                await self.map?.load()
+                if let status = try? await self.service.feedStatus() { self.showScheduleAge(status) }
+            }
+        }
+        return settings
     }
 
     /// "Change Agency (Start Over)": deletes the schedule and saved stops.

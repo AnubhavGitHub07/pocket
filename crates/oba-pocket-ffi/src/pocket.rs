@@ -81,6 +81,9 @@ pub struct FeedStatus {
     pub timezone: String,
     /// Unix time the schedule was last imported ("Schedule updated").
     pub imported_at: i64,
+    /// The schedule's last day of service, as `YYYYMMDD` (`20261231`), if
+    /// it says. After it the schedule has no trips: update it.
+    pub last_service_date: Option<i64>,
     pub stop_count: u64,
     pub route_count: u64,
     /// Bytes used by the data directory ("Storage used").
@@ -383,13 +386,19 @@ impl Pocket {
         };
         // The name is only a label: failing to read it mustn't fail setup,
         // which returns this once the new schedule is saved.
-        let (meta, agency_name) =
-            self.with_db(|db| Ok((db.meta().clone(), db.agency_name().unwrap_or(None))))?;
+        let (meta, agency_name, last_service_date) = self.with_db(|db| {
+            Ok((
+                db.meta().clone(),
+                db.agency_name().unwrap_or(None),
+                db.last_service_date().unwrap_or(None),
+            ))
+        })?;
         Ok(FeedStatus {
             config,
             agency_name,
             timezone: meta.timezone,
             imported_at: meta.imported_at,
+            last_service_date,
             stop_count: meta.stops,
             route_count: meta.routes,
             storage_bytes: if self.work == self.shared {

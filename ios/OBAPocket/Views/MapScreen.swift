@@ -23,6 +23,7 @@ struct MapScreen: View {
     @State private var panelLayout = MapPanelLayout(tipHeight: 80)
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The panel shows over the map, but not while searching: the results
     /// need the room.
@@ -41,6 +42,12 @@ struct MapScreen: View {
             if location == nil { location = LocationPermission() }
         }
         .task { await map.autoRefresh() }
+        // On launch and each time the rider comes back: a week-old schedule
+        // updates by itself. Not canceled with the view: it's Update Now.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            guard phase == .active else { return }
+            Task { await app.updateScheduleIfOld() }
+        }
         .onChange(of: map.initialRegion, initial: true) { _, region in
             guard let region, position == .automatic else { return }
             position = .region(MKCoordinateRegion(
@@ -129,7 +136,7 @@ struct MapScreen: View {
 
     @ViewBuilder private func panel(_ proxy: FloatingPanelProxy) -> some View {
         if let selected = map.selected {
-            SelectedStopPanel(map: map, stop: selected, proxy: proxy, headerHeight: $panelHeaderHeight) {
+            SelectedStopPanel(map: map, stop: selected, proxy: proxy, headerHeight: $panelHeaderHeight, openSettings: app.openSettings) {
                 app.showsWantMore = true
             }
         } else {
@@ -139,6 +146,7 @@ struct MapScreen: View {
                 proxy: proxy,
                 headerHeight: $panelHeaderHeight,
                 locate: locate,
+                openSettings: app.openSettings,
                 wantMore: { app.showsWantMore = true }
             )
         }

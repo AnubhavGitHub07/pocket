@@ -63,7 +63,8 @@ struct OBAPocketApp: App {
         let app = AppModel(
             service: try LivePocketService(work: directories.work, shared: directories.shared),
             savedStops: SavedStops(defaults: StorageLocation.savedStopsDefaults, onChange: reloadWidgets),
-            reloadWidgets: reloadWidgets
+            reloadWidgets: reloadWidgets,
+            backgroundTime: uiKitBackgroundTime
         )
         // The data may have just moved into the App Group, or changed in a
         // previous run the widget didn't hear about.

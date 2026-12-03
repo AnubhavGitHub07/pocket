@@ -11,6 +11,54 @@ struct SetupModelTests {
         SetupModel(config: config, service: service, locale: us)
     }
 
+    // MARK: Leaving the app
+
+    @Test func aSetupThatFailsAfterIOSSuspendedItStartsAgain() async {
+        let background = FakeBackgroundTime()
+        let attempts = Counter()
+        service.setupScript.withLock { $0 = { _, _ in
+            if attempts.increment() == 1 {
+                await background.expire()
+                throw PocketError.Offline(message: "The network connection was lost.")
+            }
+            return FakePocketService.status()
+        } }
+        let setup = SetupModel(config: seattlePreset(), service: service, locale: us, backgroundTime: background.time)
+        await setup.run()
+        #expect(setup.phase == .finished)
+        #expect(attempts.count == 2)
+        #expect(background.begun == 2)
+        #expect(background.ended == 2)
+    }
+
+    @Test func aFailureWithoutASuspensionIsAFailure() async {
+        let background = FakeBackgroundTime()
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "down") } }
+        let setup = SetupModel(config: seattlePreset(), service: service, locale: us, backgroundTime: background.time)
+        await setup.run()
+        #expect(service.state.withLock { $0.setupConfigs.count } == 1)
+        guard case .failed = setup.phase else {
+            Issue.record("\(setup.phase)")
+            return
+        }
+        #expect(background.ended == 1)
+    }
+
+    @Test func suspendedOverAndOverItGivesUp() async {
+        let background = FakeBackgroundTime()
+        service.setupScript.withLock { $0 = { _, _ in
+            await background.expire()
+            throw PocketError.Offline(message: "down")
+        } }
+        let setup = SetupModel(config: seattlePreset(), service: service, locale: us, backgroundTime: background.time)
+        await setup.run()
+        #expect(service.state.withLock { $0.setupConfigs.count } == 1 + SetupModel.retriesAfterSuspension)
+        guard case .failed = setup.phase else {
+            Issue.record("\(setup.phase)")
+            return
+        }
+    }
+
     @Test func startsWithEveryStepWaiting() {
         let setup = model()
         #expect(setup.steps.map(\.title) == ["Downloading the schedule", "Building the stop map", "Checking real-time"])
@@ -226,4 +274,23 @@ struct SetupModelTests {
         let custom = FeedConfig(staticUrl: "https://feeds.example.org/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
         #expect(model(custom).kicker == "feeds.example.org")
     }
+}
+
+/// Background time the tests run out by hand.
+@MainActor
+final class FakeBackgroundTime {
+    private(set) var begun = 0
+    private(set) var ended = 0
+    private var expired: (@MainActor () -> Void)?
+
+    var time: BackgroundTime {
+        { [self] expired in
+            begun += 1
+            self.expired = expired
+            return { [self] in ended += 1 }
+        }
+    }
+
+    /// iOS is about to suspend the app.
+    func expire() { expired?() }
 }

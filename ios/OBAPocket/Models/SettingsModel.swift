@@ -25,17 +25,20 @@ final class SettingsModel {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private let backgroundTime: BackgroundTime
 
     init(
         service: any PocketService,
         now: @escaping () -> Date = Date.init,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        backgroundTime: @escaping BackgroundTime = noBackgroundTime
     ) {
         self.service = service
         self.now = now
         self.locale = locale
         self.calendar = calendar
+        self.backgroundTime = backgroundTime
     }
 
     var isUpdating: Bool { update != nil }
@@ -68,7 +71,7 @@ final class SettingsModel {
         guard !isUpdating, let config = await service.savedConfig(), !isUpdating else { return }
         updateFailure = nil
         finishedAnnouncement = nil
-        let setup = SetupModel(config: config, service: service, locale: locale)
+        let setup = SetupModel(config: config, service: service, locale: locale, backgroundTime: backgroundTime)
         update = setup
         await setup.run()
         switch setup.phase {
