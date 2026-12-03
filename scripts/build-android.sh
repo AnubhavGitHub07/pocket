@@ -53,7 +53,8 @@ rm -rf "$generated"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cargo run --locked -p oba-pocket-ffi --features bindgen --bin uniffi-bindgen -- \
-    generate --library "$host_lib" --language kotlin --out-dir "$work" --no-format
+    generate --library "$host_lib" --language kotlin --out-dir "$work" --no-format \
+    --config "$root/android/uniffi-android.toml"
 mkdir -p "$generated"
 cp "$work"/org/onebusaway/pocket/core/*.kt "$generated/"
 

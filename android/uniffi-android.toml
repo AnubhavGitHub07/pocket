@@ -1,0 +1,8 @@
+# Android-only settings for the generated Kotlin bindings, passed to
+# uniffi-bindgen by scripts/build-android.sh (the crate's uniffi.toml is
+# shared with iOS). The app supports API 26: `android` picks the cleaner
+# that checks the API level at run time, and `java_8_compatible` avoids
+# Reference.reachabilityFence, which only exists from API 28.
+[crates.oba_pocket_ffi.bindings.kotlin]
+android = true
+java_8_compatible = true

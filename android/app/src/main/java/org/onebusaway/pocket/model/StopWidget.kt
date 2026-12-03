@@ -128,7 +128,7 @@ object PocketLink {
     const val SCHEME = "obapocket"
 
     /** Opens the map with [stopId] selected. */
-    fun stop(stopId: String): String = "$SCHEME://stop?id=${URLEncoder.encode(stopId, Charsets.UTF_8)}"
+    fun stop(stopId: String): String = "$SCHEME://stop?id=${URLEncoder.encode(stopId, "UTF-8")}"
 
     /** The stop a [stop] link opens, or null for any other link. */
     fun stopId(link: String?): String? {
@@ -137,7 +137,7 @@ object PocketLink {
         val id = uri.rawQuery.orEmpty().split('&')
             .map { it.split('=', limit = 2) }
             .firstOrNull { it.size == 2 && it[0] == "id" }
-            ?.let { URLDecoder.decode(it[1], Charsets.UTF_8) }
+            ?.let { URLDecoder.decode(it[1], "UTF-8") }
         return id?.takeIf { it.isNotEmpty() }
     }
 }
