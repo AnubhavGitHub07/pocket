@@ -1,0 +1,332 @@
+package org.onebusaway.pocket.model
+
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.onebusaway.pocket.R
+import org.onebusaway.pocket.core.MapRegion
+import org.onebusaway.pocket.core.RealtimeStatus
+import org.onebusaway.pocket.core.StopSummary
+import org.onebusaway.pocket.service.Bounds
+import org.onebusaway.pocket.service.PocketService
+import org.onebusaway.pocket.service.SavedStops
+
+/** A point the map should move to (a search result the rider chose). */
+data class MapFocus(val latitude: Double, val longitude: Double, val request: Int)
+
+/** A saved stop and its next buses, for My Stops. */
+data class BoardStop(val id: String, val title: String, val subtitle: String, val rows: List<ArrivalRow>)
+
+/** The home screen: the stop map, search, the selected stop, and My Stops. */
+class MapModel(
+    private val service: PocketService,
+    private val savedStops: SavedStops,
+    private val formatter: ArrivalFormatter,
+    private val scope: CoroutineScope,
+    private val now: () -> Instant = Instant::now,
+) {
+    data class State(
+        val initialRegion: MapRegion? = null,
+        /** Stops in the viewport. */
+        val stops: List<StopSummary> = emptyList(),
+        /** More stops are in view than are drawn: zoom in to see them all. */
+        val showsZoomHint: Boolean = false,
+        val query: String = "",
+        val searchResults: List<StopSummary> = emptyList(),
+        val noResults: Boolean = false,
+        /** Why the search failed. */
+        val searchProblem: String? = null,
+        val focus: MapFocus? = null,
+        val selected: StopSummary? = null,
+        /** Every bus at the selected stop in the arrival window; null until they load. */
+        val selectedRows: List<ArrivalRow>? = null,
+        /** Why the selected stop's buses couldn't load. */
+        val selectionProblem: String? = null,
+        /** Why the selected stop has no live times, when real-time failed. */
+        val selectedRealtimeNote: String? = null,
+        /** The selected stop's route shown, or `null` for all. */
+        val selectedFilter: String? = null,
+        val board: List<BoardStop> = emptyList(),
+        val boardStatus: String = "",
+        /** The schedule has run out: say so above the stops (set by AppModel). */
+        val scheduleNote: String? = null,
+        /** The panel under the map is pulled all the way up. */
+        val sheetExpanded: Boolean = false,
+        val savedIds: List<String> = emptyList(),
+    ) {
+        val isSearching: Boolean get() = query.isNotBlank()
+
+        /** The pins to draw: the viewport's stops, plus the selected stop. */
+        val pins: List<StopSummary>
+            get() {
+                val selected = selected ?: return stops
+                return if (stops.any { it.id == selected.id }) stops else stops + selected
+            }
+
+        /** Each route at the selected stop, in the order its next bus comes. */
+        val selectedRoutes: List<String> get() = selectedRows.orEmpty().map { it.route }.distinct()
+
+        /** The selected stop's buses on the filtered route, or all of them. */
+        val filteredSelectedRows: List<ArrivalRow>
+            get() {
+                val rows = selectedRows.orEmpty()
+                val filter = selectedFilter ?: return rows
+                return rows.filter { it.route == filter }
+            }
+
+        fun isSaved(id: String): Boolean = id in savedIds
+
+        /** Two buses per stop, or four with the panel pulled up. */
+        fun rows(stop: BoardStop): List<ArrivalRow> = stop.rows.take(if (sheetExpanded) 4 else 2)
+    }
+
+    private val strings = formatter.strings
+    private val _state = MutableStateFlow(State(boardStatus = strings.get(R.string.my_stops_none_saved), savedIds = savedStops.ids.value))
+    val state: StateFlow<State> = _state.asStateFlow()
+
+    private var pendingViewport: Job? = null
+    private var pendingSearch: Job? = null
+    private var pendingSelection: Job? = null
+
+    /** Stop names and directions don't change between refreshes. */
+    private val knownStops = mutableMapOf<String, StopSummary?>()
+    private var focusRequests = 0
+
+    /** The viewport last asked for, to reload its pins after Update Now. */
+    private var lastBounds: Bounds? = null
+
+    /** When the shown My Stops times were asked for: an older refresh that finishes late mustn't replace them. */
+    private var boardAsOf = Instant.MIN
+
+    /** When the selected stop's shown times were asked for, likewise. */
+    private var selectionAsOf = Instant.MIN
+
+    /** Where the map starts, and My Stops. */
+    suspend fun load() {
+        // After Update Now, stop names and directions may have changed.
+        knownStops.clear()
+        val region = runCatching { service.mapRegion() }.getOrNull()
+        _state.update { it.copy(initialRegion = region) }
+        // The pins and the selected stop may be from the old schedule.
+        lastBounds?.let { viewportChanged(it) }
+        refreshBoard()
+        refreshSelection()
+    }
+
+    var scheduleNote: String?
+        get() = _state.value.scheduleNote
+        set(value) = _state.update { it.copy(scheduleNote = value) }
+
+    fun setSheetExpanded(expanded: Boolean) = _state.update { it.copy(sheetExpanded = expanded) }
+
+    // The viewport
+
+    /** Call as the map moves; loads its stops once it rests a moment. */
+    fun viewportChanged(bounds: Bounds) {
+        lastBounds = bounds
+        pendingViewport?.cancel()
+        pendingViewport = scope.launch {
+            delay(300)
+            try {
+                val found = service.stops(bounds, MAX_PINS)
+                _state.update { it.copy(stops = found.stops, showsZoomHint = found.limitExceeded) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Failed: keep the pins already drawn.
+            }
+        }
+    }
+
+    // Search
+
+    fun setQuery(query: String) {
+        if (query == _state.value.query) return
+        _state.update { it.copy(query = query) }
+        scheduleSearch()
+    }
+
+    private fun scheduleSearch() {
+        pendingSearch?.cancel()
+        // "No stops match" (or its failure) was about the old text.
+        val text = _state.value.query.trim()
+        _state.update { it.copy(noResults = false, searchProblem = null) }
+        if (text.isEmpty()) {
+            _state.update { it.copy(searchResults = emptyList()) }
+            return
+        }
+        pendingSearch = scope.launch {
+            delay(250)
+            try {
+                val found = service.searchStops(text, 5u)
+                _state.update { it.copy(searchResults = found.stops, noResults = found.stops.isEmpty()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Don't leave the old text's results showing (and tappable)
+                // under this text, and say why there are none.
+                _state.update { it.copy(searchResults = emptyList(), searchProblem = riderMessage(e, strings)) }
+            }
+        }
+    }
+
+    /** The rider tapped a search result: centre on it and select it. */
+    fun choose(stop: StopSummary) {
+        setQuery("")
+        focusRequests += 1
+        _state.update { it.copy(focus = MapFocus(stop.lat, stop.lon, focusRequests)) }
+        select(stop)
+    }
+
+    // Selection
+
+    fun select(stop: StopSummary) {
+        if (_state.value.selected?.id != stop.id) {
+            _state.update {
+                it.copy(selectedRows = null, selectionProblem = null, selectedRealtimeNote = null, selectedFilter = null)
+            }
+            selectionAsOf = Instant.MIN
+        }
+        _state.update { it.copy(selected = stop, sheetExpanded = false) }
+        pendingSelection?.cancel()
+        pendingSelection = scope.launch { refreshSelection() }
+    }
+
+    fun closeSelection() {
+        pendingSelection?.cancel()
+        // Back to My Stops with the map in sight.
+        _state.update {
+            it.copy(
+                sheetExpanded = false, selected = null, selectedRows = null,
+                selectionProblem = null, selectedRealtimeNote = null, selectedFilter = null,
+            )
+        }
+    }
+
+    fun setFilter(route: String?) = _state.update { it.copy(selectedFilter = route) }
+
+    /** A saved stop tapped in My Stops: centre on it and select it. */
+    suspend fun open(id: String) {
+        val stop = runCatching { service.stop(id) }.getOrNull() ?: return
+        choose(stop)
+    }
+
+    fun selectedMeta(): String = _state.value.selected?.let { stopMeta(it, strings) } ?: ""
+
+    private suspend fun refreshSelection() {
+        val stop = _state.value.selected ?: return
+        val asOf = now()
+        try {
+            val board = service.arrivals(stop.id, asOf, ArrivalWindow.MINUTES)
+            // An older refresh (a tap racing the timer) mustn't replace newer times.
+            if (_state.value.selected?.id != stop.id || asOf < selectionAsOf) return
+            selectionAsOf = asOf
+            val realtime = board.realtime
+            _state.update { current ->
+                val rows = board.arrivals.map(formatter::row)
+                val routes = rows.map { it.route }.distinct()
+                current.copy(
+                    selectedRows = rows,
+                    selectedFilter = current.selectedFilter?.takeIf { it in routes },
+                    selectedRealtimeNote = (realtime as? RealtimeStatus.Unavailable)?.message,
+                    selectionProblem = null,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (_state.value.selected?.id != stop.id || asOf < selectionAsOf) return
+            _state.update { it.copy(selectionProblem = riderMessage(e, strings)) }
+        }
+    }
+
+    // My Stops
+
+    fun toggleSave(id: String) {
+        savedStops.toggle(id)
+        _state.update { it.copy(savedIds = savedStops.ids.value) }
+        scope.launch { refreshBoard() }
+    }
+
+    suspend fun refreshBoard() {
+        val ids = savedStops.ids.value
+        _state.update { it.copy(savedIds = ids) }
+        if (ids.isEmpty()) {
+            _state.update { it.copy(board = emptyList(), boardStatus = strings.get(R.string.my_stops_none_saved)) }
+            return
+        }
+        val asOf = now()
+        val boards = try {
+            service.arrivals(ids, asOf, ArrivalWindow.MINUTES)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not "None saved yet": there are saved stops, their times failed.
+            // Nor if a newer refresh already showed times.
+            if (savedStops.ids.value == ids && asOf >= boardAsOf) {
+                _state.update { current ->
+                    current.copy(
+                        boardStatus = strings.get(R.string.my_stops_failed),
+                        // Don't keep showing a stop the rider just unsaved.
+                        board = current.board.filter { it.id in ids },
+                    )
+                }
+            }
+            return
+        }
+        val entries = boards.map { arrivals ->
+            val summary = summary(arrivals.stopId)
+            BoardStop(
+                id = arrivals.stopId,
+                title = summary?.name ?: arrivals.stopName,
+                subtitle = summary?.let { stopMeta(it, strings) } ?: stopNumber(arrivals.stopId, strings),
+                rows = arrivals.arrivals.map(formatter::row),
+            )
+        }
+        // The list may have changed while loading.
+        if (savedStops.ids.value != ids || asOf < boardAsOf) return
+        boardAsOf = asOf
+        val live = boards.any { it.realtime == RealtimeStatus.Available }
+        val time = formatter.time(asOf.epochSecond)
+        _state.update {
+            it.copy(
+                board = entries,
+                boardStatus = strings.get(if (live) R.string.my_stops_live else R.string.my_stops_scheduled, time),
+            )
+        }
+    }
+
+    private suspend fun summary(id: String): StopSummary? {
+        if (knownStops.containsKey(id)) return knownStops[id]
+        val found = runCatching { service.stop(id) }.getOrNull()
+        knownStops[id] = found
+        return found
+    }
+
+    /** Refreshes My Stops and the selected stop. */
+    suspend fun refresh() {
+        refreshBoard()
+        refreshSelection()
+    }
+
+    /** Refreshes My Stops and the selected stop every 30 seconds until canceled (when the map leaves the screen). */
+    suspend fun autoRefresh() {
+        while (true) {
+            delay(REFRESH_INTERVAL_MS)
+            refresh()
+        }
+    }
+
+    companion object {
+        /** The most pins drawn at once. */
+        const val MAX_PINS: UInt = 150u
+        const val REFRESH_INTERVAL_MS = 30_000L
+    }
+}
