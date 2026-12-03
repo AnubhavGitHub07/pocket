@@ -76,6 +76,12 @@ struct SettingsView: View {
                             Text("Open Source on GitHub", comment: "Settings link to the app’s source code. Keep “GitHub” as is.")
                         }
                     }
+                    Link(destination: URL(string: "https://github.com/OneBusAway/pocket/issues")!) {
+                        Text("Report a Problem", comment: "Settings link to where riders tell the developers about a bug.")
+                    }
+                    Link(destination: URL(string: "https://github.com/OneBusAway/pocket/blob/main/PRIVACY.md")!) {
+                        Text("Privacy Policy", comment: "Settings link to the app’s privacy policy.")
+                    }
                     Button(role: .destructive) {
                         confirmsStartOver = true
                     } label: {

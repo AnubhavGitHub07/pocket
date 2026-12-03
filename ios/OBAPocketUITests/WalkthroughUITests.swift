@@ -234,6 +234,7 @@ final class WalkthroughUITests: XCTestCase {
             window: window,
             isSelectedStop: screen.hasPrefix("Selected stop"),
             showsMap: screen == "Map" || screen == "My Stops" || screen.hasPrefix("Selected stop"),
+            isSettings: screen == "Settings",
             panel: header.map { CGRect(x: window.minX, y: $0.frame.minY - 30, width: window.width, height: window.maxY - $0.frame.minY + 30) }
         )
         func describe(_ issue: XCUIAccessibilityAuditIssue) -> String {
@@ -268,6 +269,8 @@ final class WalkthroughUITests: XCTestCase {
         let isSelectedStop: Bool
         /// The map is on screen, around the panel.
         let showsMap: Bool
+        /// Settings, a long list.
+        let isSettings: Bool
         let panel: CGRect?
     }
 
@@ -311,6 +314,14 @@ final class WalkthroughUITests: XCTestCase {
         // audit's own screenshot, yet reported as failing. Only those two
         // lines, by identifier; text on the panel's cards is still checked.
         if issue.auditType == .contrast, element.identifier == "panel-subtitle" {
+            return true
+        }
+        // Settings' lowest rows: to test Dynamic Type the audit enlarges the
+        // text, which pushes them past the bottom of the screen, and it then
+        // reports them as only partly growing. Found by reordering the
+        // rows: the report follows whichever rows are lowest, whatever they
+        // are. testLargestTextSize audits the same rows at the largest size.
+        if issue.auditType == .dynamicType, places.isSettings, element.frame.minY > places.window.height * 0.6 {
             return true
         }
         // MapKit's own "Legal" link on the map, in any language: the app
