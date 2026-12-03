@@ -54,8 +54,16 @@ final class AppModel {
     /// A stop a link asked for before the map showed.
     @ObservationIgnored private var linkedStopID: String?
     @ObservationIgnored private let backgroundTime: BackgroundTime
-    /// When the schedule last started updating by itself.
-    @ObservationIgnored private var lastAutomaticUpdate: Date?
+    /// Where `lastAutomaticUpdate` is kept between launches (`nil` in
+    /// tests: only in memory).
+    @ObservationIgnored private let updateDefaults: UserDefaults?
+    /// When the schedule last started updating by itself. Kept between
+    /// launches, so a feed that's down (or won't import) isn't downloaded
+    /// again each time iOS relaunches the app.
+    @ObservationIgnored private var lastAutomaticUpdate: Date? {
+        didSet { updateDefaults?.set(lastAutomaticUpdate, forKey: Self.lastAutomaticUpdateKey) }
+    }
+    private static let lastAutomaticUpdateKey = "lastAutomaticUpdate"
     /// The schedule on the map, read when the map shows and after each
     /// update: how old it is, without asking the core each time.
     @ObservationIgnored private var feedStatus: FeedStatus?
@@ -67,7 +75,8 @@ final class AppModel {
         now: @escaping () -> Date = Date.init,
         locale: Locale = .current,
         reloadWidgets: @escaping () -> Void = {},
-        backgroundTime: @escaping BackgroundTime = noBackgroundTime
+        backgroundTime: @escaping BackgroundTime = noBackgroundTime,
+        updateDefaults: UserDefaults? = nil
     ) {
         self.service = service
         self.savedStops = savedStops
@@ -76,6 +85,8 @@ final class AppModel {
         self.locale = locale
         self.reloadWidgets = reloadWidgets
         self.backgroundTime = backgroundTime
+        self.updateDefaults = updateDefaults
+        lastAutomaticUpdate = updateDefaults?.object(forKey: Self.lastAutomaticUpdateKey) as? Date
         formatter = ArrivalFormatter(locale: locale)
     }
 
@@ -204,7 +215,10 @@ final class AppModel {
     /// about to run out, as Update Now would (Settings shows its progress).
     /// Run when the map shows and whenever the app comes back.
     func updateScheduleIfOld() async {
-        guard screen == .map, !isChangingAgency, lastSettings?.isUpdating != true, let feedStatus else { return }
+        guard canUpdateAutomatically else { return }
+        // Unreadable when the map showed: try again, or it'd never update.
+        if feedStatus == nil { feedStatus = try? await service.feedStatus() }
+        guard canUpdateAutomatically, let feedStatus else { return }
         // Its last day may have passed since the map showed.
         showScheduleAge()
         guard ScheduleAge(status: feedStatus, now: now()).needsUpdate else { return }
@@ -216,6 +230,11 @@ final class AppModel {
         let settings = settings ?? lastSettings ?? makeSettings()
         lastSettings = settings
         await settings.updateNow()
+    }
+
+    /// On the map, with no update or Change Agency under way.
+    private var canUpdateAutomatically: Bool {
+        screen == .map && !isChangingAgency && lastSettings?.isUpdating != true
     }
 
     /// Warns on the map once the schedule has run out.

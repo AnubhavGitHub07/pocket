@@ -35,6 +35,21 @@ struct AppModelTests {
         #expect(service.state.withLock { $0.setupConfigs.count } == 1)
     }
 
+    @Test func theHourlyWaitOutlastsARelaunch() async {
+        let defaults = UserDefaults.ephemeral()
+        service.state.withLock {
+            $0.setUp = true
+            $0.savedConfig = seattlePreset()
+            $0.feedStatus.importedAt = evening - 8 * 86_400
+        }
+        for _ in 0..<2 {
+            let app = AppModel(service: service, savedStops: saved, sleep: noSleep, now: { Date(unixTime: evening) }, locale: us, updateDefaults: defaults)
+            await app.start()
+            await app.updateScheduleIfOld()
+        }
+        #expect(service.state.withLock { $0.setupConfigs.count } == 1)
+    }
+
     @Test func aFreshScheduleIsLeftAlone() async {
         let app = await appOnTheMap(importedDaysAgo: 1)
         await app.updateScheduleIfOld()
