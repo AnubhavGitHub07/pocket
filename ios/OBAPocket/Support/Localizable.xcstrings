@@ -6599,7 +6599,7 @@
       }
     },
     "Buses from 5 minutes ago to %lld minutes from now." : {
-      "comment" : "All Arrivals: which buses the list covers. The variable is a number of minutes.",
+      "comment" : "The selected stop’s panel: which buses the list covers. The variable is a number of minutes.",
       "localizations" : {
         "am" : {
           "variations" : {
@@ -28010,7 +28010,7 @@
       }
     },
     "Want to see where these buses are right now? %@" : {
-      "comment" : "All Arrivals: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.",
+      "comment" : "The selected stop’s panel: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.",
       "localizations" : {
         "am" : {
           "stringUnit" : {

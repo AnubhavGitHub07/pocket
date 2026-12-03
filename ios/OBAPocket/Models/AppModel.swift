@@ -215,12 +215,13 @@ final class AppModel {
     /// about to run out, as Update Now would (Settings shows its progress).
     /// Run when the map shows and whenever the app comes back.
     func updateScheduleIfOld() async {
-        guard canUpdateAutomatically else { return }
+        guard screen == .map else { return }
         // Unreadable when the map showed: try again, or it'd never update.
-        if feedStatus == nil { feedStatus = try? await service.feedStatus() }
-        guard canUpdateAutomatically, let feedStatus else { return }
-        // Its last day may have passed since the map showed.
+        if feedStatus == nil, canUpdateAutomatically { feedStatus = try? await service.feedStatus() }
+        // Its last day may have passed since the map showed: say so even
+        // while an update is already under way.
         showScheduleAge()
+        guard canUpdateAutomatically, let feedStatus else { return }
         guard ScheduleAge(status: feedStatus, now: now()).needsUpdate else { return }
         if let lastAutomaticUpdate, now().timeIntervalSince(lastAutomaticUpdate) < Self.automaticUpdateInterval {
             return

@@ -256,7 +256,7 @@ struct SelectedStopPanel: View {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Buses from 5 minutes ago to \(Int(ArrivalWindow.minutes)) minutes from now.",
-                         comment: "All Arrivals: which buses the list covers. The variable is a number of minutes.")
+                         comment: "The selected stop’s panel: which buses the list covers. The variable is a number of minutes.")
                     if let note = map.selectedRealtimeNote {
                         Text(note)
                     }
@@ -271,7 +271,7 @@ struct SelectedStopPanel: View {
 
                 WantMoreLink(action: wantMore) {
                     Text("Want to see where these buses are right now? \(WantMoreLink.link)",
-                         comment: "All Arrivals: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
+                         comment: "The selected stop’s panel: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
                 }
                 .font(.subheadline)
             }
