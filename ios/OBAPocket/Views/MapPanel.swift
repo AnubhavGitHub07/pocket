@@ -2,7 +2,7 @@ import FloatingPanel
 import SwiftUI
 
 /// How far up the panel under the map is pulled.
-enum SheetDetent: CaseIterable {
+enum SheetDetent {
     /// Just the header: the most map.
     case collapsed
     /// Part way up.

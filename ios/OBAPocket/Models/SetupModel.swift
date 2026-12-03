@@ -66,9 +66,6 @@ final class SetupModel {
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private let backgroundTime: BackgroundTime
-    /// iOS suspended the app during this attempt: its download may have
-    /// broken through no fault of the feed.
-    @ObservationIgnored private var wasSuspended = false
     @ObservationIgnored private var downloadedBytes: UInt64?
     /// `run` is under way (a double tap on Try Again).
     @ObservationIgnored private var isRunning = false
@@ -109,18 +106,25 @@ final class SetupModel {
         defer { isRunning = false }
         var retries = Self.retriesAfterSuspension
         while true {
-            wasSuspended = false
-            let endBackgroundTime = backgroundTime { [weak self] in self?.wasSuspended = true }
-            let retry = await attempt(retryIfSuspended: retries > 0)
+            var suspended = false
+            let endBackgroundTime = backgroundTime { suspended = true }
+            let failure = await attempt()
             endBackgroundTime()
-            guard retry else { return }
-            retries -= 1
+            guard let failure, phase == .running else { return }
+            // The download may have broken only because iOS suspended it.
+            if suspended, retries > 0 {
+                retries -= 1
+                continue
+            }
+            let message = riderMessage(for: failure, locale: locale)
+            phase = .failed(message: message)
+            announce(message)
+            return
         }
     }
 
-    /// One try at setup. True if it failed after iOS suspended it and
-    /// should start again (with `retryIfSuspended`).
-    private func attempt(retryIfSuspended: Bool) async -> Bool {
+    /// One try at setup: finishes it, or returns why it failed.
+    private func attempt() async -> (any Error)? {
         steps = freshSteps()
         downloadedBytes = nil
         phase = .running
@@ -130,29 +134,22 @@ final class SetupModel {
         let reports = Task { @MainActor in
             for await progress in stream { self.apply(progress) }
         }
+        var failure: (any Error)?
         do {
             _ = try await service.setup(config: config) { continuation.yield($0) }
-            continuation.finish()
-            await reports.value
-            if phase == .running {
-                phase = .finished
-                announce(locale.text(Words("Your map is ready.", comment: "VoiceOver, when setup finishes.")))
-            } else if phase == .canceled {
-                finishedDespiteCancel = true
-            }
         } catch {
-            continuation.finish()
-            await reports.value
-            if phase == .running, wasSuspended, retryIfSuspended {
-                return true
-            }
-            if phase == .running {
-                let message = riderMessage(for: error, locale: locale)
-                phase = .failed(message: message)
-                announce(message)
-            }
+            failure = error
         }
-        return false
+        continuation.finish()
+        await reports.value
+        guard failure == nil else { return failure }
+        if phase == .running {
+            phase = .finished
+            announce(locale.text(Words("Your map is ready.", comment: "VoiceOver, when setup finishes.")))
+        } else if phase == .canceled {
+            finishedDespiteCancel = true
+        }
+        return nil
     }
 
     /// Once the map is built, the core finishes setup even if canceled, so

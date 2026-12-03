@@ -339,7 +339,7 @@ final class WalkthroughUITests: XCTestCase {
         if issue.auditType == .contrast || issue.auditType == .textClipped, underBar {
             return true
         }
-        // Text in the panel under the map (a system sheet with detents): the
+        // Text in the panel under the map (FloatingPanel, with detents): the
         // audit reports a different piece of it as clipped on each run, at
         // every text size, though none is. Checked by eye in screenshots at
         // the default and largest sizes and in Arabic, and in the audit's own

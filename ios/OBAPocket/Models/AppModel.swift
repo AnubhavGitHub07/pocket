@@ -56,6 +56,9 @@ final class AppModel {
     @ObservationIgnored private let backgroundTime: BackgroundTime
     /// When the schedule last started updating by itself.
     @ObservationIgnored private var lastAutomaticUpdate: Date?
+    /// The schedule on the map, read when the map shows and after each
+    /// update: how old it is, without asking the core each time.
+    @ObservationIgnored private var feedStatus: FeedStatus?
 
     init(
         service: any PocketService,
@@ -174,6 +177,7 @@ final class AppModel {
             feedConfig = await service.savedConfig()
         }
         formatter = ArrivalFormatter(status: status, locale: locale)
+        feedStatus = status
         let map = MapModel(
             service: service, savedStops: savedStops,
             formatter: formatter,
@@ -182,7 +186,7 @@ final class AppModel {
         self.map = map
         setup = nil
         screen = .map
-        if let status { showScheduleAge(status) }
+        showScheduleAge()
         await map.load()
         if let linkedStopID {
             self.linkedStopID = nil
@@ -200,32 +204,29 @@ final class AppModel {
     /// about to run out, as Update Now would (Settings shows its progress).
     /// Run when the map shows and whenever the app comes back.
     func updateScheduleIfOld() async {
-        guard screen == .map, map != nil, !isChangingAgency, lastSettings?.isUpdating != true else { return }
+        guard screen == .map, !isChangingAgency, lastSettings?.isUpdating != true, let feedStatus else { return }
+        // Its last day may have passed since the map showed.
+        showScheduleAge()
+        guard ScheduleAge(status: feedStatus, now: now()).needsUpdate else { return }
         if let lastAutomaticUpdate, now().timeIntervalSince(lastAutomaticUpdate) < Self.automaticUpdateInterval {
             return
         }
-        guard let status = try? await service.feedStatus() else { return }
-        showScheduleAge(status)
-        guard ScheduleAge(status: status, now: now()).needsUpdate,
-              screen == .map, !isChangingAgency, lastSettings?.isUpdating != true else { return }
         lastAutomaticUpdate = now()
         // Settings' model, so opening Settings shows the update under way.
         let settings = settings ?? lastSettings ?? makeSettings()
         lastSettings = settings
         await settings.updateNow()
-        if let status = try? await service.feedStatus() { showScheduleAge(status) }
     }
 
     /// Warns on the map once the schedule has run out.
-    private func showScheduleAge(_ status: FeedStatus) {
-        let age = ScheduleAge(status: status, now: now())
+    private func showScheduleAge() {
+        guard let feedStatus else { return }
+        let age = ScheduleAge(status: feedStatus, now: now())
         guard age.hasEnded, let day = age.lastServiceDay else {
             map?.scheduleNote = nil
             return
         }
-        var style = Date.FormatStyle(locale: locale, calendar: age.calendar).month(.abbreviated).day()
-        style.timeZone = age.calendar.timeZone
-        let date = day.formatted(style)
+        let date = locale.shortDay(day, calendar: age.calendar)
         map?.scheduleNote = locale.text(Words(
             "This schedule ran out on \(date), so times may be wrong. Update it in Settings.",
             comment: "On the map, once the downloaded schedule’s last day has passed. The variable is a date, such as Nov 30. “Settings” is a screen’s name."
@@ -267,10 +268,9 @@ final class AppModel {
         settings.onUpdated = { [weak self] in
             guard let self else { return }
             reloadWidgets()
-            Task {
-                await self.map?.load()
-                if let status = try? await self.service.feedStatus() { self.showScheduleAge(status) }
-            }
+            feedStatus = try? await service.feedStatus()
+            showScheduleAge()
+            await map?.load()
         }
         return settings
     }
@@ -292,6 +292,7 @@ final class AppModel {
         lastSettings = nil
         map = nil
         feedConfig = nil
+        feedStatus = nil
         feedForm = FeedForm()
         screen = .welcome
     }

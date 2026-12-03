@@ -88,23 +88,23 @@ struct MyStopsPanel: View {
             }
             if map.sheetExpanded {
                 VStack(alignment: .leading, spacing: 12) {
-                if !map.board.isEmpty {
-                    Label {
-                        Text("Your first stop is also a Home Screen widget.",
-                             comment: "My Stops: the first saved stop can be added to the Home Screen as a widget.")
-                    } icon: {
-                        Image(systemName: "apps.iphone")
-                            .accessibilityHidden(true)
+                    if !map.board.isEmpty {
+                        Label {
+                            Text("Your first stop is also a Home Screen widget.",
+                                 comment: "My Stops: the first saved stop can be added to the Home Screen as a widget.")
+                        } icon: {
+                            Image(systemName: "apps.iphone")
+                                .accessibilityHidden(true)
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    WantMoreLink(action: wantMore) {
+                        Text("Want trip planning, live bus maps and alerts? \(WantMoreLink.link)",
+                             comment: "My Stops: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
                     }
                     .font(.footnote)
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                WantMoreLink(action: wantMore) {
-                    Text("Want trip planning, live bus maps and alerts? \(WantMoreLink.link)",
-                         comment: "My Stops: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
-                }
-                .font(.footnote)
                 }
                 .footerCard()
             }
@@ -213,19 +213,20 @@ struct SelectedStopPanel: View {
         .padding(.bottom, 8)
     }
 
-    /// Every bus in the next 35 minutes (what All Arrivals showed), which
-    /// the panel pulled up shows more of.
+    /// Every bus in the next 35 minutes, which the panel pulled up shows
+    /// more of.
     private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let routes = map.selectedRoutes
+        let rows = map.filteredSelectedRows
+        return VStack(alignment: .leading, spacing: 12) {
             if let note = map.scheduleNote {
                 ScheduleNote(text: note, openSettings: openSettings)
             }
-            if map.selectedRoutes.count > 1 {
-                RouteFilter(routes: map.selectedRoutes, filter: $map.selectedFilter)
+            if routes.count > 1 {
+                RouteFilter(routes: routes, filter: $map.selectedFilter)
             }
 
             VStack(spacing: 0) {
-                let rows = map.filteredSelectedRows
                 if rows.isEmpty {
                     Group {
                         if let problem = map.selectionProblem {
@@ -253,26 +254,26 @@ struct SelectedStopPanel: View {
             .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Buses from 5 minutes ago to \(Int(ArrivalWindow.minutes)) minutes from now.",
-                     comment: "All Arrivals: which buses the list covers. The variable is a number of minutes.")
-                if let note = map.selectedRealtimeNote {
-                    Text(note)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Buses from 5 minutes ago to \(Int(ArrivalWindow.minutes)) minutes from now.",
+                         comment: "All Arrivals: which buses the list covers. The variable is a number of minutes.")
+                    if let note = map.selectedRealtimeNote {
+                        Text(note)
+                    }
+                    // The last refresh failed: the rows above are from before.
+                    if let problem = map.selectionProblem, !rows.isEmpty {
+                        Text(problem)
+                    }
                 }
-                // The last refresh failed: the rows above are from before.
-                if let problem = map.selectionProblem, !map.filteredSelectedRows.isEmpty {
-                    Text(problem)
-                }
-            }
-            .font(.footnote)
-            .foregroundStyle(Color.secondaryText)
-            .frame(maxWidth: .infinity, alignment: .leading)
+                .font(.footnote)
+                .foregroundStyle(Color.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            WantMoreLink(action: wantMore) {
-                Text("Want to see where these buses are right now? \(WantMoreLink.link)",
-                     comment: "All Arrivals: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
-            }
-            .font(.subheadline)
+                WantMoreLink(action: wantMore) {
+                    Text("Want to see where these buses are right now? \(WantMoreLink.link)",
+                         comment: "All Arrivals: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
+                }
+                .font(.subheadline)
             }
             .footerCard()
         }
@@ -299,9 +300,7 @@ private struct ScheduleNote: View {
             }
             .font(.subheadline)
             .foregroundStyle(Color.statusEarly)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
+            .footerCard()
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

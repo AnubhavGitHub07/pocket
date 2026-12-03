@@ -22,21 +22,21 @@ struct ScheduleAge {
         importedAt = Date(unixTime: status.importedAt)
         self.now = now
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: status.timezone) ?? .current
+        calendar.timeZone = status.timeZone
         self.calendar = calendar
     }
 
     /// The last day of service is past.
     var hasEnded: Bool {
         guard let lastServiceDate else { return false }
-        return lastServiceDate < dateKey(now)
+        return lastServiceDate < Self.dateKey(now, in: calendar)
     }
 
     /// A week old, or about to run out.
     var needsUpdate: Bool {
         if now.timeIntervalSince(importedAt) >= Self.updateAfter { return true }
         guard let lastServiceDate else { return false }
-        return lastServiceDate <= dateKey(now.addingTimeInterval(Self.updateBeforeEnd))
+        return lastServiceDate <= Self.dateKey(now.addingTimeInterval(Self.updateBeforeEnd), in: calendar)
     }
 
     /// The last day of service, at noon in the agency's time zone (so it
@@ -52,8 +52,9 @@ struct ScheduleAge {
         return calendar.date(from: components)
     }
 
-    /// `YYYYMMDD`, as the core gives dates.
-    private func dateKey(_ date: Date) -> Int64 {
+    /// The day `date` falls on in `calendar`, as `YYYYMMDD` (how the core
+    /// gives dates).
+    static func dateKey(_ date: Date, in calendar: Calendar) -> Int64 {
         let day = calendar.dateComponents([.year, .month, .day], from: date)
         return Int64(day.year! * 10_000 + day.month! * 100 + day.day!)
     }
