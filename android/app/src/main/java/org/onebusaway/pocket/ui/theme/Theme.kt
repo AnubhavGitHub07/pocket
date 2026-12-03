@@ -30,6 +30,10 @@ data class PocketColors(
     val card: Color,
     /** The panel under the map, behind its cards. */
     val panel: Color,
+    /** Stop pins on the map: OBA green, brighter on the dark map so they stand out from it. */
+    val pin: Color,
+    /** Dark mode: the map uses OpenFreeMap's dark style. */
+    val isDark: Boolean,
 ) {
     fun tone(tone: ArrivalTone): Color = when (tone) {
         ArrivalTone.Early -> early
@@ -51,6 +55,8 @@ val LightPocketColors = PocketColors(
     secondaryText = Color(0xFF5E5E63),
     card = Color.White,
     panel = Color(0xFFF2F2F5),
+    pin = Brand,
+    isDark = false,
 )
 
 val DarkPocketColors = PocketColors(
@@ -63,6 +69,9 @@ val DarkPocketColors = PocketColors(
     secondaryText = Color(0xFFAEAEB2),
     card = Color(0xFF1C1C1E),
     panel = Color(0xFF000000),
+    // 3.3:1 behind the pins' white bus, 4.6:1 on the dark map's streets.
+    pin = Color(0xFF5C9A2E),
+    isDark = true,
 )
 
 private val LightScheme = lightColorScheme(

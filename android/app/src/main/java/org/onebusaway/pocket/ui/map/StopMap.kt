@@ -60,10 +60,14 @@ import org.onebusaway.pocket.model.stopMeta
 import org.onebusaway.pocket.model.ResourceStrings
 import org.onebusaway.pocket.service.Bounds
 import org.onebusaway.pocket.ui.busGlyph
+import org.onebusaway.pocket.ui.theme.DarkPocketColors
 import org.onebusaway.pocket.ui.theme.LightPocketColors
 
 /** OpenFreeMap's free "Liberty" style: OpenStreetMap data, no key needed. */
 const val MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty"
+
+/** OpenFreeMap's "Dark" style, for dark mode: the same data and labels. */
+const val MAP_STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
 
 private const val SOURCE = "stops"
 private const val LAYER = "stops"
@@ -85,6 +89,8 @@ fun StopMap(
     focus: MapFocus?,
     target: CameraTarget?,
     showsUserLocation: Boolean,
+    /** Dark mode: OpenFreeMap's dark style, switched as the theme changes. */
+    dark: Boolean,
     /** Room the search bar and the panel under the map take: the camera centres in what's left. */
     topPaddingPx: Int,
     bottomPaddingPx: Int,
@@ -147,19 +153,6 @@ fun StopMap(
                 isTiltGesturesEnabled = false
                 isCompassEnabled = false
             }
-            m.setStyle(Style.Builder().fromUri(MAP_STYLE)) { loaded ->
-                addPinImages(context, loaded)
-                loaded.addSource(GeoJsonSource(SOURCE))
-                loaded.addLayer(
-                    SymbolLayer(LAYER, SOURCE).withProperties(
-                        PropertyFactory.iconImage(Expression.get("kind")),
-                        PropertyFactory.iconAllowOverlap(true),
-                        PropertyFactory.iconIgnorePlacement(true),
-                        PropertyFactory.symbolSortKey(Expression.get("order")),
-                    ),
-                )
-                style = loaded
-            }
             m.addOnCameraMoveStartedListener { pinPlaces = emptyList() }
             m.addOnCameraIdleListener {
                 val box = m.projection.visibleRegion.latLngBounds
@@ -181,6 +174,25 @@ fun StopMap(
                 stop != null
             }
             map = m
+        }
+    }
+
+    // The style, and the pins' images and layer on it: again each time the theme changes.
+    LaunchedEffect(map, dark) {
+        val m = map ?: return@LaunchedEffect
+        style = null
+        m.setStyle(Style.Builder().fromUri(if (dark) MAP_STYLE_DARK else MAP_STYLE)) { loaded ->
+            addPinImages(context, loaded, dark)
+            loaded.addSource(GeoJsonSource(SOURCE))
+            loaded.addLayer(
+                SymbolLayer(LAYER, SOURCE).withProperties(
+                    PropertyFactory.iconImage(Expression.get("kind")),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                    PropertyFactory.symbolSortKey(Expression.get("order")),
+                ),
+            )
+            style = loaded
         }
     }
 
@@ -273,9 +285,8 @@ fun StopMap(
 private fun enableUserLocation(context: Context, map: MapLibreMap, style: Style) {
     runCatching {
         map.locationComponent.apply {
-            if (!isLocationComponentActivated) {
-                activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
-            }
+            // Each new style (light or dark) needs the component again.
+            activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
             isLocationComponentEnabled = true
             cameraMode = CameraMode.NONE
             renderMode = RenderMode.NORMAL
@@ -283,9 +294,13 @@ private fun enableUserLocation(context: Context, map: MapLibreMap, style: Style)
     }
 }
 
-/** A stop on the map: outlined, or filled green when saved or selected (bigger, with a white ring). */
-private fun addPinImages(context: Context, style: Style) {
-    val green = LightPocketColors.brandFill.toArgb()
+/**
+ * A stop on the map: outlined, or filled green when saved or selected
+ * (bigger, with a ring). On the dark map the green is brighter and the
+ * selected pin's ring is white on a dark disc's edge, so pins stand out.
+ */
+private fun addPinImages(context: Context, style: Style, dark: Boolean) {
+    val green = (if (dark) DarkPocketColors else LightPocketColors).pin.toArgb()
     val white = android.graphics.Color.WHITE
     style.addImage("pin", pinBitmap(context, 28f, fill = white, ring = green, ringWidth = 2f, glyph = green, glyphWidth = 1.8f))
     style.addImage("pin-saved", pinBitmap(context, 28f, fill = green, ring = green, ringWidth = 2f, glyph = white, glyphWidth = 1.8f))

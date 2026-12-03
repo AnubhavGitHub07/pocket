@@ -177,6 +177,7 @@ fun MapScreen(app: AppModel, map: MapModel) {
                     focus = state.focus,
                     target = target,
                     showsUserLocation = location.isAllowed,
+                    dark = pocketColors.isDark,
                     topPaddingPx = searchHeightPx,
                     bottomPaddingPx = with(density) { peek.roundToPx() },
                     onViewportChanged = map::viewportChanged,
