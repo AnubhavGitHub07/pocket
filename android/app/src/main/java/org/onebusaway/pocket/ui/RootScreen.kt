@@ -21,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,7 +35,8 @@ import org.onebusaway.pocket.ui.theme.pocketColors
 @Composable
 fun RootScreen(app: AppModel) {
     val state by app.state.collectAsStateWithLifecycle()
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    // Test tags as resource ids, so UI Automator (and scripted screenshots) can find things.
+    Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) {
         when (state.screen) {
             Screen.Launching -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 val loading = stringResource(R.string.loading)

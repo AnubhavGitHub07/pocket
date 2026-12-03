@@ -1,5 +1,6 @@
 package org.onebusaway.pocket.ui
 
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -121,6 +122,7 @@ fun FullScreenDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
+        // Test tags as resource ids, so UI Automator (and scripted screenshots) can find things.
+        Surface(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }, color = MaterialTheme.colorScheme.background) { content() }
     }
 }
