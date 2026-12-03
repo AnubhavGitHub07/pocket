@@ -56,6 +56,9 @@ The app opens on Welcome until an agency is set up, then on the stop map.
 - `Views/MapPanel.swift`: the panel under the map
   ([FloatingPanel](https://github.com/scenee/FloatingPanel)): its three
   sizes, and its glass.
+- `Design/AppIcon/*.svg`: the app icon (the bus from the OneBusAway mark),
+  light, dark and tinted. `mise run ios-icon` renders them into the asset
+  catalog; change the SVGs, not the PNGs.
 - `Models/ArrivalRow.swift`: an arrival as a rider reads it: "9:01 PM · 3 min
   late", "now", route colours, and its VoiceOver label.
 - `Services/PocketService.swift`: everything the models ask of the core, as

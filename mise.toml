@@ -51,6 +51,19 @@ depends = ["ios-xcframework"]
 dir = "ios/OBAPocketCore"
 run = "swift test"
 
+[tasks.ios-icon]
+description = "Render the iPhone app's icon (light, dark, tinted) from ios/Design/AppIcon/*.svg into its asset catalog. Needs rsvg-convert and ImageMagick (brew install librsvg imagemagick)."
+dir = "ios"
+run = """
+set -eu
+out=OBAPocket/Support/Assets.xcassets/AppIcon.appiconset
+# The light and tinted icons must have no alpha channel (App Store rule);
+# the dark one keeps its transparent background, which iOS fills.
+rsvg-convert -w 1024 -h 1024 Design/AppIcon/AppIcon.svg | magick - -alpha off "PNG24:$out/AppIcon.png"
+rsvg-convert -w 1024 -h 1024 Design/AppIcon/AppIcon-Dark.svg -o "$out/AppIcon-Dark.png"
+rsvg-convert -w 1024 -h 1024 Design/AppIcon/AppIcon-Tinted.svg | magick - -alpha off "PNG24:$out/AppIcon-Tinted.png"
+"""
+
 [tasks.ios-project]
 description = "Generate ios/OBAPocket.xcodeproj (the iPhone app) from ios/project.yml with XcodeGen. macOS only."
 dir = "ios"
