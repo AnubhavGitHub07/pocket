@@ -49,5 +49,6 @@ feedback with screenshots from TestFlight, or open an issue on GitHub
 ## Export compliance
 
 The app uses only Apple's HTTPS, so it declares
-`ITSAppUsesNonExemptEncryption = NO` (in `ios/project.yml`) and App Store
+`ITSAppUsesNonExemptEncryption = NO` (the app target's `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption`
+build setting, in `ios/OBAPocket.xcodeproj`) and App Store
 Connect doesn't ask for each build.

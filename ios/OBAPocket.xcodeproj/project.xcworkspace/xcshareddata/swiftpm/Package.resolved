@@ -1,0 +1,15 @@
+{
+  "originHash" : "6286a05bf7e21dedfe2f5fc21950fef530b65875f3ad61e28e55add94734c3b0",
+  "pins" : [
+    {
+      "identity" : "floatingpanel",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/scenee/FloatingPanel",
+      "state" : {
+        "revision" : "3db567a19ff81d2d3ce00399021ee87a4fccf7e0",
+        "version" : "3.2.4"
+      }
+    }
+  ],
+  "version" : 3
+}

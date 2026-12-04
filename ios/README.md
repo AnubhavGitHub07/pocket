@@ -6,29 +6,25 @@
 - `OBAPocketCore/`: a local Swift package wrapping the Rust core
   (`crates/oba-pocket-ffi`): setup, the stop map, search, and arrivals. The
   app depends on it by path and does `import OBAPocketCore`.
-- `project.yml`: the Xcode project, as an [XcodeGen](https://github.com/yonaskolb/XcodeGen)
-  spec. The generated `OBAPocket.xcodeproj` is gitignored.
+- `OBAPocket.xcodeproj`: the Xcode project: the app, its widget, the tests,
+  and the shared "OBA Pocket" scheme. Edit it in Xcode. The widget compiles
+  a few of the app's files too (`OBAPocket/Widget`, and the models, services
+  and views it needs); give a new file the widget uses both targets.
 
 ## Building
 
-On a Mac with Xcode 26 or later and XcodeGen (`brew install xcodegen`):
+On a Mac with Xcode 26 or later:
 
 ```sh
 mise run ios-xcframework   # build the package (the Rust core and its bindings)
-mise run ios-project       # generate OBAPocket.xcodeproj
 open ios/OBAPocket.xcodeproj
 mise run ios-test          # the package's Swift smoke tests, on the Mac
 mise run ios-app-test      # the app's unit and UI tests, on an iOS simulator
 ```
 
-`ios-app-test` builds the package and the project first, then runs
+`ios-app-test` builds the package first, then runs
 `xcodebuild test` on the "iPhone 18 Pro" simulator; set `IOS_SIMULATOR` to
 use another.
-
-Why the project file isn't committed: the package's binary parts aren't
-either, so a checkout already needs a generate step, and `project.yml` is
-short, reviewable, and never conflicts. Run `mise run ios-project` again
-after adding or removing files.
 
 `ios-xcframework` (`scripts/build-xcframework.sh`) installs the Rust targets
 it needs with `rustup`, then writes:
@@ -46,14 +42,9 @@ reports) name its functions and lines.
 
 ## Releasing to TestFlight
 
-Once, put the team that owns `org.onebusaway.pocket` in
-`Signing.local.xcconfig` (gitignored; see `Signing.xcconfig`):
-
-```sh
-echo 'DEVELOPMENT_TEAM = ABCDE12345' > ios/Signing.local.xcconfig
-```
-
-Then, for each build:
+The project signs automatically with the Open Transit Software Foundation's
+team (`DEVELOPMENT_TEAM = 4ZQCMA634J`, which owns `org.onebusaway.pocket`).
+For each build:
 
 ```sh
 mise run ios-archive   # ios/build/OBAPocket.xcarchive, with a new build number
@@ -62,7 +53,8 @@ mise run ios-upload    # to App Store Connect, for TestFlight
 
 The build number is the UTC date and time (`261202.2130`), so each upload's
 is higher than the last; `BUILD_NUMBER=…` overrides it. Raise
-`MARKETING_VERSION` in `project.yml` for a new version. `ios-upload` needs
+`MARKETING_VERSION` (the app's and the widget's, which must match) in
+Xcode for a new version. `ios-upload` needs
 Xcode signed in to an account on the team; Xcode's Organizer works too.
 
 App Store Connect's test information (what to test, review notes, the
