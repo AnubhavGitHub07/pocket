@@ -7,9 +7,8 @@
 /ios/OBAPocketCore/.build/
 /ios/OBAPocketCore/.swiftpm/
 
-# Generated from ios/project.yml by `mise run ios-project`.
-/ios/OBAPocket.xcodeproj/
+# Each person's Xcode state (window layout, breakpoints, scheme order).
+xcuserdata/
 
-# The signing team (ios/Signing.xcconfig) and `mise run ios-archive`'s output.
-/ios/Signing.local.xcconfig
+# `mise run ios-archive`'s output.
 /ios/build/

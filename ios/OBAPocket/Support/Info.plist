@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Merged with the keys project.yml generates (GENERATE_INFOPLIST_FILE).
+<!-- Merged with the keys Xcode generates from the INFOPLIST_KEY_ build
+     settings (GENERATE_INFOPLIST_FILE).
      CFBundleLocalizations lists the app's languages; keep it in step with
      Localizable.xcstrings (LocalizationTests checks). -->
 <plist version="1.0">
