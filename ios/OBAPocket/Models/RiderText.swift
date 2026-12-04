@@ -10,6 +10,13 @@ extension Locale {
         Int64(clamping: bytes).formatted(.byteCount(style: .file, spellsOutZero: false).locale(self))
     }
 
+    /// "Nov 21": the day `date` falls on in `calendar`'s time zone.
+    func shortDay(_ date: Date, calendar: Calendar) -> String {
+        var style = Date.FormatStyle(locale: self, calendar: calendar).month(.abbreviated).day()
+        style.timeZone = calendar.timeZone
+        return date.formatted(style)
+    }
+
     /// `words` in this locale's language, its numbers written this locale's
     /// way. The models take a locale (`.current` in the app) so tests can
     /// check other languages.

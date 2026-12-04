@@ -1399,316 +1399,6 @@
         }
       }
     },
-    "%@ · live, %@" : {
-      "comment" : "All Arrivals: the stop (“Eastbound · Stop 1108”), then that times are real-time, as of a time (8:52 PM).",
-      "localizations" : {
-        "am" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · በቀጥታ፣ %2$@"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · مباشر، %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · live, %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · en vivo, %2$@"
-          }
-        },
-        "fa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · لحظه‌ای، %2$@"
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · live, %2$@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · temps réel, %2$@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · लाइव, %2$@"
-          }
-        },
-        "ht" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · an tan reyèl, %2$@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · リアルタイム、%2$@"
-          }
-        },
-        "km" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ពេលវេលាជាក់ស្តែង, %2$@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 실시간, %2$@"
-          }
-        },
-        "lo" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ເວລາຈິງ, %2$@"
-          }
-        },
-        "om" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · yeroo qabatamaa, %2$@"
-          }
-        },
-        "pa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ਲਾਈਵ, %2$@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · na żywo, %2$@"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · em tempo real, %2$@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · онлайн, %2$@"
-          }
-        },
-        "sm" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · taimi moni, %2$@"
-          }
-        },
-        "so" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · toos ah, %2$@"
-          }
-        },
-        "ti" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ብቐጥታ፣ %2$@"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · онлайн, %2$@"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · trực tiếp, %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 实时，%2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 即時，%2$@"
-          }
-        }
-      }
-    },
-    "%@ · scheduled, %@" : {
-      "comment" : "All Arrivals: the stop (“Eastbound · Stop 1108”), then that times are from the timetable, as of a time (8:52 PM).",
-      "localizations" : {
-        "am" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ታቅዷል፣ %2$@"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · مجدول، %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · scheduled, %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · programado, %2$@"
-          }
-        },
-        "fa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · برنامه‌ریزی شده، %2$@"
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · naka-iskedyul, %2$@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · horaires prévus, %2$@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · निर्धारित, %2$@"
-          }
-        },
-        "ht" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · pwograme, %2$@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 予定、%2$@"
-          }
-        },
-        "km" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · តាមកាលវិភាគ, %2$@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 예정, %2$@"
-          }
-        },
-        "lo" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ຕາມກຳນົດ, %2$@"
-          }
-        },
-        "om" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · sagantaa'e, %2$@"
-          }
-        },
-        "pa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ਨਿਰਧਾਰਿਤ, %2$@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · według rozkładu, %2$@"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · programado, %2$@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · по расписанию, %2$@"
-          }
-        },
-        "sm" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · fuataina, %2$@"
-          }
-        },
-        "so" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · jadwaleysan, %2$@"
-          }
-        },
-        "ti" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ዝተመደበ፣ %2$@"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · за розкладом, %2$@"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · theo lịch trình, %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 计划时间，%2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 預定時間，%2$@"
-          }
-        }
-      }
-    },
     "%@, saved" : {
       "comment" : "VoiceOver, for a saved stop on the map. The variable is the stop’s direction and number (“Southbound · Stop 431”).",
       "localizations" : {
@@ -6133,161 +5823,6 @@
         }
       }
     },
-    "All Arrivals" : {
-      "comment" : "Button: every bus coming soon to the selected stop.",
-      "localizations" : {
-        "am" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ሁሉም የሚደርሱ አውቶቡሶች"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "كل الوصولات"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All Arrivals"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Todas las llegadas"
-          }
-        },
-        "fa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "همه ورودها"
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Lahat ng Pagdating"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Toutes les arrivées"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "सभी आगमन"
-          }
-        },
-        "ht" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tout Arive yo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "すべての到着"
-          }
-        },
-        "km" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ការមកដល់ទាំងអស់"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "전체 도착 정보"
-          }
-        },
-        "lo" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ການມາຮອດທັງໝົດ"
-          }
-        },
-        "om" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dhufaatii Hunda"
-          }
-        },
-        "pa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ਸਾਰੇ ਆਗਮਨ"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Wszystkie przyjazdy"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Todas as chegadas"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Все прибытия"
-          }
-        },
-        "sm" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Taunuʻuga Uma"
-          }
-        },
-        "so" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dhammaan Imaatinka"
-          }
-        },
-        "ti" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "ኩሉ ምብጻሕ"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Усі прибуття"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Tất cả chuyến đến"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "全部到站"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "所有到站班次"
-          }
-        }
-      }
-    },
     "All routes" : {
       "comment" : "VoiceOver name for the route filter that shows every route.",
       "localizations" : {
@@ -7064,7 +6599,7 @@
       }
     },
     "Buses from 5 minutes ago to %lld minutes from now." : {
-      "comment" : "All Arrivals: which buses the list covers. The variable is a number of minutes.",
+      "comment" : "The selected stop’s panel: which buses the list covers. The variable is a number of minutes.",
       "localizations" : {
         "am" : {
           "variations" : {
@@ -18714,6 +18249,161 @@
         }
       }
     },
+    "Privacy Policy" : {
+      "comment" : "Settings link to the app’s privacy policy.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "የግላዊነት መመሪያ"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سياسة الخصوصية"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy Policy"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Política de privacidad"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیاست حریم خصوصی"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Patakaran sa Privacy"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Politique de confidentialité"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "गोपनीयता नीति"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Règ sou vi prive"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "プライバシーポリシー"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "គោលការណ៍ឯកជនភាព"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "개인정보 처리방침"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ນະໂຍບາຍຄວາມເປັນສ່ວນຕົວ"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Imaammata Dhuunfaa"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਪਰਦੇਦਾਰੀ ਨੀਤੀ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Polityka prywatności"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Política de Privacidade"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Политика конфиденциальности"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tulafono o le Faalilolilo"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Siyaasadda Arrimaha Gaarka ah"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ፖሊሲ ብሕትውና"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Політика конфіденційності"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chính sách quyền riêng tư"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "隐私政策"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "隱私權政策"
+          }
+        }
+      }
+    },
     "Real-time (recommended)" : {
       "comment" : "Feed form section header.",
       "localizations" : {
@@ -19485,6 +19175,161 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "將此站牌從「我的站牌」移除"
+          }
+        }
+      }
+    },
+    "Report a Problem" : {
+      "comment" : "Settings link to where riders tell the developers about a bug.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ችግር ሪፖርት አድርግ"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "الإبلاغ عن مشكلة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report a Problem"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Informar de un problema"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "گزارش مشکل"
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mag-ulat ng Problema"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Signaler un problème"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "समस्या की रिपोर्ट करें"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rapòte yon pwoblèm"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "問題を報告"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "រាយការណ៍បញ្ហា"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "문제 신고"
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ລາຍງານບັນຫາ"
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Rakkoo Gabaasi"
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਸਮੱਸਿਆ ਦੀ ਰਿਪੋਰਟ ਕਰੋ"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zgłoś problem"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Informar um problema"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Сообщить о проблеме"
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lipoti se Faafitauli"
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Soo sheeg dhibaato"
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ጸገም ሓብር"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Повідомити про проблему"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Báo cáo sự cố"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "报告问题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "回報問題"
           }
         }
       }
@@ -26149,6 +25994,161 @@
         }
       }
     },
+    "This schedule ran out on %@, so times may be wrong. Update it in Settings." : {
+      "comment" : "On the map, once the downloaded schedule’s last day has passed. The variable is a date, such as Nov 30. “Settings” is a screen’s name.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ይህ የጊዜ ሰሌዳ በ%@ አብቅቷል፣ ስለዚህ ሰዓቶቹ ትክክል ላይሆኑ ይችላሉ። በቅንብሮች ውስጥ ያዘምኑት።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "انتهى هذا الجدول في %@، لذا قد تكون الأوقات غير صحيحة. حدّثه في الإعدادات."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This schedule ran out on %@, so times may be wrong. Update it in Settings."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este horario terminó el %@, así que las horas pueden estar mal. Actualízalo en Ajustes."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "این جدول زمانی در %@ تمام شد، پس ممکن است زمان‌ها درست نباشند. آن را در تنظیمات به‌روز کنید."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Natapos ang iskedyul na ito noong %@, kaya maaaring mali ang mga oras. I-update ito sa Mga Setting."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ces horaires ont pris fin le %@ : les heures peuvent être fausses. Mettez-les à jour dans Réglages."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "यह समय-सारणी %@ को समाप्त हो गई, इसलिए समय गलत हो सकते हैं। इसे सेटिंग्स में अपडेट करें।"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Orè sa a te fini %@, kidonk lè yo ka pa bon. Mete l ajou nan Paramèt."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "この時刻表は%@で終了しているため、時刻が正しくない可能性があります。「設定」で更新してください。"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "កាលវិភាគនេះបានផុតកំណត់នៅ %@ ដូច្នេះម៉ោងអាចមិនត្រឹមត្រូវ។ ធ្វើបច្ចុប្បន្នភាពវានៅក្នុង ការកំណត់។"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "이 시간표는 %@에 끝나서 시간이 틀릴 수 있습니다. 설정에서 업데이트하세요."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ຕາຕະລາງນີ້ໝົດອາຍຸແລ້ວເມື່ອ %@ ດັ່ງນັ້ນເວລາອາດບໍ່ຖືກຕ້ອງ. ອັບເດດມັນໃນ ການຕັ້ງຄ່າ."
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sagantaan kun %@ irratti xumurameera, kanaaf saʼaatiin dogoggora taʼuu dandaʼa. Qindaa'ina keessatti haaromsi."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ਇਹ ਸਮਾਂ-ਸਾਰਣੀ %@ ਨੂੰ ਖਤਮ ਹੋ ਗਈ, ਇਸ ਲਈ ਸਮੇਂ ਗਲਤ ਹੋ ਸਕਦੇ ਹਨ। ਇਸਨੂੰ ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਅੱਪਡੇਟ ਕਰੋ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ten rozkład skończył się %@, więc godziny mogą być błędne. Zaktualizuj go w Ustawieniach."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este horário terminou em %@, então os horários podem estar errados. Atualize-o em Ajustes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Это расписание закончилось %@, поэтому время может быть неверным. Обновите его в Настройках."
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na uma lenei faasologa taimi i le %@, o lea e ono sese ai taimi. Faafou i Faʻatulagaga."
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jadwalkan wuxuu dhammaaday %@, markaa waqtiyadu way khaldanaan karaan. Ku cusboonaysii Dejinta."
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "እዚ ሰሌዳ ግዜ ብ%@ ተወዲኡ እዩ፣ ስለዚ ሰዓታት ጌጋ ክኾኑ ይኽእሉ እዮም። ኣብ ቅጥዕታት ኣሐድሶ።"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Цей розклад закінчився %@, тож час може бути неправильним. Оновіть його в Налаштуваннях."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lịch trình này đã hết hạn vào %@, nên giờ có thể không đúng. Hãy cập nhật trong Cài đặt."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "此时刻表已于%@到期，时间可能不准确。请在“设置”中更新。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "此時刻表已於%@到期，時間可能不準確。請在「設定」中更新。"
+          }
+        }
+      }
+    },
     "To see the stops near you, allow location in Settings." : {
       "comment" : "Alert message. “Settings” is the iPhone’s Settings app.",
       "localizations" : {
@@ -28010,7 +28010,7 @@
       }
     },
     "Want to see where these buses are right now? %@" : {
-      "comment" : "All Arrivals: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.",
+      "comment" : "The selected stop’s panel: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.",
       "localizations" : {
         "am" : {
           "stringUnit" : {

@@ -40,7 +40,36 @@ it needs with `rustup`, then writes:
 - `OBAPocketCore/Sources/OBAPocketCore/Generated/OBAPocketCore.swift`: the
   Swift bindings, from UniFFI.
 
-Both are gitignored. Run the task again after changing the Rust code.
+Both are gitignored. Run the task again after changing the Rust code. The
+Rust code keeps its line tables, so the app's dSYM (and TestFlight's crash
+reports) name its functions and lines.
+
+## Releasing to TestFlight
+
+Once, put the team that owns `org.onebusaway.pocket` in
+`Signing.local.xcconfig` (gitignored; see `Signing.xcconfig`):
+
+```sh
+echo 'DEVELOPMENT_TEAM = ABCDE12345' > ios/Signing.local.xcconfig
+```
+
+Then, for each build:
+
+```sh
+mise run ios-archive   # ios/build/OBAPocket.xcarchive, with a new build number
+mise run ios-upload    # to App Store Connect, for TestFlight
+```
+
+The build number is the UTC date and time (`261202.2130`), so each upload's
+is higher than the last; `BUILD_NUMBER=…` overrides it. Raise
+`MARKETING_VERSION` in `project.yml` for a new version. `ios-upload` needs
+Xcode signed in to an account on the team; Xcode's Organizer works too.
+
+App Store Connect's test information (what to test, review notes, the
+privacy policy) is in [`docs/testflight.md`](../docs/testflight.md). Each
+target has a privacy manifest (`PrivacyInfo.xcprivacy`) giving Apple's
+reasons for the file, disk-space and `UserDefaults` APIs it uses; after
+adding a dependency, check `nm -u` on a Release build for new ones.
 
 ## The app
 
@@ -49,10 +78,24 @@ The app opens on Welcome until an agency is set up, then on the stop map.
 - `Models/AppModel.swift`: which screen is showing (Welcome, Your Agency's
   Feeds, Building your map, the map), Settings, and Change Agency.
 - `Models/SetupModel.swift`: "Building your map", turning setup's progress
-  into three steps. Settings' Update Now reuses it.
+  into three steps. Settings' Update Now reuses it. It asks iOS for time to
+  keep going when the rider leaves the app (`Services/BackgroundTime.swift`),
+  keeps the screen on while the map builds, and starts again (twice at
+  most) if it fails after iOS suspended it.
+- `Models/ScheduleAge.swift`: when the schedule needs updating (a week old,
+  or two days from its last day of service) and when it has run out.
+  `AppModel` updates it by itself whenever the map shows or the app comes
+  back, at most hourly, as Update Now would; once it has run out, the panel
+  under the map says so.
 - `Models/MapModel.swift`: the map's stops (loaded for the viewport once it
-  rests), search, the selected stop, and My Stops.
-- `Models/ArrivalsModel.swift`: All Arrivals and its route filter.
+  rests), search, the selected stop (every bus in the next 35 minutes, and
+  its route filter), and My Stops.
+- `Views/MapPanel.swift`: the panel under the map
+  ([FloatingPanel](https://github.com/scenee/FloatingPanel)): its three
+  sizes, and its glass.
+- `Design/AppIcon/*.svg`: the app icon (the bus from the OneBusAway mark),
+  light, dark and tinted. `mise run ios-icon` renders them into the asset
+  catalog; change the SVGs, not the PNGs.
 - `Models/ArrivalRow.swift`: an arrival as a rider reads it: "9:01 PM · 3 min
   late", "now", route colours, and its VoiceOver label.
 - `Services/PocketService.swift`: everything the models ask of the core, as

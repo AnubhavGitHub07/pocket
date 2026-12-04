@@ -68,6 +68,12 @@ struct BuildingView: View {
             .background(.background)
         }
         .announces(setup.announcement)
+        // The screen stays on while the map builds: once the phone locks,
+        // iOS gives the download only half a minute more.
+        .onChange(of: setup.phase == .running, initial: true) { _, running in
+            UIApplication.shared.isIdleTimerDisabled = running
+        }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
     private var cancelButton: some View {

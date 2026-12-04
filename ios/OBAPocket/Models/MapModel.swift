@@ -41,14 +41,27 @@ final class MapModel {
     private(set) var focus: MapFocus?
 
     private(set) var selected: StopSummary?
-    /// The selected stop's next three buses; nil until they load.
+    /// Every bus at the selected stop in the arrival window; nil until
+    /// they load.
     private(set) var selectedRows: [ArrivalRow]?
     /// Why the selected stop's buses couldn't load.
     private(set) var selectionProblem: String?
+    /// Why the selected stop has no live times, when real-time failed.
+    private(set) var selectedRealtimeNote: String?
+    /// The selected stop's route shown, or `nil` for all.
+    var selectedFilter: String?
 
     private(set) var board: [BoardStop] = []
     private(set) var boardStatus: String
-    var sheetExpanded = false
+    /// The schedule has run out: say so above the stops (set by AppModel).
+    var scheduleNote: String?
+    /// How far up the panel under the map is pulled.
+    var sheetDetent: SheetDetent = .medium
+    /// Pulled all the way up.
+    var sheetExpanded: Bool {
+        get { sheetDetent == .large }
+        set { sheetDetent = newValue ? .large : .medium }
+    }
 
     @ObservationIgnored private(set) var pendingViewport: Task<Void, Never>?
     @ObservationIgnored private(set) var pendingSearch: Task<Void, Never>?
@@ -175,6 +188,8 @@ final class MapModel {
         if selected?.id != stop.id {
             selectedRows = nil
             selectionProblem = nil
+            selectedRealtimeNote = nil
+            selectedFilter = nil
             selectionAsOf = .distantPast
         }
         selected = stop
@@ -184,10 +199,14 @@ final class MapModel {
     }
 
     func closeSelection() {
+        // Back to My Stops with the map in sight.
+        if sheetExpanded { sheetExpanded = false }
         pendingSelection?.cancel()
         selected = nil
         selectedRows = nil
         selectionProblem = nil
+        selectedRealtimeNote = nil
+        selectedFilter = nil
     }
 
     /// A saved stop tapped in My Stops: centre on it and select it.
@@ -198,6 +217,19 @@ final class MapModel {
 
     var selectedMeta: String { selected.map { stopMeta($0, locale: locale) } ?? "" }
 
+    /// Each route at the selected stop, in the order its next bus comes.
+    var selectedRoutes: [String] {
+        var seen = Set<String>()
+        return (selectedRows ?? []).map(\.route).filter { seen.insert($0).inserted }
+    }
+
+    /// The selected stop's buses on the filtered route, or all of them.
+    var filteredSelectedRows: [ArrivalRow] {
+        let rows = selectedRows ?? []
+        guard let selectedFilter else { return rows }
+        return rows.filter { $0.route == selectedFilter }
+    }
+
     private func refreshSelection() async {
         guard let stop = selected else { return }
         let asOf = now()
@@ -206,7 +238,13 @@ final class MapModel {
             // An older refresh (a tap racing the timer) mustn't replace newer times.
             guard selected?.id == stop.id, asOf >= selectionAsOf else { return }
             selectionAsOf = asOf
-            selectedRows = board.arrivals.prefix(3).map(formatter.row)
+            selectedRows = board.arrivals.map(formatter.row)
+            if let selectedFilter, !selectedRoutes.contains(selectedFilter) { self.selectedFilter = nil }
+            if case let .unavailable(message) = board.realtime {
+                selectedRealtimeNote = realtimeProblem(message, locale: locale)
+            } else {
+                selectedRealtimeNote = nil
+            }
             selectionProblem = nil
         } catch {
             guard selected?.id == stop.id, asOf >= selectionAsOf else { return }

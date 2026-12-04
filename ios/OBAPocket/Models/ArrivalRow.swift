@@ -85,7 +85,7 @@ struct ArrivalFormatter: Sendable {
 
     /// Times in the agency's time zone (`status`), else the iPhone's.
     init(status: FeedStatus?, locale: Locale) {
-        self.init(timeZone: status.flatMap { TimeZone(identifier: $0.timezone) } ?? .current, locale: locale)
+        self.init(timeZone: status?.timeZone ?? .current, locale: locale)
     }
 
     init(timeZone: TimeZone = .current, locale: Locale = .current) {
@@ -183,4 +183,10 @@ struct ArrivalFormatter: Sendable {
             ?? readable
         return RouteBadgeColors(background: background, text: text)
     }
+}
+
+extension FeedStatus {
+    /// The agency's time zone (the phone's, if the feed's is unknown): its
+    /// times and service days are in it.
+    var timeZone: TimeZone { TimeZone(identifier: timezone) ?? .current }
 }

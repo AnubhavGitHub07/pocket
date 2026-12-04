@@ -1,3 +1,4 @@
+import FloatingPanel
 import OBAPocketCore
 import SwiftUI
 
@@ -5,36 +6,34 @@ import SwiftUI
 struct MyStopsPanel: View {
     @Bindable var map: MapModel
     let located: Bool
-    let expandedHeight: CGFloat
+    let proxy: FloatingPanelProxy
+    @Binding var headerHeight: CGFloat
     let locate: () -> Void
+    let openSettings: () -> Void
     let wantMore: () -> Void
 
-    @State private var contentHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button(action: toggleExpanded) {
-                VStack(spacing: 8) {
-                    Capsule()
-                        .fill(Color(.systemGray3))
-                        .frame(width: 36, height: 5)
-                    let layout = typeSize.layout(horizontal: HStackLayout(alignment: .firstTextBaseline), stacked: VStackLayout(alignment: .leading, spacing: 2))
-                    layout {
-                        Text("My Stops", comment: "Title of the panel of saved stops under the map.")
-                            .font(.title2.bold())
-                            .foregroundStyle(.primary)
-                        if !typeSize.isAccessibilitySize { Spacer() }
-                        Text(map.boardStatus)
-                            .font(.footnote)
-                            .foregroundStyle(Color.secondaryText)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        MapSheet(proxy: proxy, headerHeight: $headerHeight) {
+            Button(action: step) {
+                let layout = typeSize.layout(horizontal: HStackLayout(alignment: .firstTextBaseline), stacked: VStackLayout(alignment: .leading, spacing: 2))
+                layout {
+                    Text("My Stops", comment: "Title of the panel of saved stops under the map.")
+                        .font(.title2.bold())
+                        .foregroundStyle(.primary)
+                    if !typeSize.isAccessibilitySize { Spacer() }
+                    Text(map.boardStatus)
+                        .font(.footnote)
+                        // Not grey: on the glass, over a bright map, grey
+                        // falls short of readable contrast.
+                        .foregroundStyle(Color(.label))
+                        .accessibilityIdentifier("panel-subtitle")
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
+                .padding(.bottom, 10)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -44,27 +43,27 @@ struct MyStopsPanel: View {
                 : Text("Shows more of My Stops", comment: "VoiceOver hint: expands My Stops."))
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("my-stops")
-
-            ScrollView {
-                content
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 16)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-            }
-            .frame(height: map.sheetExpanded ? expandedHeight : min(contentHeight, 260))
-            .scrollBounceBehavior(.basedOnSize)
-            // No blur at the edges: it fades the rows' text.
-            .withoutScrollEdgeBlur()
+        } content: {
+            content
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                // The scroll view adds the home indicator's room below.
+                .padding(.bottom, 16)
         }
     }
 
-    private func toggleExpanded() {
-        withAnimation(reduceMotion ? nil : .snappy) { map.sheetExpanded.toggle() }
+    /// Up a step, or back to half from all the way up.
+    private func step() {
+        withAnimation(reduceMotion ? nil : .snappy) {
+            map.sheetDetent = map.sheetExpanded ? .medium : map.sheetDetent.larger
+        }
     }
 
     @ViewBuilder private var content: some View {
         VStack(spacing: 12) {
+            if let note = map.scheduleNote {
+                ScheduleNote(text: note, openSettings: openSettings)
+            }
             if map.board.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Tap any stop on the map to see when its next bus comes. Save the ones you ride, and they’ll wait for you here.",
@@ -88,25 +87,26 @@ struct MyStopsPanel: View {
                 }
             }
             if map.sheetExpanded {
-                if !map.board.isEmpty {
-                    Label {
-                        Text("Your first stop is also a Home Screen widget.",
-                             comment: "My Stops: the first saved stop can be added to the Home Screen as a widget.")
-                    } icon: {
-                        Image(systemName: "apps.iphone")
-                            .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 12) {
+                    if !map.board.isEmpty {
+                        Label {
+                            Text("Your first stop is also a Home Screen widget.",
+                                 comment: "My Stops: the first saved stop can be added to the Home Screen as a widget.")
+                        } icon: {
+                            Image(systemName: "apps.iphone")
+                                .accessibilityHidden(true)
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(Color.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    WantMoreLink(action: wantMore) {
+                        Text("Want trip planning, live bus maps and alerts? \(WantMoreLink.link)",
+                             comment: "My Stops: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
                     }
                     .font(.footnote)
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
                 }
-                WantMoreLink(action: wantMore) {
-                    Text("Want trip planning, live bus maps and alerts? \(WantMoreLink.link)",
-                         comment: "My Stops: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
-                }
-                .font(.footnote)
-                .padding(.horizontal, 4)
+                .footerCard()
             }
         }
     }
@@ -165,55 +165,68 @@ private struct BoardCard: View {
 
 /// The panel under the map for the stop the rider tapped.
 struct SelectedStopPanel: View {
-    let map: MapModel
+    @Bindable var map: MapModel
     let stop: StopSummary
-    /// The most of the screen it takes; it scrolls beyond that (very large
-    /// text), so the map stays in sight.
-    let maxHeight: CGFloat
-    let showAllArrivals: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var contentHeight: CGFloat = 0
+    let proxy: FloatingPanelProxy
+    @Binding var headerHeight: CGFloat
+    let openSettings: () -> Void
+    let wantMore: () -> Void
 
     var body: some View {
-        ScrollView {
+        MapSheet(proxy: proxy, headerHeight: $headerHeight) {
+            header
+        } content: {
             content
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-        .frame(height: min(contentHeight, maxHeight))
-        .scrollBounceBehavior(.basedOnSize)
-        // No blur at the edges: it fades the rows' text.
-        .withoutScrollEdgeBlur()
         .announces(map.selectionProblem)
     }
 
+    private var header: some View {
+        HStack(alignment: .top, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stop.name)
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text(map.selectedMeta)
+                    .font(.subheadline)
+                    // Not grey: on the glass, over a bright map, grey falls
+                    // short of readable contrast.
+                    .foregroundStyle(Color(.label))
+                    .accessibilityIdentifier("panel-subtitle")
+            }
+            Spacer()
+            SaveStopButton(isSaved: map.isSaved(stop.id)) { map.toggleSave(stop.id) }
+            Button(action: map.closeSelection) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(Color.secondaryText)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel(Text("Close", comment: "VoiceOver name for the button that closes the selected stop."))
+            .accessibilityIdentifier("close-stop")
+            .accessibilityHint(Text("Shows My Stops", comment: "VoiceOver hint for closing the selected stop."))
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.top, -8)
+        .padding(.bottom, 8)
+    }
+
+    /// Every bus in the next 35 minutes, which the panel pulled up shows
+    /// more of.
     private var content: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(stop.name)
-                        .font(.title3.bold())
-                        .accessibilityAddTraits(.isHeader)
-                    Text(map.selectedMeta)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.secondaryText)
-                }
-                Spacer()
-                Button(action: map.closeSelection) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(Color.secondaryText)
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel(Text("Close", comment: "VoiceOver name for the button that closes the selected stop."))
-                .accessibilityIdentifier("close-stop")
-                .accessibilityHint(Text("Shows My Stops", comment: "VoiceOver hint for closing the selected stop."))
-                .padding(.top, -8)
-                .padding(.trailing, -8)
+        let routes = map.selectedRoutes
+        let rows = map.filteredSelectedRows
+        return VStack(alignment: .leading, spacing: 12) {
+            if let note = map.scheduleNote {
+                ScheduleNote(text: note, openSettings: openSettings)
+            }
+            if routes.count > 1 {
+                RouteFilter(routes: routes, filter: $map.selectedFilter)
             }
 
             VStack(spacing: 0) {
-                let rows = map.selectedRows ?? []
                 if rows.isEmpty {
                     Group {
                         if let problem = map.selectionProblem {
@@ -226,43 +239,112 @@ struct SelectedStopPanel: View {
                     }
                         .font(.subheadline)
                         .foregroundStyle(Color.secondaryText)
-                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { Divider() }
-                    CompactArrivalRowView(row: row)
-                }
-                // The last refresh failed: the rows above are from before.
-                if let problem = map.selectionProblem, !rows.isEmpty {
-                    Text(problem)
-                        .font(.footnote)
-                        .foregroundStyle(Color.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 4)
+                    ArrivalRowView(row: row)
+                        .padding(.vertical, 6)
                 }
             }
+            // On a card, like My Stops: grey text on the glass, over a
+            // bright map, falls short of readable contrast.
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
 
-            let layout = typeSize.layout(horizontal: HStackLayout(spacing: 10), stacked: VStackLayout(spacing: 10))
-            layout {
-                Button {
-                    map.toggleSave(stop.id)
-                } label: {
-                    SaveLabel(isSaved: map.isSaved(stop.id))
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Buses from 5 minutes ago to \(Int(ArrivalWindow.minutes)) minutes from now.",
+                         comment: "The selected stop’s panel: which buses the list covers. The variable is a number of minutes.")
+                    if let note = map.selectedRealtimeNote {
+                        Text(note)
+                    }
+                    // The last refresh failed: the rows above are from before.
+                    if let problem = map.selectionProblem, !rows.isEmpty {
+                        Text(problem)
+                    }
                 }
-                .saveButtonStyle(isSaved: map.isSaved(stop.id))
-                .accessibilityIdentifier("save-stop")
+                .font(.footnote)
+                .foregroundStyle(Color.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Button(action: showAllArrivals) {
-                    Text("All Arrivals", comment: "Button: every bus coming soon to the selected stop.").frame(maxWidth: .infinity)
+                WantMoreLink(action: wantMore) {
+                    Text("Want to see where these buses are right now? \(WantMoreLink.link)",
+                         comment: "The selected stop’s panel: an invitation to the full app. The variable is the link, “Get the full OneBusAway”.")
                 }
-                .secondaryButton()
-                .accessibilityIdentifier("all-arrivals")
-                .tint(.primary)
+                .font(.subheadline)
             }
-            .padding(.top, 4)
+            .footerCard()
         }
         .padding(.horizontal, 16)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
+        // The scroll view adds the home indicator's room below.
+        .padding(.bottom, 16)
+    }
+}
+
+/// The schedule has run out: a warning above the buses that opens
+/// Settings, where it's updating or Update Now gets a new one.
+private struct ScheduleNote: View {
+    let text: String
+    let openSettings: () -> Void
+
+    var body: some View {
+        Button(action: openSettings) {
+            Label {
+                Text(text)
+                    .multilineTextAlignment(.leading)
+            } icon: {
+                Image(systemName: "calendar.badge.exclamationmark")
+                    .accessibilityHidden(true)
+            }
+            .font(.subheadline)
+            .foregroundStyle(Color.statusEarly)
+            .footerCard()
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("schedule-note")
+    }
+}
+
+/// Save beside Close: an outlined star, filled once the stop is in My Stops.
+private struct SaveStopButton: View {
+    let isSaved: Bool
+    let action: () -> Void
+    /// The circle grows with the text, as Close's does.
+    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 30
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isSaved ? "star.fill" : "star")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(isSaved ? Color.white : Color.brandFill)
+                .frame(width: size, height: size)
+                .background(isSaved ? Color.brandFill : Color(.systemGray5), in: .circle)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isSaved
+            ? Text("Saved", comment: "Button: the stop is in My Stops; tap to remove it.")
+            : Text("Save Stop", comment: "Button: add the stop to My Stops."))
+        .accessibilityAddTraits(isSaved ? .isSelected : [])
+        .accessibilityHint(isSaved
+            ? Text("Removes this stop from My Stops", comment: "VoiceOver hint for the Saved button.")
+            : Text("Adds this stop to My Stops", comment: "VoiceOver hint for the Save Stop button."))
+        .accessibilityIdentifier("save-stop")
+        .sensoryFeedback(.selection, trigger: isSaved)
+    }
+}
+
+private extension View {
+    /// Notes and links under a panel's cards, on a card of their own: grey
+    /// and green text straight on the glass, over a bright map, falls short
+    /// of readable contrast.
+    func footerCard() -> some View {
+        padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
     }
 }

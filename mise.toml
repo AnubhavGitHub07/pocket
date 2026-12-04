@@ -51,10 +51,49 @@ depends = ["ios-xcframework"]
 dir = "ios/OBAPocketCore"
 run = "swift test"
 
+[tasks.ios-icon]
+description = "Render the iPhone app's icon (light, dark, tinted) from ios/Design/AppIcon/*.svg into its asset catalog. Needs rsvg-convert and ImageMagick (brew install librsvg imagemagick)."
+dir = "ios"
+run = """
+set -eu
+out=OBAPocket/Support/Assets.xcassets/AppIcon.appiconset
+# The light and tinted icons must have no alpha channel (App Store rule);
+# the dark one keeps its transparent background, which iOS fills.
+rsvg-convert -w 1024 -h 1024 Design/AppIcon/AppIcon.svg | magick - -alpha off "PNG24:$out/AppIcon.png"
+rsvg-convert -w 1024 -h 1024 Design/AppIcon/AppIcon-Dark.svg -o "$out/AppIcon-Dark.png"
+rsvg-convert -w 1024 -h 1024 Design/AppIcon/AppIcon-Tinted.svg | magick - -alpha off "PNG24:$out/AppIcon-Tinted.png"
+"""
+
 [tasks.ios-project]
 description = "Generate ios/OBAPocket.xcodeproj (the iPhone app) from ios/project.yml with XcodeGen. macOS only."
 dir = "ios"
 run = "xcodegen generate --quiet"
+
+[tasks.ios-archive]
+description = "Archive the iPhone app for TestFlight into ios/build/OBAPocket.xcarchive, with a new build number (BUILD_NUMBER overrides). Needs the team in ios/Signing.local.xcconfig. macOS with Xcode only."
+depends = ["ios-xcframework", "ios-project"]
+dir = "ios"
+run = """
+set -eu
+if ! grep -qs '^DEVELOPMENT_TEAM *= *[A-Z0-9]' Signing.local.xcconfig; then
+  echo "Put the signing team in ios/Signing.local.xcconfig first: DEVELOPMENT_TEAM = ABCDE12345 (see ios/Signing.xcconfig)." >&2
+  exit 1
+fi
+# The UTC date and time, so each archive's is higher than the last (App
+# Store Connect refuses a build number it has seen for this version).
+build="${BUILD_NUMBER:-$(date -u +%y%m%d.%H%M)}"
+rm -rf build/OBAPocket.xcarchive
+xcodebuild archive -project OBAPocket.xcodeproj -scheme 'OBA Pocket' \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath build/OBAPocket.xcarchive -allowProvisioningUpdates \
+  CURRENT_PROJECT_VERSION="$build" -quiet
+echo "Archived build $build: ios/build/OBAPocket.xcarchive. mise run ios-upload sends it to TestFlight."
+"""
+
+[tasks.ios-upload]
+description = "Upload ios/build/OBAPocket.xcarchive (from ios-archive) to App Store Connect for TestFlight. Needs an Xcode account for the team. macOS with Xcode only."
+dir = "ios"
+run = "xcodebuild -exportArchive -archivePath build/OBAPocket.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build/export -allowProvisioningUpdates"
 
 [tasks.ios-app-test]
 description = "Build the iPhone app and run its unit and UI tests on an iOS simulator. macOS with Xcode only; IOS_SIMULATOR picks the simulator."

@@ -10,26 +10,50 @@ struct RouteBadge: View {
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 28
     @ScaledMetric(relativeTo: .footnote) private var compactWidth: CGFloat = 48
     @ScaledMetric(relativeTo: .footnote) private var compactHeight: CGFloat = 24
+    /// The widest a long name gets (“South Lake Union Streetcar”) before it
+    /// wraps, so the headsign beside it keeps room.
+    @ScaledMetric(relativeTo: .subheadline) private var maxWidth: CGFloat = 80
 
     var body: some View {
+        // At most `maxWidth`, but no wider than the name needs.
+        CappedWidth(maxWidth: max(maxWidth, 80)) {
         // Route names are the agency's: shown as they are, in every language.
         Text(verbatim: route)
             .font((compact ? Font.footnote : .subheadline).weight(.bold))
-            // Whole, at full size: the headsign beside it wraps instead. A
-            // long name (route_long_name, say) wraps rather than pushing the
-            // minutes off the screen.
+            // At full size, up to two lines: a long name (route_long_name,
+            // say) wraps, then ends in “…”, rather than squeezing the
+            // headsign or pushing the minutes off the screen.
             .multilineTextAlignment(.center)
+            .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(colors.map { Color($0.text) } ?? Color(.systemBackground))
             .padding(.horizontal, 6)
             .frame(minWidth: min(compact ? compactWidth : width, 72), minHeight: compact ? compactHeight : height)
+        }
             // Routes without a colour of their own: the reverse of the text.
-            .background(colors.map { Color($0.background) } ?? Color.primary, in: .rect(cornerRadius: compact ? 5 : 6))
+            // The label colour, not `.primary`: that turns see-through on
+            // the panel's glass.
+            .background(colors.map { Color($0.background) } ?? Color(.label), in: .rect(cornerRadius: compact ? 5 : 6))
             .opacity(dimmed ? 0.45 : 1)
             // A route name reads left to right even in Arabic and Persian.
             .environment(\.layoutDirection, .leftToRight)
             // Its full width first; the headsign beside it gives way.
             .layoutPriority(1)
+    }
+}
+
+/// Offers its view at most `maxWidth`, and is as wide as the view takes:
+/// unlike `.frame(maxWidth:)`, which grows to fill it.
+private struct CappedWidth: Layout {
+    var maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = min(proposal.width ?? .infinity, maxWidth)
+        return subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -110,52 +134,5 @@ struct ArrivalRowView: View {
 
     private var minutes: some View {
         MinutesText(row: row, numberFont: .title2.weight(.semibold), unitFont: .footnote.weight(.medium))
-    }
-}
-
-/// A compact row for the selected stop: badge, headsign, "4 min".
-struct CompactArrivalRowView: View {
-    let row: ArrivalRow
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        Group {
-            if typeSize.isAccessibilitySize {
-                // Too big for one line: badge and minutes, then where it goes.
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        badge
-                        Spacer(minLength: 4)
-                        minutes
-                    }
-                    headsign
-                }
-                .padding(.vertical, 4)
-            } else {
-                HStack(spacing: 10) {
-                    badge
-                    headsign.lineLimit(1)
-                    Spacer(minLength: 4)
-                    minutes
-                }
-            }
-        }
-        .frame(minHeight: 40)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.accessibilityLabel)
-    }
-    private var badge: some View {
-        RouteBadge(route: row.route, colors: row.badge, compact: true, dimmed: row.isCanceled)
-    }
-
-    private var headsign: some View {
-        Text(verbatim: row.headsign)
-            .font(.subheadline)
-            .strikethrough(row.isCanceled)
-            .foregroundStyle(row.isCanceled ? Color.secondaryText : Color.primary)
-    }
-
-    private var minutes: some View {
-        MinutesText(row: row, numberFont: .headline, unitFont: .headline)
     }
 }

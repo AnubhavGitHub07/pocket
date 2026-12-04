@@ -49,7 +49,7 @@ final class FakePocketService: PocketService {
     static func status(agency: String = "King County Metro") -> FeedStatus {
         FeedStatus(
             config: seattlePreset(), agencyName: agency, timezone: "America/Los_Angeles",
-            importedAt: evening - 3600, stopCount: 6268, routeCount: 150,
+            importedAt: evening - 3600, lastServiceDate: 20271231, stopCount: 6268, routeCount: 150,
             storageBytes: 51_300_000,
             lastRealtime: RealtimeCheck(checkedAt: evening - 12, status: .available)
         )

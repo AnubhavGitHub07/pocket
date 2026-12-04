@@ -60,10 +60,15 @@ final class DemoPocketService: PocketService {
         ]),
     ]
 
+    /// Two months from today, so the made-up schedule never runs out.
+    private static func demoLastServiceDate() -> Int64 {
+        ScheduleAge.dateKey(.now.addingTimeInterval(60 * 86_400), in: Calendar(identifier: .gregorian))
+    }
+
     private static func status() -> FeedStatus {
         FeedStatus(
             config: seattlePreset(), agencyName: "King County Metro", timezone: "America/Los_Angeles",
-            importedAt: Date.now.unixTime - 3600, stopCount: UInt64(stops.count), routeCount: 9,
+            importedAt: Date.now.unixTime - 3600, lastServiceDate: demoLastServiceDate(), stopCount: UInt64(stops.count), routeCount: 9,
             storageBytes: 51_300_000,
             lastRealtime: RealtimeCheck(checkedAt: Date.now.unixTime - 12, status: .available)
         )

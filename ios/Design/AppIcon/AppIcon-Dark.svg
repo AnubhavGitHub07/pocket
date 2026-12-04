@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- OneBusAway Pocket's app icon: the bus from the OneBusAway mark
+     (black, white windows, on transit green #78AA36), drawn in a
+     370 x 425 box and placed by the transform. `mise run ios-icon` renders
+     the PNGs in OBAPocket/Support/Assets.xcassets/AppIcon.appiconset.      Dark: no background (iOS draws its own); windows cut out. -->
+<defs><mask id="windows"><rect x="-10" y="-10" width="400" height="450" fill="#fff"/><g fill="#000"><rect x="68" y="30" width="228" height="25"/><rect x="23" y="76" width="149" height="139"/><rect x="193" y="76" width="146" height="140"/><rect x="23" y="269" width="91" height="44"/><rect x="256" y="269" width="87" height="40"/></g></mask></defs>
+<g transform="translate(216 172) scale(1.6)">
+<g fill="#78AA36" mask="url(#windows)"><path d="M70 0H300A70 70 0 0 1 370 70V355A30 30 0 0 1 340 385H30A30 30 0 0 1 0 355V70A70 70 0 0 1 70 0Z"/><rect x="12" y="350" width="104" height="73" rx="30"/><rect x="254" y="350" width="104" height="73" rx="30"/></g>
+</g>
+</svg>

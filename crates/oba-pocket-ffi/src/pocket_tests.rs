@@ -96,6 +96,7 @@ fn sets_up_from_a_file_reporting_each_step() {
     let status = pocket.setup(file_config(&dir), recorder.clone()).unwrap();
     assert!(pocket.is_set_up());
     assert_eq!(status.agency_name.as_deref(), Some("Metro Transit"));
+    assert_eq!(status.last_service_date, Some(20261231));
     assert_eq!(status.timezone, "America/Los_Angeles");
     assert!(status.stop_count > 0);
     assert!(status.storage_bytes > 0);

@@ -18,24 +18,28 @@ final class SettingsModel {
     /// The finished update's last announcement (the map ready, or why it
     /// failed), kept after `update` is cleared so VoiceOver still says it.
     private var finishedAnnouncement: Announcement?
-    /// Called after Update Now succeeds, so the map reloads.
-    @ObservationIgnored var onUpdated: () -> Void = {}
+    /// Called after Update Now succeeds, so the map reloads; the update
+    /// ends once it returns.
+    @ObservationIgnored var onUpdated: () async -> Void = {}
 
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let locale: Locale
     @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private let backgroundTime: BackgroundTime
 
     init(
         service: any PocketService,
         now: @escaping () -> Date = Date.init,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        backgroundTime: @escaping BackgroundTime = noBackgroundTime
     ) {
         self.service = service
         self.now = now
         self.locale = locale
         self.calendar = calendar
+        self.backgroundTime = backgroundTime
     }
 
     var isUpdating: Bool { update != nil }
@@ -68,12 +72,12 @@ final class SettingsModel {
         guard !isUpdating, let config = await service.savedConfig(), !isUpdating else { return }
         updateFailure = nil
         finishedAnnouncement = nil
-        let setup = SetupModel(config: config, service: service, locale: locale)
+        let setup = SetupModel(config: config, service: service, locale: locale, backgroundTime: backgroundTime)
         update = setup
         await setup.run()
         switch setup.phase {
         case let .failed(message): updateFailure = message
-        case .finished: onUpdated()
+        case .finished: await onUpdated()
         case .running, .canceled: break
         }
         finishedAnnouncement = setup.announcement
@@ -121,9 +125,7 @@ final class SettingsModel {
            calendar.isDate(date, inSameDayAs: yesterday) {
             return locale.text(Words("Updated yesterday, \(time)", comment: "Settings: when the schedule was downloaded. The variable is a time, such as 3:12 AM."))
         }
-        var dayStyle = Date.FormatStyle(locale: locale, calendar: calendar).month(.abbreviated).day()
-        dayStyle.timeZone = calendar.timeZone
-        let day = date.formatted(dayStyle)
+        let day = locale.shortDay(date, calendar: calendar)
         return locale.text(Words("Updated \(day), \(time)", comment: "Settings: when the schedule was downloaded. Variables: a date (Nov 21), then a time (3:12 AM)."))
     }
 }

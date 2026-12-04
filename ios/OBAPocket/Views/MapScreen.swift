@@ -1,3 +1,4 @@
+import FloatingPanel
 import MapKit
 import OBAPocketCore
 import SwiftUI
@@ -9,47 +10,43 @@ struct MapScreen: View {
     @Bindable var map: MapModel
 
     @State private var position: MapCameraPosition = .automatic
-    @State private var path: [StopSummary] = []
     /// Made once, on appear: a `@State` default would build a new location
     /// manager every time this view is re-created.
     @State private var location: LocationPermission?
     @State private var located = false
     @State private var showsLocationOff = false
+    /// The screen's height between the safe areas, the panel's, and its
+    /// header's (its smallest size).
     @State private var screenHeight: CGFloat = 800
+    @State private var panelHeight: CGFloat = 0
+    @State private var panelHeaderHeight: CGFloat = 80
+    @State private var panelLayout = MapPanelLayout(tipHeight: 80)
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// The panel shows over the map, but not while searching: the results
+    /// need the room.
+    private var showsPanel: Bool {
+        !searchFocused && !map.isSearching
+    }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            StopMap(map: map, position: $position)
-                .overlay(alignment: .top) {
-                    if map.isSearching {
-                        SearchResults(map: map) { searchFocused = false }
-                            .padding(.horizontal, 12)
-                    }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    SearchArea(map: map, focused: $searchFocused, openSettings: app.openSettings)
-                }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    // Searching: the results need the room.
-                    if !searchFocused, !map.isSearching {
-                        bottom
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
+        NavigationStack {
+            mapWithPanel
                 .navigationTitle(Text("Map", comment: "The map screen’s title (read by VoiceOver; the bar is hidden)."))
                 .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: StopSummary.self) { stop in
-                    ArrivalsScreen(app: app, stop: stop)
-                }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { screenHeight = $0 }
         .onAppear {
             if location == nil { location = LocationPermission() }
         }
-        // Only while the map shows: All Arrivals refreshes itself.
-        .task(id: path.isEmpty) {
-            if path.isEmpty { await map.autoRefresh() }
+        .task { await map.autoRefresh() }
+        // On launch and each time the rider comes back: a week-old schedule
+        // updates by itself. Not canceled with the view: it's Update Now.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            guard phase == .active else { return }
+            Task { await app.updateScheduleIfOld() }
         }
         .onChange(of: map.initialRegion, initial: true) { _, region in
             guard let region, position == .automatic else { return }
@@ -60,19 +57,12 @@ struct MapScreen: View {
         }
         .onChange(of: map.focus) { _, focus in
             guard let focus else { return }
-            // A widget link from All Arrivals: back to the map to show it.
-            path = []
             withAnimation(reduceMotion ? nil : .default) {
                 position = .region(MKCoordinateRegion(
                     center: CLLocationCoordinate2D(latitude: focus.latitude, longitude: focus.longitude),
                     latitudinalMeters: 500, longitudinalMeters: 500
                 ))
             }
-        }
-        .onChange(of: path) { _, path in
-            // Back from All Arrivals: the rider may have saved the stop, and
-            // the selected stop's times are as old as when they left.
-            if path.isEmpty { Task { await map.refresh() } }
         }
         .sheet(item: $app.settings) { settings in
             SettingsView(app: app, settings: settings)
@@ -93,45 +83,97 @@ struct MapScreen: View {
         }
     }
 
-    private var bottom: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .bottom) {
-                if map.showsZoomHint {
-                    Text("Zoom in to see more stops", comment: "Over the map, when there are too many stops to show.")
-                        .font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .overlayBackground(in: .capsule)
-                }
-                Spacer()
-                LocateButton(action: locate)
+    /// The map, its search bar and controls, and the panel over it.
+    private var mapWithPanel: some View {
+        searchableMap
+            .floatingPanel { proxy in
+                panel(proxy)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
             }
-            .padding(.horizontal, 12)
+            .floatingPanelLayout(panelLayout)
+            .floatingPanelState(panelState)
+            // The content resizes with the panel, so its rows scroll into
+            // the part that shows.
+            .floatingPanelContentMode(.fitToBounds)
+            .floatingPanelSurfaceAppearance(Self.panelSurface)
+            .floatingPanelGrabberHandlePadding(6)
+            .onChange(of: panelHeaderHeight) { _, height in
+                // The smallest size, just the header: a new layout only when
+                // it changes (each one lays the panel out again).
+                let tip = height.rounded()
+                if tip != panelLayout.tipHeight { panelLayout = MapPanelLayout(tipHeight: tip) }
+            }
+    }
 
-            Group {
-                if let selected = map.selected {
-                    SelectedStopPanel(map: map, stop: selected, maxHeight: screenHeight * 0.6) {
-                        path.append(selected)
-                    }
-                } else {
-                    MyStopsPanel(
-                        map: map,
-                        located: located,
-                        expandedHeight: screenHeight * 0.72,
-                        locate: locate,
-                        wantMore: { app.showsWantMore = true }
-                    )
+    /// Clear, for the glass inside it; rounded at the top.
+    private static let panelSurface: SurfaceAppearance = {
+        let shadow = SurfaceAppearance.Shadow()
+        shadow.opacity = 0.15
+        shadow.radius = 8
+        shadow.offset = CGSize(width: 0, height: -2)
+        return .transparent(cornerRadius: 28, shadows: [shadow])
+    }()
+
+    private var searchableMap: some View {
+        StopMap(map: map, position: $position)
+            .overlay(alignment: .top) {
+                if map.isSearching {
+                    SearchResults(map: map) { searchFocused = false }
+                        .padding(.horizontal, 12)
                 }
             }
-            .background(
-                Color(.secondarySystemBackground),
-                in: UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                SearchArea(map: map, focused: $searchFocused, openSettings: app.openSettings)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if showsPanel {
+                    // Above the panel, as far up as it goes part way.
+                    controls
+                        .padding(.bottom, min(panelHeight, screenHeight * 0.6) + 8)
+                }
+            }
+    }
+
+    @ViewBuilder private func panel(_ proxy: FloatingPanelProxy) -> some View {
+        if let selected = map.selected {
+            SelectedStopPanel(map: map, stop: selected, proxy: proxy, headerHeight: $panelHeaderHeight, openSettings: app.openSettings) {
+                app.showsWantMore = true
+            }
+        } else {
+            MyStopsPanel(
+                map: map,
+                located: located,
+                proxy: proxy,
+                headerHeight: $panelHeaderHeight,
+                locate: locate,
+                openSettings: app.openSettings,
+                wantMore: { app.showsWantMore = true }
             )
-            .background(ignoresSafeAreaEdges: .bottom)
-            // One shadow for the shape, not one behind each piece of text.
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.15), radius: 8, y: -2)
         }
+    }
+
+    /// The model's detent, or hidden while searching.
+    private var panelState: Binding<FloatingPanelState?> {
+        Binding {
+            showsPanel ? map.sheetDetent.panelState : .hidden
+        } set: { state in
+            if let state, let detent = SheetDetent(state) { map.sheetDetent = detent }
+        }
+    }
+
+    private var controls: some View {
+        HStack(alignment: .bottom) {
+            if map.showsZoomHint {
+                Text("Zoom in to see more stops", comment: "Over the map, when there are too many stops to show.")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .overlayBackground(in: .capsule)
+            }
+            Spacer()
+            LocateButton(action: locate)
+        }
+        .padding(.horizontal, 12)
     }
 
     /// Centres on the rider, asking for location the first time.
@@ -192,21 +234,6 @@ private struct StopMap: View {
         map.pins.map { stop in
             PinItem(stop: stop, isSaved: map.isSaved(stop.id), isSelected: map.selected?.id == stop.id)
         }
-    }
-}
-
-/// All Arrivals, keeping its model while shown.
-private struct ArrivalsScreen: View {
-    let app: AppModel
-    @State private var model: ArrivalsModel
-
-    init(app: AppModel, stop: StopSummary) {
-        self.app = app
-        model = app.arrivalsModel(for: stop)
-    }
-
-    var body: some View {
-        ArrivalsView(model: model) { app.showsWantMore = true }
     }
 }
 
@@ -281,3 +308,4 @@ private struct LocateButton: View {
         ])
     }
 }
+

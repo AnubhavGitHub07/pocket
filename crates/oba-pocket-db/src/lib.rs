@@ -110,6 +110,22 @@ impl FeedDb {
             .optional()?;
         Ok(name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()))
     }
+
+    /// The schedule's last day of service, as `YYYYMMDD` (`20261231`): the
+    /// latest `calendar` end date (of a service that runs on some weekday:
+    /// an all-zero row only anchors `calendar_dates`, often with a far-off
+    /// end date) or `calendar_dates` addition. `None` if
+    /// the feed has neither. Past it, the schedule has no trips, so the
+    /// agency has surely published a newer one.
+    pub fn last_service_date(&self) -> Result<Option<i64>, Error> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT MAX(d) FROM (SELECT MAX(end_date) AS d FROM calendar WHERE days != 0 \
+                 UNION ALL SELECT MAX(date) FROM calendar_dates WHERE exception_type = 1)",
+            )?
+            .query_row([], |r| r.get(0))?)
+    }
 }
 
 fn read_meta(conn: &Connection) -> Result<FeedMeta, Error> {
@@ -209,6 +225,49 @@ mod tests {
             .join("feed.sqlite");
         crate::import(crate::testutil::zip_of(&FILES), &path, |_| {}).unwrap();
         assert!(crate::FeedDb::open(&path).is_ok());
+    }
+
+    #[test]
+    fn last_service_date_is_the_latest_calendar_end_or_added_date() {
+        let (_dir, db) = fixture_db();
+        // calendar ends 20261231; calendar_dates adds 20261225.
+        assert_eq!(db.last_service_date().unwrap(), Some(20261231));
+    }
+
+    #[test]
+    fn last_service_date_counts_added_dates_only() {
+        let files: Vec<_> = FILES
+            .iter()
+            .map(|&(n, b)| match n {
+                "calendar.txt" => (n, "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"),
+                "calendar_dates.txt" => (n, "service_id,date,exception_type\nWK,20270105,2\nWK,20261130,1\n"),
+                _ => (n, b),
+            })
+            .collect();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("feed.sqlite");
+        crate::import(crate::testutil::zip_of(&files), &path, |_| {}).unwrap();
+        let db = crate::FeedDb::open(&path).unwrap();
+        // A removed date isn't service.
+        assert_eq!(db.last_service_date().unwrap(), Some(20261130));
+    }
+
+    #[test]
+    fn last_service_date_skips_calendar_rows_that_run_on_no_weekday() {
+        let files: Vec<_> = FILES
+            .iter()
+            .map(|&(n, b)| match n {
+                "calendar.txt" => (n, "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,0,0,0,0,0,0,0,20260101,20991231\n"),
+                "calendar_dates.txt" => (n, "service_id,date,exception_type\nWK,20261130,1\n"),
+                _ => (n, b),
+            })
+            .collect();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("feed.sqlite");
+        crate::import(crate::testutil::zip_of(&files), &path, |_| {}).unwrap();
+        let db = crate::FeedDb::open(&path).unwrap();
+        // The all-zero row only anchors calendar_dates.
+        assert_eq!(db.last_service_date().unwrap(), Some(20261130));
     }
 
     #[test]
