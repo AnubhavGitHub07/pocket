@@ -6,12 +6,11 @@ import OBAPocketCore
 struct FeedForm: Equatable {
     /// In the form's order.
     enum Field: CaseIterable {
-        case staticURL, tripUpdatesURL, vehiclePositionsURL, headerName, headerValue
+        case staticURL, tripUpdatesURL, headerName, headerValue
     }
 
     var staticURL = ""
     var tripUpdatesURL = ""
-    var vehiclePositionsURL = ""
     var headerName = ""
     var headerValue = ""
 
@@ -23,9 +22,8 @@ struct FeedForm: Equatable {
         } else if !isWebAddress(staticURL) {
             errors[.staticURL] = Self.notALink
         }
-        for (field, link) in [(Field.tripUpdatesURL, tripUpdatesURL), (.vehiclePositionsURL, vehiclePositionsURL)]
-        where !trimmed(link).isEmpty && !isWebAddress(link) {
-            errors[field] = Self.notALink
+        if !trimmed(tripUpdatesURL).isEmpty && !isWebAddress(tripUpdatesURL) {
+            errors[.tripUpdatesURL] = Self.notALink
         }
         switch (trimmed(headerName).isEmpty, trimmed(headerValue).isEmpty) {
         case (false, true):
@@ -47,7 +45,6 @@ struct FeedForm: Equatable {
         return FeedConfig(
             staticUrl: trimmed(staticURL),
             tripUpdatesUrl: optional(tripUpdatesURL),
-            vehiclePositionsUrl: optional(vehiclePositionsURL),
             headers: headers
         )
     }

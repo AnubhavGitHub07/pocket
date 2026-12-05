@@ -231,6 +231,6 @@ class SetupModelTest {
 
     @Test fun kickerNamesTheAgency() {
         assertEquals("King County Metro · Seattle", model().kicker)
-        assertEquals("gtfs.example.org", model(FeedConfig("https://gtfs.example.org/feed.zip", null, null, emptyList())).kicker)
+        assertEquals("gtfs.example.org", model(FeedConfig("https://gtfs.example.org/feed.zip", null, emptyList())).kicker)
     }
 }

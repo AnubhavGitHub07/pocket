@@ -154,7 +154,7 @@ class AppModelTest {
         assertTrue(app.submitFeeds())
         assertEquals(Screen.Building, app.state.value.screen)
         advanceUntilIdle()
-        assertEquals(listOf(FeedConfig("https://gtfs.example.org/feed.zip", null, null, emptyList())), service.setupConfigs)
+        assertEquals(listOf(FeedConfig("https://gtfs.example.org/feed.zip", null, emptyList())), service.setupConfigs)
     }
 
     @Test fun cancelingGoesBackWhereTheRiderCameFrom() = runTest {
@@ -266,7 +266,7 @@ class AppModelTest {
 
     @Test fun wantMoreKnowsWhenTheAgencyIsSeattle() = runTest {
         service.isSetUp = true
-        service.feedStatus = service.feedStatus.copy(config = FeedConfig("https://gtfs.example.org/feed.zip", null, null, emptyList()))
+        service.feedStatus = service.feedStatus.copy(config = FeedConfig("https://gtfs.example.org/feed.zip", null, emptyList()))
         val app = app()
         app.start()
         assertFalse(app.isSeattle)

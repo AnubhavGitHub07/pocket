@@ -83,7 +83,6 @@ object XmlStrings : Strings {
 val SEATTLE_PRESET = FeedConfig(
     "https://metro.kingcounty.gov/GTFS/google_transit.zip",
     "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",
-    null,
     emptyList(),
 )
 

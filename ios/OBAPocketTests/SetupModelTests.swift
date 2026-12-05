@@ -286,7 +286,7 @@ struct SetupModelTests {
 
     @Test func kickerNamesTheAgency() {
         #expect(model().kicker == "King County Metro · Seattle")
-        let custom = FeedConfig(staticUrl: "https://feeds.example.org/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+        let custom = FeedConfig(staticUrl: "https://feeds.example.org/gtfs.zip", tripUpdatesUrl: nil, headers: [])
         #expect(model(custom).kicker == "feeds.example.org")
     }
 }

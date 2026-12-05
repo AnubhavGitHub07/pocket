@@ -121,9 +121,6 @@ fun FeedFormScreen(app: AppModel, form: FeedForm, showsErrors: Boolean) {
             field(Field.StaticUrl, R.string.feeds_static_label, form.staticUrl, "https://…/gtfs.zip") { form.copy(staticUrl = it) }
             SectionHeader(R.string.feeds_realtime_header)
             field(Field.TripUpdatesUrl, R.string.feeds_trip_updates, form.tripUpdatesUrl, "https://…/tripupdates.pb") { form.copy(tripUpdatesUrl = it) }
-            field(Field.VehiclePositionsUrl, R.string.feeds_vehicle_positions, form.vehiclePositionsUrl, "https://…/vehiclepositions.pb") {
-                form.copy(vehiclePositionsUrl = it)
-            }
             Footnote(R.string.feeds_realtime_footer)
             SectionHeader(R.string.feeds_key_header)
             field(Field.HeaderName, R.string.feeds_key_name, form.headerName, "x-api-key", isUrl = false) { form.copy(headerName = it) }

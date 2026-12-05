@@ -102,7 +102,6 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
         val PRESET = FeedConfig(
             "https://metro.kingcounty.gov/GTFS/google_transit.zip",
             "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",
-            "https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb",
             emptyList(),
         )
         const val RAPID_RIDE = "B21E28"

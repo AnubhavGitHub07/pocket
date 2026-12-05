@@ -34,9 +34,6 @@ pub struct FeedConfig {
     pub static_url: String,
     /// GTFS-Realtime Trip Updates, for predicted times.
     pub trip_updates_url: Option<String>,
-    /// GTFS-Realtime Vehicle Positions. Saved for later use; arrivals use
-    /// Trip Updates only.
-    pub vehicle_positions_url: Option<String>,
     /// Sent with every request to the feeds above.
     pub headers: Vec<Header>,
 }
@@ -48,9 +45,6 @@ pub fn seattle_preset() -> FeedConfig {
         static_url: "https://metro.kingcounty.gov/GTFS/google_transit.zip".into(),
         trip_updates_url: Some(
             "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb".into(),
-        ),
-        vehicle_positions_url: Some(
-            "https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb".into(),
         ),
         headers: Vec::new(),
     }
@@ -133,14 +127,15 @@ impl State {
         Ok(secrets.remove(HEADER_VALUES.into())?)
     }
 
-    /// Which saved links the store's values belong to: the links as in
-    /// `state.json` (values blank) and their schedule.
+    /// Which saved links the store's values belong to: the feed links the
+    /// headers are sent to, the headers' names, and their schedule. Named
+    /// field by field, so adding to or dropping from `FeedConfig` doesn't
+    /// orphan keys already saved. A new link that gets the headers belongs
+    /// here too (which does orphan them: the store holds this exact string).
     fn owner(&self) -> Option<String> {
-        let mut config = self.config.clone();
-        for header in &mut config.headers {
-            header.value.clear();
-        }
-        serde_json::to_string(&(&config, &self.source_hash)).ok()
+        let c = &self.config;
+        let names: Vec<&str> = c.headers.iter().map(|h| h.name.as_str()).collect();
+        serde_json::to_string(&(&c.static_url, &c.trip_updates_url, names, &self.source_hash)).ok()
     }
 
     /// True if this state's headers were loaded from `state.json` but
@@ -330,6 +325,50 @@ mod tests {
         other.save(dir.path(), Some(&store)).unwrap();
         std::fs::write(State::path(dir.path()), file).unwrap();
         assert_eq!(State::load(dir.path(), Some(&store)), None);
+    }
+
+    #[test]
+    fn links_saved_with_a_vehicle_positions_link_still_load_without_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            State::path(dir.path()),
+            r#"{"config": {"static_url": "https://a.example/gtfs.zip",
+                "trip_updates_url": null,
+                "vehicle_positions_url": "https://a.example/vp.pb",
+                "headers": []}}"#,
+        )
+        .unwrap();
+        let state = State::load(dir.path(), None).unwrap();
+        assert_eq!(state.config.static_url, "https://a.example/gtfs.zip");
+        state.save(dir.path(), None).unwrap();
+        let file = std::fs::read_to_string(State::path(dir.path())).unwrap();
+        assert!(!file.contains("vehicle_positions"), "{file}");
+    }
+
+    #[test]
+    fn keys_still_load_when_state_json_gains_or_loses_a_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        with_key().save(dir.path(), Some(&store)).unwrap();
+        // As if written by a version with another field in its links.
+        let path = State::path(dir.path());
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        json["config"]["vehicle_positions_url"] = "https://a.example/vp.pb".into();
+        std::fs::write(&path, json.to_string()).unwrap();
+        assert_eq!(
+            State::load(dir.path(), Some(&store)).map(|s| s.config),
+            Some(with_key().config)
+        );
+        // serde drops the unknown field before `owner` runs, so the load
+        // above passes whatever `owner` serializes. Pin its format too:
+        // a change here orphans every key already in the store.
+        let saved: SavedValues =
+            serde_json::from_str(&store.get(HEADER_VALUES.into()).unwrap().unwrap()).unwrap();
+        assert_eq!(
+            saved.owner,
+            r#"["https://metro.kingcounty.gov/GTFS/google_transit.zip","https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",["x-api-key"],"abc"]"#
+        );
     }
 
     #[test]

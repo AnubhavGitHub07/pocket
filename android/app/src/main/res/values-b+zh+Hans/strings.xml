@@ -19,7 +19,6 @@
     <string name="feeds_static_label">静态 GTFS (.zip)</string>
     <string name="feeds_realtime_header">实时数据（推荐）</string>
     <string name="feeds_trip_updates">行程更新（Trip Updates）</string>
-    <string name="feeds_vehicle_positions">车辆位置（可选）</string>
     <string name="feeds_realtime_footer">没有实时数据时，OBA Pocket 仅显示计划时间。</string>
     <string name="feeds_key_header">API 密钥（可选）</string>
     <string name="feeds_key_name">密钥名称</string>

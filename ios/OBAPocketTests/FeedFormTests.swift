@@ -26,7 +26,7 @@ struct FeedFormTests {
         #expect(form.config == FeedConfig(
             staticUrl: "https://metro.example.org/gtfs.zip",
             tripUpdatesUrl: "https://metro.example.org/tu.pb",
-            vehiclePositionsUrl: nil, headers: []
+            headers: []
         ))
     }
 

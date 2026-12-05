@@ -19,7 +19,6 @@
     <string name="feeds_static_label">स्टैटिक GTFS (.zip)</string>
     <string name="feeds_realtime_header">वास्तविक समय (अनुशंसित)</string>
     <string name="feeds_trip_updates">यात्रा अपडेट</string>
-    <string name="feeds_vehicle_positions">वाहनों की स्थिति (वैकल्पिक)</string>
     <string name="feeds_realtime_footer">वास्तविक समय के बिना, OBA Pocket सिर्फ़ निर्धारित समय दिखाता है।</string>
     <string name="feeds_key_header">API कुंजी (वैकल्पिक)</string>
     <string name="feeds_key_name">कुंजी का नाम</string>

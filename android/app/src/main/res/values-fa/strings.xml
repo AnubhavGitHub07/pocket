@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS ثابت (.zip)</string>
     <string name="feeds_realtime_header">لحظه‌ای (توصیه‌شده)</string>
     <string name="feeds_trip_updates">به‌روزرسانی سفرها</string>
-    <string name="feeds_vehicle_positions">موقعیت وسایل نقلیه (اختیاری)</string>
     <string name="feeds_realtime_footer">بدون اطلاعات لحظه‌ای، OBA Pocket فقط زمان‌های برنامه‌ریزی شده را نشان می‌دهد.</string>
     <string name="feeds_key_header">کلید API (اختیاری)</string>
     <string name="feeds_key_name">نام کلید</string>

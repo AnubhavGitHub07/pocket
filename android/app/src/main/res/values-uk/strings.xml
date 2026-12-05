@@ -19,7 +19,6 @@
     <string name="feeds_static_label">Статичний GTFS (.zip)</string>
     <string name="feeds_realtime_header">Реальний час (рекомендовано)</string>
     <string name="feeds_trip_updates">Оновлення рейсів (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">Розташування транспорту (необов’язково)</string>
     <string name="feeds_realtime_footer">Без даних у реальному часі OBA Pocket показує лише час за розкладом.</string>
     <string name="feeds_key_header">Ключ API (необов’язково)</string>
     <string name="feeds_key_name">Назва ключа</string>

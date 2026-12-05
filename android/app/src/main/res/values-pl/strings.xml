@@ -19,7 +19,6 @@
     <string name="feeds_static_label">Statyczny GTFS (.zip)</string>
     <string name="feeds_realtime_header">Czas rzeczywisty (zalecane)</string>
     <string name="feeds_trip_updates">Aktualizacje kursów (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">Pozycje pojazdów (Vehicle Positions, opcjonalnie)</string>
     <string name="feeds_realtime_footer">Bez danych w czasie rzeczywistym OBA Pocket pokazuje tylko godziny z rozkładu.</string>
     <string name="feeds_key_header">Klucz API (opcjonalnie)</string>
     <string name="feeds_key_name">Nazwa klucza</string>

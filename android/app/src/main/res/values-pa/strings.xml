@@ -19,7 +19,6 @@
     <string name="feeds_static_label">ਸਥਿਰ GTFS (.zip)</string>
     <string name="feeds_realtime_header">ਅਸਲ-ਸਮਾਂ (ਸਿਫ਼ਾਰਸ਼ੀ)</string>
     <string name="feeds_trip_updates">ਯਾਤਰਾ ਅੱਪਡੇਟ (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">ਵਾਹਨਾਂ ਦੀਆਂ ਸਥਿਤੀਆਂ (Vehicle Positions, ਵਿਕਲਪਿਕ)</string>
     <string name="feeds_realtime_footer">ਅਸਲ-ਸਮੇਂ ਤੋਂ ਬਿਨਾਂ, OBA Pocket ਸਿਰਫ਼ ਨਿਰਧਾਰਿਤ ਸਮੇਂ ਦਿਖਾਉਂਦਾ ਹੈ।</string>
     <string name="feeds_key_header">API ਕੁੰਜੀ (ਵਿਕਲਪਿਕ)</string>
     <string name="feeds_key_name">ਕੁੰਜੀ ਦਾ ਨਾਮ</string>

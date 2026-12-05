@@ -61,7 +61,7 @@ private func temporaryDirectory() throws -> URL {
 
     let recorder = Recorder()
     let config = FeedConfig(
-        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, headers: [])
     let status = try pocket.setup(config: config, listener: recorder)
     #expect(status.agencyName == "Metro Transit")
     #expect(status.stopCount > 0)
@@ -113,7 +113,7 @@ private func temporaryDirectory() throws -> URL {
 
     let app = try Pocket.withDirectories(workDir: work, sharedDir: shared)
     let config = FeedConfig(
-        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, headers: [])
     _ = try app.setup(config: config, listener: Recorder())
     #expect(try FileManager.default.contentsOfDirectory(atPath: shared).sorted() == ["feed.sqlite", "state.json"])
 
@@ -133,7 +133,7 @@ private func temporaryDirectory() throws -> URL {
     defer { try? FileManager.default.removeItem(at: dir) }
     let pocket = try Pocket(dataDir: dir.path(percentEncoded: false))
     let config = FeedConfig(
-        staticUrl: "metro.example.com/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil,
+        staticUrl: "metro.example.com/gtfs.zip", tripUpdatesUrl: nil,
         headers: [])
     do {
         _ = try pocket.setup(config: config, listener: Recorder())

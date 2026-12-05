@@ -19,7 +19,6 @@
     <string name="feeds_static_label">Static GTFS (.zip)</string>
     <string name="feeds_realtime_header">Real-time (inirerekomenda)</string>
     <string name="feeds_trip_updates">Mga Update sa Biyahe</string>
-    <string name="feeds_vehicle_positions">Mga Posisyon ng Sasakyan (opsyonal)</string>
     <string name="feeds_realtime_footer">Kung walang real-time, mga naka-iskedyul na oras lang ang ipinapakita ng OBA Pocket.</string>
     <string name="feeds_key_header">API key (opsyonal)</string>
     <string name="feeds_key_name">Pangalan ng key</string>

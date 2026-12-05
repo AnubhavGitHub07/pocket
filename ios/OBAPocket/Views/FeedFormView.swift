@@ -32,9 +32,6 @@ struct FeedFormView: View {
                     LinkField(Text("Trip Updates", comment: "Feed form field: the GTFS-realtime trip updates link."),
                               text: $app.feedForm.tripUpdatesURL, prompt: "https://…/tripupdates.pb", error: errors[.tripUpdatesURL]) { advance(from: .tripUpdatesURL) }
                         .focused($focus, equals: .tripUpdatesURL)
-                    LinkField(Text("Vehicle Positions (optional)", comment: "Feed form field: the GTFS-realtime vehicle positions link."),
-                              text: $app.feedForm.vehiclePositionsURL, prompt: "https://…/vehiclepositions.pb", error: errors[.vehiclePositionsURL]) { advance(from: .vehiclePositionsURL) }
-                        .focused($focus, equals: .vehiclePositionsURL)
                 } header: {
                     Text("Real-time (recommended)", comment: "Feed form section header.")
                         .foregroundStyle(Color.secondaryText)

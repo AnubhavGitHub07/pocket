@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS estático (.zip)</string>
     <string name="feeds_realtime_header">Tempo real (recomendado)</string>
     <string name="feeds_trip_updates">Atualizações de viagem (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">Posições dos veículos (Vehicle Positions, opcional)</string>
     <string name="feeds_realtime_footer">Sem tempo real, o OBA Pocket mostra apenas os horários programados.</string>
     <string name="feeds_key_header">Chave de API (opcional)</string>
     <string name="feeds_key_name">Nome da chave</string>

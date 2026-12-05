@@ -45,7 +45,6 @@ fn file_config(dir: &tempfile::TempDir) -> FeedConfig {
     FeedConfig {
         static_url: format!("file://{}", gtfs_zip_file(dir.path()).display()),
         trip_updates_url: None,
-        vehicle_positions_url: None,
         headers: Vec::new(),
     }
 }
@@ -58,7 +57,6 @@ fn feed_server() -> (Server, FeedConfig) {
     let config = FeedConfig {
         static_url: server.url("/gtfs.zip"),
         trip_updates_url: Some(server.url("/tu.pb")),
-        vehicle_positions_url: None,
         headers: vec![crate::Header {
             name: "X-Api-Key".into(),
             value: "k".into(),
@@ -482,12 +480,10 @@ fn blank_optional_links_mean_none() {
     let pocket = open(&dir);
     let config = FeedConfig {
         trip_updates_url: Some(" ".into()),
-        vehicle_positions_url: Some(String::new()),
         ..file_config(&dir)
     };
     let status = pocket.setup(config, quiet()).unwrap();
     assert_eq!(status.config.trip_updates_url, None);
-    assert_eq!(status.config.vehicle_positions_url, None);
     assert_eq!(
         status.last_realtime.unwrap().status,
         RealtimeStatus::NotConfigured

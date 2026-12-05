@@ -257,7 +257,6 @@ impl Pocket {
         let blank_is_none = |link: Option<String>| link.filter(|l| !l.trim().is_empty());
         let config = FeedConfig {
             trip_updates_url: blank_is_none(config.trip_updates_url),
-            vehicle_positions_url: blank_is_none(config.vehicle_positions_url),
             // Likewise a header row left empty.
             headers: config
                 .headers
@@ -267,10 +266,7 @@ impl Pocket {
             ..config
         };
         let source = Source::parse(&config.static_url)?;
-        for link in [&config.trip_updates_url, &config.vehicle_positions_url]
-            .into_iter()
-            .flatten()
-        {
+        if let Some(link) = &config.trip_updates_url {
             Source::parse(link)?;
         }
         net::check_headers(&config.headers)?;

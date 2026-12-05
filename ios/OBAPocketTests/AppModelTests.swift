@@ -225,7 +225,7 @@ struct AppModelTests {
         #expect(app.isSeattle) // Welcome offers Seattle.
         service.state.withLock {
             $0.setUp = true
-            $0.feedStatus.config = FeedConfig(staticUrl: "https://example.org/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+            $0.feedStatus.config = FeedConfig(staticUrl: "https://example.org/gtfs.zip", tripUpdatesUrl: nil, headers: [])
         }
         let other = self.app()
         await other.start()
