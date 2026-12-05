@@ -19,7 +19,7 @@ final class AppModel {
     }
 
     private(set) var screen: Screen = .launching
-    var feedForm = FeedForm()
+    var feedForm: FeedForm
     /// The form was submitted with problems: show them.
     private(set) var showsFeedErrors = false
     private(set) var setup: SetupModel?
@@ -87,6 +87,7 @@ final class AppModel {
         self.sleep = sleep
         self.now = now
         self.locale = locale
+        feedForm = FeedForm(locale: locale)
         self.reloadWidgets = reloadWidgets
         self.backgroundTime = backgroundTime
         self.updateDefaults = updateDefaults
@@ -326,7 +327,7 @@ final class AppModel {
         map = nil
         feedConfig = nil
         feedStatus = nil
-        feedForm = FeedForm()
+        feedForm = FeedForm(locale: locale)
         screen = .welcome
     }
 }

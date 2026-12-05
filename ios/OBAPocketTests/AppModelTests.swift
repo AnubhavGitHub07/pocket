@@ -128,6 +128,15 @@ struct AppModelTests {
         #expect(app.setup?.config.staticUrl == "https://example.org/gtfs.zip")
     }
 
+    @Test func theFeedFormIsInTheAppsLanguage() async {
+        service.state.withLock { $0.setUp = true }
+        let app = AppModel(service: service, savedStops: saved, sleep: noSleep, now: { Date(unixTime: evening) }, locale: Locale(identifier: "es"))
+        #expect(app.feedForm.errors[.staticURL] == "Pega el enlace al archivo GTFS .zip de tu agencia.")
+        await app.start()
+        await app.changeAgency()
+        #expect(app.feedForm.errors[.staticURL] == "Pega el enlace al archivo GTFS .zip de tu agencia.")
+    }
+
     @Test func cancelingGoesBackWhereTheRiderCameFrom() async {
         service.setupScript.withLock {
             $0 = { [service] _, _ in

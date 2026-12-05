@@ -27,7 +27,8 @@ struct SettingsModelTests {
         let settings = settings()
         service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening - 120, status: .unavailable(reason: .serverError(status: 503))) }
         await settings.load()
-        #expect(settings.realtimeLine == "The server answered with an error (HTTP 503). Check the link and try again. · checked 2 minutes ago")
+        // Two sentences: the problem is one already.
+        #expect(settings.realtimeLine == "The server answered with an error (HTTP 503). Check the link and try again. Checked 2 minutes ago.")
         service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening, status: .notConfigured) }
         await settings.load()
         #expect(settings.realtimeLine == "No real-time: times come from the schedule")

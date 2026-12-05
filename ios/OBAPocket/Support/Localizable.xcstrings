@@ -4,6 +4,316 @@
     "%@" : {
       "shouldTranslate" : false
     },
+    "%@ Checked %@." : {
+      "comment" : "Settings: why real-time isn’t working (a sentence), then a second sentence saying when it was checked, such as “2 minutes ago”.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ የተረጋገጠው %2$@።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ تم التحقق %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ Checked %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Comprobado %2$@."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ بررسی‌شده %2$@."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Sinuri %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Vérifié %2$@."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ %2$@ जांचा गया।"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Verifye %2$@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@%2$@に確認しました。"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ បានពិនិត្យ %2$@។"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ %2$@에 확인했습니다."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ ກວດສອບ %2$@."
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ %2$@ mirkanaa'e."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ %2$@ ਜਾਂਚਿਆ ਗਿਆ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Sprawdzono %2$@."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Verificado %2$@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Проверено %2$@."
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Siakiina %2$@."
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ La hubiyay %2$@."
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ ዝተፈተሸ %2$@።"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Перевірено %2$@."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@ Đã kiểm tra %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@%2$@检查过。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%1$@%2$@檢查過。"
+          }
+        }
+      }
+    },
+    "%@ Checked just now." : {
+      "comment" : "Settings: why real-time isn’t working (a sentence), then a second sentence: it was checked a moment ago.",
+      "localizations" : {
+        "am" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ አሁን ተረጋግጧል።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ تم التحقق للتو."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Checked just now."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Comprobado hace un momento."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ همین حالا بررسی شد."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Sinuri ngayon lang."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Vérifié à l’instant."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ अभी जांचा गया।"
+          }
+        },
+        "ht" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Verifye kounye a la."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@たった今確認しました。"
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ទើបពិនិត្យអម្បាញ់មិញ។"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ 방금 확인했습니다."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ຫາກໍ່ກວດສອບ."
+          }
+        },
+        "om" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Amma mirkanaa'e."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ਹੁਣੇ ਜਾਂਚਿਆ ਗਿਆ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Sprawdzono przed chwilą."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Verificado agora mesmo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Проверено только что."
+          }
+        },
+        "sm" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Faatoʻā siakiina."
+          }
+        },
+        "so" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Hadda la hubiyay."
+          }
+        },
+        "ti" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ ሕጂ ተፈቲሹ።"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Щойно перевірено."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@ Vừa kiểm tra."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@刚刚检查。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "%@剛剛檢查。"
+          }
+        }
+      }
+    },
     "%@ downloaded" : {
       "comment" : "Setup: the schedule’s download size, such as “10.8 MB downloaded”.",
       "localizations" : {
@@ -1085,316 +1395,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "%1$@ · 站牌 %2$@"
-          }
-        }
-      }
-    },
-    "%@ · checked %@" : {
-      "comment" : "Settings: why real-time isn’t working (a sentence), then when it was checked, such as “2 minutes ago”.",
-      "localizations" : {
-        "am" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · የተረጋገጠው %2$@"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · تم التحقق %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · checked %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · comprobado %2$@"
-          }
-        },
-        "fa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · بررسی‌شده %2$@"
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · sinuri %2$@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · vérifié %2$@"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · %2$@ जांचा गया"
-          }
-        },
-        "ht" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · verifye %2$@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · %2$@に確認"
-          }
-        },
-        "km" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · បានពិនិត្យ %2$@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · %2$@ 확인"
-          }
-        },
-        "lo" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ກວດສອບ %2$@"
-          }
-        },
-        "om" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · %2$@ mirkanaa'e"
-          }
-        },
-        "pa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · %2$@ ਜਾਂਚਿਆ ਗਿਆ"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · sprawdzono %2$@"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · verificado %2$@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · проверено %2$@"
-          }
-        },
-        "sm" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · siakiina %2$@"
-          }
-        },
-        "so" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · la hubiyay %2$@"
-          }
-        },
-        "ti" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · ዝተፈተሸ %2$@"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · перевірено %2$@"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · đã kiểm tra %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 检查于%2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%1$@ · 檢查於%2$@"
-          }
-        }
-      }
-    },
-    "%@ · checked just now" : {
-      "comment" : "Settings: why real-time isn’t working (a sentence), checked a moment ago.",
-      "localizations" : {
-        "am" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · አሁን ተረጋግጧል"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · تم التحقق للتو"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · checked just now"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · comprobado hace un momento"
-          }
-        },
-        "fa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · همین حالا بررسی شد"
-          }
-        },
-        "fil" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · sinuri ngayon lang"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · vérifié à l’instant"
-          }
-        },
-        "hi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · अभी जांचा गया"
-          }
-        },
-        "ht" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · verifye kounye a la"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · たった今確認"
-          }
-        },
-        "km" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · ទើបពិនិត្យអម្បាញ់មិញ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · 방금 확인"
-          }
-        },
-        "lo" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · ຫາກໍ່ກວດສອບ"
-          }
-        },
-        "om" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · amma mirkanaa'e"
-          }
-        },
-        "pa" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · ਹੁਣੇ ਜਾਂਚਿਆ ਗਿਆ"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · sprawdzono przed chwilą"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · verificado agora mesmo"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · проверено только что"
-          }
-        },
-        "sm" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · faatoʻā siakiina"
-          }
-        },
-        "so" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · hadda la hubiyay"
-          }
-        },
-        "ti" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · ሕጂ ተፈቲሹ"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · щойно перевірено"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · vừa kiểm tra"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · 刚刚检查"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%@ · 剛剛檢查"
           }
         }
       }

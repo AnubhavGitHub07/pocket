@@ -119,8 +119,8 @@ final class SettingsModel {
         case let .unavailable(reason):
             let problem = realtimeProblem(reason, locale: locale)
             return justNow
-                ? locale.text(Words("\(problem) · checked just now", comment: "Settings: why real-time isn’t working (a sentence), checked a moment ago."))
-                : locale.text(Words("\(problem) · checked \(elapsed)", comment: "Settings: why real-time isn’t working (a sentence), then when it was checked, such as “2 minutes ago”."))
+                ? locale.text(Words("\(problem) Checked just now.", comment: "Settings: why real-time isn’t working (a sentence), then a second sentence: it was checked a moment ago."))
+                : locale.text(Words("\(problem) Checked \(elapsed).", comment: "Settings: why real-time isn’t working (a sentence), then a second sentence saying when it was checked, such as “2 minutes ago”."))
         case .notConfigured:
             return locale.text(Words("No real-time: times come from the schedule", comment: "Settings: the agency has no real-time feed."))
         }
