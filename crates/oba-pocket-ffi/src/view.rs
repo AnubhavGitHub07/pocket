@@ -1,6 +1,6 @@
 //! What the app's screens show: stops and arrivals, ready to display.
 
-use oba_pocket_core::arrivals::Arrival;
+use oba_pocket_core::arrivals::{Arrival, round_minutes};
 
 use crate::RealtimeStatus;
 
@@ -140,6 +140,18 @@ pub struct StopArrivals {
     pub realtime: RealtimeStatus,
 }
 
+/// `item` with its minutes counted from `now` (unix seconds) instead of
+/// when it was fetched, rounded as the core rounds them: the widget counts
+/// each bus down itself, a minute at a time.
+#[uniffi::export]
+pub fn arrival_counted_from(item: ArrivalItem, now: i64) -> ArrivalItem {
+    let at = item.predicted_time.unwrap_or(item.scheduled_time);
+    ArrivalItem {
+        minutes_until: round_minutes(at - now),
+        ..item
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,5 +225,21 @@ mod tests {
         assert_eq!(item.route_color.as_deref(), Some("FDB71A"));
         // A bus that just left.
         assert_eq!(ArrivalItem::new(&arrival(None), 1100).minutes_until, -2);
+    }
+
+    #[test]
+    fn counting_from_later_rounds_as_the_core_does() {
+        // The widget counts a fetched bus down itself: its minutes from any
+        // later moment are what the core would have said then.
+        for bus in [arrival(Some(1180)), arrival(None)] {
+            let fetched = ArrivalItem::new(&bus, 1000);
+            for now in [1000, 1029, 1030, 1090, 1150, 1180, 1209, 1210, 1300] {
+                assert_eq!(
+                    arrival_counted_from(fetched.clone(), now),
+                    ArrivalItem::new(&bus, now),
+                    "{now}"
+                );
+            }
+        }
     }
 }

@@ -145,12 +145,8 @@ extension StopWidgetTimeline {
 }
 
 extension ArrivalItem {
-    /// This arrival with its minutes counted from `date`, rounded as the
-    /// core rounds them.
+    /// This arrival with its minutes counted from `date`, by the core.
     func counted(from date: Date) -> ArrivalItem {
-        let seconds = (predictedTime ?? scheduledTime) - date.unixTime
-        var item = self
-        item.minutesUntil = seconds >= 0 ? (seconds + 30) / 60 : -((-seconds + 30) / 60)
-        return item
+        arrivalCountedFrom(item: self, now: date.unixTime)
     }
 }

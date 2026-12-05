@@ -8,6 +8,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import org.onebusaway.pocket.core.ArrivalItem
 import org.onebusaway.pocket.core.RealtimeStatus
+import org.onebusaway.pocket.core.arrivalCountedFrom
 import org.onebusaway.pocket.service.PocketService
 
 /** What the home screen widget shows: the iPhone widget's `StopWidgetContent`. */
@@ -116,12 +117,8 @@ class StopWidgetTimeline(
     }
 }
 
-/** This arrival with its minutes counted from [at], rounded as the core rounds them. */
-fun ArrivalItem.counted(at: Instant): ArrivalItem {
-    val seconds = (predictedTime ?: scheduledTime) - at.epochSecond
-    val minutes = if (seconds >= 0) (seconds + 30) / 60 else -((-seconds + 30) / 60)
-    return copy(minutesUntil = minutes)
-}
+/** This arrival with its minutes counted from [at], by the core. */
+fun ArrivalItem.counted(at: Instant): ArrivalItem = arrivalCountedFrom(this, at.epochSecond)
 
 /** Links into the app, such as the widget's: `obapocket://stop?id=431` opens the map on stop 431. */
 object PocketLink {

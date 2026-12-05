@@ -33,4 +33,6 @@ pub use error::{PocketError, realtime_problem_message, rider_message};
 pub use pocket::{FeedStatus, MapRegion, Pocket, SetupListener, SetupProgress};
 pub use secret::{SecretError, SecretStore};
 pub use transport::{HttpRequest, HttpResponse, HttpTransport, TransportError, set_http_transport};
-pub use view::{ArrivalItem, ArrivalStatus, StopArrivals, StopList, StopSummary};
+pub use view::{
+    ArrivalItem, ArrivalStatus, StopArrivals, StopList, StopSummary, arrival_counted_from,
+};
