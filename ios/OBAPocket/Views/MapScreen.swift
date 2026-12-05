@@ -206,6 +206,8 @@ struct MapScreen: View {
 /// panel changes don't rebuild the pins.
 private struct StopMap: View {
     @Bindable var map: MapModel
+    /// Where the Stops rotor finds each pin, which MapKit hosts apart.
+    @Namespace private var pinRotor
 
     var body: some View {
         Map(position: $map.position) {
@@ -215,11 +217,19 @@ private struct StopMap: View {
             ForEach(map.pins, id: \.id) { stop in
                 Annotation(stop.name, coordinate: CLLocationCoordinate2D(latitude: stop.lat, longitude: stop.lon), anchor: .center) {
                     StopPin(stop: stop, map: map)
+                        .accessibilityRotorEntry(id: stop.id, in: pinRotor)
                 }
                 .annotationTitles(.hidden)
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        // VoiceOver: the Stops rotor goes down the map through the stops in
+        // view (MapKit has no view for a pin out of sight).
+        .accessibilityRotor(Words("Stops", comment: "VoiceOver rotor on the map: jumps to each stop on it.")) {
+            ForEach(map.stopsInReadingOrder, id: \.id) { stop in
+                AccessibilityRotorEntry(Text(verbatim: stop.name), id: stop.id, in: pinRotor)
+            }
+        }
         // The keyboard covers the map rather than shrinking it.
         .ignoresSafeArea(.keyboard)
         .mapControls {

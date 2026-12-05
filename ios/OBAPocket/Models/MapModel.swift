@@ -32,6 +32,8 @@ final class MapModel {
     @ObservationIgnored var reduceMotion = UIAccessibility.isReduceMotionEnabled
     /// Stops in the viewport.
     private(set) var stops: [StopSummary] = []
+    /// The map's heading when `stops` loaded: which way is up for them.
+    private var stopsHeading: Double = 0
     /// More stops are in view than are drawn: zoom in to see them all.
     private(set) var showsZoomHint = false
 
@@ -165,6 +167,27 @@ final class MapModel {
         return stops + [selected]
     }
 
+    /// The stops in view from the top of the map down (left to right across
+    /// it, allowing for a turned map): VoiceOver's Stops rotor goes through
+    /// them in this order.
+    var stopsInReadingOrder: [StopSummary] {
+        guard let first = stops.first else { return [] }
+        let h = stopsHeading * .pi / 180
+        let lonScale = cos(first.lat * .pi / 180)
+        // Up and right on the screen, in (east, north) terms.
+        func place(_ s: StopSummary) -> (up: Double, right: Double) {
+            let east = s.lon * lonScale, north = s.lat
+            return (east * sin(h) + north * cos(h), east * cos(h) - north * sin(h))
+        }
+        return stops.map { ($0, place($0)) }
+            .sorted { a, b in
+                if a.1.up != b.1.up { return a.1.up > b.1.up }
+                if a.1.right != b.1.right { return a.1.right < b.1.right }
+                return a.0.id < b.0.id
+            }
+            .map(\.0)
+    }
+
     /// Call as the map moves, with its camera; loads its stops once it rests
     /// a moment, and remembers the camera for the next launch.
     func viewportChanged(_ bounds: Bounds, camera: MapPlace? = nil) {
@@ -180,6 +203,7 @@ final class MapModel {
                 try await sleep(.milliseconds(300))
                 let found = try await service.stops(in: bounds, maxCount: Self.maxPins)
                 try Task.checkCancellation()
+                stopsHeading = camera?.heading ?? stopsHeading
                 stops = found.stops
                 showsZoomHint = found.limitExceeded
             } catch {
@@ -294,8 +318,18 @@ final class MapModel {
 
     /// Each route at the selected stop, in the order its next bus comes.
     var selectedRoutes: [String] {
+        Self.firstOfEachRoute(selectedRows ?? []).map(\.route)
+    }
+
+    /// The next bus of each route on the selected stop's list, in the order
+    /// they come: VoiceOver's Routes rotor jumps between them.
+    var nextBusOfEachRoute: [ArrivalRow] {
+        Self.firstOfEachRoute(filteredSelectedRows)
+    }
+
+    private static func firstOfEachRoute(_ rows: [ArrivalRow]) -> [ArrivalRow] {
         var seen = Set<String>()
-        return (selectedRows ?? []).map(\.route).filter { seen.insert($0).inserted }
+        return rows.filter { seen.insert($0.route).inserted }
     }
 
     /// The selected stop's buses on the filtered route, or all of them.

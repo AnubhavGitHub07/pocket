@@ -311,6 +311,15 @@ struct SelectedStopPanel: View {
         .padding(.horizontal, 16)
         // The scroll view adds the home indicator's room below.
         .padding(.bottom, 16)
+        // VoiceOver, from anywhere below the header: the Routes rotor jumps
+        // from one route's next bus to the next route's (each row found by
+        // its ForEach id).
+        .accessibilityElement(children: .contain)
+        .accessibilityRotor(Words("Routes", comment: "VoiceOver rotor on a stop’s buses: jumps to each route’s next bus.")) {
+            ForEach(map.nextBusOfEachRoute) { row in
+                AccessibilityRotorEntry(Text(verbatim: row.accessibilityLabel), id: row.id)
+            }
+        }
     }
 }
 

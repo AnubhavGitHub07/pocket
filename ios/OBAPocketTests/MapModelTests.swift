@@ -144,6 +144,23 @@ struct MapModelTests {
         #expect(map.pins.map(\.id).contains("9999"))
     }
 
+    @Test func theStopsRotorGoesDownTheMapThroughTheStopsInView() async {
+        let map = model()
+        map.select(farAway)
+        map.viewportChanged(downtown)
+        await map.pendingViewport?.value
+        // North to south, and not the selected stop panned out of view.
+        #expect(map.stopsInReadingOrder.map(\.id) == ["1108", "575", "431"])
+    }
+
+    @Test func theStopsRotorGoesDownATurnedMap() async {
+        let map = model()
+        // South at the top: the southernmost stop comes first.
+        map.viewportChanged(downtown, camera: MapPlace(lat: 47.61, lon: -122.34, distance: 1000, heading: 180))
+        await map.pendingViewport?.value
+        #expect(map.stopsInReadingOrder.map(\.id) == ["431", "575", "1108"])
+    }
+
     // MARK: Search
 
     @Test func searchesAfterTypingStops() async {
@@ -231,6 +248,26 @@ struct MapModelTests {
         #expect(map.filteredSelectedRows.map(\.headsign) == ["Capitol Hill", "Capitol Hill"])
         map.selectedFilter = nil
         #expect(map.filteredSelectedRows.count == 4)
+    }
+
+    @Test func theRoutesRotorJumpsToEachRoutesNextBus() async {
+        service.state.withLock {
+            $0.arrivals["431"] = [
+                item(route: "10", headsign: "Capitol Hill", minutes: 4),
+                item(route: "11", headsign: "Madison Park", minutes: 9),
+                item(route: "10", headsign: "Capitol Hill", minutes: 12),
+                item(route: "49", headsign: "University District", minutes: 16),
+            ]
+        }
+        let map = model()
+        map.select(pike)
+        await map.pendingSelection?.value
+        let next = map.nextBusOfEachRoute
+        #expect(next.map(\.route) == ["10", "11", "49"])
+        #expect(next.first?.id == map.filteredSelectedRows.first?.id)
+        // Filtered to one route, only it.
+        map.selectedFilter = "11"
+        #expect(map.nextBusOfEachRoute.map(\.route) == ["11"])
     }
 
     @Test func aFilterForARouteThatsGoneIsDropped() async {
