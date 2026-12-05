@@ -1129,6 +1129,42 @@ mod tests {
     }
 
     #[test]
+    fn a_feed_cut_between_entities_keeps_its_missing_trips_through_carry_forward() {
+        // A body with no known end (no Content-Length, not chunked) that's
+        // cut off between two entities still decodes, missing the trips
+        // after the cut. GTFS-RT can't tell, so platforms that carry the
+        // last poll forward recover those trips from it.
+        let entity = |trip: &str| {
+            rt::trip_update_entity(
+                trip,
+                rt::TripUpdate {
+                    trip: Some(rt::trip(trip, Some("20261130"))),
+                    delay: Some(60),
+                    ..Default::default()
+                },
+            )
+        };
+        let now = 10_030;
+        // The cut feed is a prefix of the whole one: what a dropped
+        // connection leaves.
+        let whole = rt::encode(now as u64, vec![entity("T1"), entity("T2")]);
+        let cut = rt::encode(now as u64, vec![entity("T1")]);
+        assert!(whole.starts_with(&cut));
+
+        let prev = decode(&whole);
+        let mut fresh = decode(&cut);
+        let trips = |r: &Realtime| {
+            r.trip_updates
+                .iter()
+                .map(|t| t.trip_id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(trips(&fresh), ["T1"]);
+        fresh.merge_previous(prev, now);
+        assert_eq!(trips(&fresh), ["T1", "T2"]);
+    }
+
+    #[test]
     fn merge_previous_does_not_keep_future_records_forever() {
         // A clock far behind the feed's: the record isn't "recent".
         let now = 10_000;

@@ -98,7 +98,9 @@ impl ByteSource for Body<'_> {
         // ESP-IDF reports a connection closed partway as a clean end. Cut
         // between two entities, the feed would still decode, missing trips.
         // Only a chunked body or one with a Content-Length can be checked;
-        // a body that ends at connection close has no known end.
+        // a body that ends at connection close has no known end, and with
+        // PSRAM carry-forward fills in the trips it lost (README: "Feeds
+        // cut off partway").
         if n == 0 && !buf.is_empty() {
             use esp_idf_svc::sys::*;
             let h = self.0.handle();
