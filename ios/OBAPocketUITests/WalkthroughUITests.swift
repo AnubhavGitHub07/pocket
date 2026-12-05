@@ -158,7 +158,7 @@ final class WalkthroughUITests: XCTestCase {
         reveal(app.buttons["use-my-feeds"], in: app).tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
         try audit(app, "Your Agency's Feeds")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["feeds-cancel"].tap()
 
         XCTAssertTrue(trySeattle.waitForExistence(timeout: 5))
         reveal(trySeattle, in: app).tap()
@@ -236,6 +236,7 @@ final class WalkthroughUITests: XCTestCase {
         let header = [app.buttons["my-stops"], app.buttons["close-stop"]].first { $0.exists }
         let places = Places(
             navigationBars: app.navigationBars.allElementsBoundByIndex.map(\.frame),
+            barButtons: ["settings-done", "feeds-cancel"].map { app.buttons[$0] }.filter(\.exists).map(\.frame),
             window: window,
             isSelectedStop: screen.hasPrefix("Selected stop"),
             showsMap: screen == "Map" || screen == "My Stops" || screen.hasPrefix("Selected stop"),
@@ -269,12 +270,14 @@ final class WalkthroughUITests: XCTestCase {
     /// Where things are on the screen being audited.
     private struct Places {
         let navigationBars: [CGRect]
+        /// The app's own buttons in navigation bars (Settings' Done, the
+        /// feed form's Cancel).
+        let barButtons: [CGRect]
         let window: CGRect
         /// A stop's buses in the panel under the map.
         let isSelectedStop: Bool
         /// The map is on screen, around the panel.
         let showsMap: Bool
-        /// Settings, a long list.
         /// Settings or the feed form: a scrolling list of rows.
         let isForm: Bool
         let panel: CGRect?
@@ -309,10 +312,15 @@ final class WalkthroughUITests: XCTestCase {
         if issue.auditType == .dynamicType, inNavigationBar {
             return true
         }
-        // The audit samples the bar's Liquid Glass behind its buttons and
-        // reports black-on-near-white text (Cancel) as failing contrast;
-        // checked by eye in screenshots, in light, dark and Increase Contrast.
-        if issue.auditType == .contrast, inNavigationBar, element.elementType == .button {
+        // The audit has sampled the bar's Liquid Glass behind its buttons
+        // and reported black-on-near-white text (Cancel) as failing
+        // contrast; checked by eye in screenshots, in light, dark and
+        // Increase Contrast. Only the app's own two bar buttons, or their
+        // text, matched by where they are (the audit may report the label
+        // without the button's identifier): anything else in a bar is still
+        // checked. Not reported on the iOS 27.2 simulator; drop it once CI's
+        // image agrees (#65).
+        if issue.auditType == .contrast, places.barButtons.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(element.frame) }) {
             return true
         }
         // Same for the panel under the map's glass: its subtitles are black
@@ -331,9 +339,10 @@ final class WalkthroughUITests: XCTestCase {
         if issue.auditType == .dynamicType, places.isForm, element.frame.minY > places.window.height * 0.6 {
             return true
         }
-        // MapKit's own "Legal" link on the map, in any language: the app
-        // can't resize it, and the app's own links are full list rows.
-        if issue.auditType == .hitRegion, element.elementType == .link, element.frame.height < 20 {
+        // MapKit's own "Legal" link, in any language (so not by its label):
+        // the app can't resize it, and has no links on the map's screens.
+        if issue.auditType == .hitRegion, places.showsMap, element.elementType == .link,
+           element.identifier.isEmpty, element.frame.height < 20 {
             return true
         }
         // Text partly scrolled out of sight, past the bottom of the screen

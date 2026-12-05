@@ -35,7 +35,7 @@ final class ScreenshotUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
             sleep(1)
             shoot("1-feeds")
-            app.navigationBars.buttons.firstMatch.tap()
+            app.buttons["feeds-cancel"].tap()
             XCTAssertTrue(trySeattle.waitForExistence(timeout: 5))
             trySeattle.tap()
             let showMap = app.buttons["show-map"]

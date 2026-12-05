@@ -78,6 +78,7 @@ struct FeedFormView: View {
                         Text("Cancel", comment: "Button: leave the feed form.")
                         .foregroundStyle(Color.primary)
                     }
+                    .accessibilityIdentifier("feeds-cancel")
                 }
             }
         }
