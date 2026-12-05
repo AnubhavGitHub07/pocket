@@ -194,7 +194,7 @@ class AppModel(
             feedConfig = status?.config ?: runCatching { service.savedConfig() }.getOrNull()
             feedStatus = status
             val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
-            val map = MapModel(service, savedStops, formatter, scope, now)
+            val map = MapModel(service, savedStops, formatter, scope, store = updateStore, now = now)
             _state.update { it.copy(map = map, setup = null, screen = Screen.Map) }
             showScheduleAge()
             onScheduleChanged()
@@ -325,6 +325,9 @@ class AppModel(
                 return
             }
             savedStops.removeAll()
+            // Starting over: the next agency opens on its whole area.
+            current.map?.forgetPlace()
+            updateStore?.putStringList(MapModel.LAST_REGION_KEY, null)
             onScheduleChanged()
             lastSettings = null
             feedConfig = null

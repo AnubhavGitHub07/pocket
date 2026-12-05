@@ -1,6 +1,7 @@
 package org.onebusaway.pocket.model
 
 import java.time.Instant
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -15,6 +16,7 @@ import org.onebusaway.pocket.core.MapRegion
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.core.StopSummary
 import org.onebusaway.pocket.service.Bounds
+import org.onebusaway.pocket.service.KeyValueStore
 import org.onebusaway.pocket.service.PocketService
 import org.onebusaway.pocket.service.SavedStops
 
@@ -37,6 +39,8 @@ class MapModel(
     private val savedStops: SavedStops,
     private val formatter: ArrivalFormatter,
     private val scope: CoroutineScope,
+    /** Where the map was last left is kept here between launches (`null`: not kept). */
+    store: KeyValueStore? = null,
     private val now: () -> Instant = Instant::now,
 ) {
     data class State(
@@ -115,14 +119,42 @@ class MapModel(
     /** When the selected stop's shown times were asked for, likewise. */
     private var selectionAsOf = Instant.MIN
 
+    /** Where the map was last left is kept here (`null`: not kept, or forgotten). */
+    private var store: KeyValueStore? = store
+
+    /** Where the map was last left, kept in [store]. */
+    private var lastRegion: MapRegion?
+        get() = store?.getStringList(LAST_REGION_KEY)?.takeIf { it.size == 4 }?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 4 }
+            ?.let { (lat, lon, latSpan, lonSpan) -> MapRegion(lat, lon, latSpan, lonSpan) }
+            ?.takeIf { it.isPlaceable() }
+        set(value) {
+            store?.putStringList(LAST_REGION_KEY, value?.let { listOf(it.centerLat, it.centerLon, it.latSpan, it.lonSpan).map(Double::toString) })
+        }
+
+    /**
+     * Where the map was left, read before the map shows: its first move (to
+     * wherever it starts before it's placed) would otherwise replace it.
+     */
+    private val leftAt: MapRegion? = lastRegion
+
+    /**
+     * Whether the map has had somewhere to start. Stays set when a later
+     * [load] can't read the agency's area, so the map keeps being kept.
+     */
+    private var placed = false
+
     /** Where the map starts, and My Stops. */
     suspend fun load() {
         // After Update Now, stop names and directions may have changed.
         knownStops.clear()
-        val region = orNull { service.mapRegion() }
+        // Where the map was left, if that's in the agency's area; else the whole area.
+        val agency = orNull { service.mapRegion() }
+        val last = leftAt
+        val region = if (agency != null && last != null && agency.contains(last.centerLat, last.centerLon)) last else agency
+        if (region != null) placed = true
         _state.update { it.copy(initialRegion = region) }
         // The pins and the selected stop may be from the old schedule.
-        lastBounds?.let { viewportChanged(it) }
+        lastBounds?.let { loadStops(it) }
         refreshBoard()
         refreshSelection()
     }
@@ -135,8 +167,39 @@ class MapModel(
 
     // The viewport
 
-    /** Call as the map moves; loads its stops once it rests a moment. */
-    fun viewportChanged(bounds: Bounds) {
+    /**
+     * Call as the map moves; loads its stops once it rests a moment. [shown]
+     * is the part not under the search bar or panel, kept as where the map
+     * was left (the map is placed back into that part).
+     */
+    fun viewportChanged(bounds: Bounds, shown: Bounds = bounds) {
+        // Not before the map has somewhere to start: until then it's
+        // wherever the map view begins, not where the rider left it.
+        if (placed) {
+            val region = MapRegion(
+                (shown.minLat + shown.maxLat) / 2,
+                (shown.minLon + shown.maxLon) / 2,
+                shown.maxLat - shown.minLat,
+                shown.maxLon - shown.minLon,
+            )
+            // Nothing shows between the search bar and the panel (a short
+            // landscape screen, say): keep the last place that did.
+            if (region.isPlaceable()) lastRegion = region
+        }
+        loadStops(bounds)
+    }
+
+    /**
+     * Change Agency: forgets where the map was left, and stops keeping it,
+     * so this map's last moves as it goes away aren't kept for the next
+     * agency.
+     */
+    fun forgetPlace() {
+        lastRegion = null
+        store = null
+    }
+
+    private fun loadStops(bounds: Bounds) {
         lastBounds = bounds
         pendingViewport?.cancel()
         pendingViewport = scope.launch {
@@ -372,5 +435,15 @@ class MapModel(
         /** The most pins drawn at once. */
         const val MAX_PINS: UInt = 150u
         const val REFRESH_INTERVAL_MS = 30_000L
+        const val LAST_REGION_KEY = "lastMapRegion"
     }
 }
+
+/** Whether the map can be placed on the region: a real area, on the globe. */
+private fun MapRegion.isPlaceable(): Boolean =
+    latSpan.isFinite() && lonSpan.isFinite() && latSpan > 0 && lonSpan > 0 &&
+        centerLat - latSpan / 2 >= -90 && centerLat + latSpan / 2 <= 90 && centerLon.isFinite()
+
+/** Whether the point is inside the region. */
+fun MapRegion.contains(lat: Double, lon: Double): Boolean =
+    abs(lat - centerLat) <= latSpan / 2 && abs(lon - centerLon) <= lonSpan / 2

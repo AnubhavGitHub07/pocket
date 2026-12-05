@@ -54,8 +54,8 @@ final class AppModel {
     /// A stop a link asked for before the map showed.
     @ObservationIgnored private var linkedStopID: String?
     @ObservationIgnored private let backgroundTime: BackgroundTime
-    /// Where `lastAutomaticUpdate` is kept between launches (`nil` in
-    /// tests: only in memory).
+    /// Where `lastAutomaticUpdate` and the map's last place are kept
+    /// between launches (`nil` in tests: only in memory).
     @ObservationIgnored private let updateDefaults: UserDefaults?
     /// When the schedule last started updating by itself. Kept between
     /// launches, so a feed that's down (or won't import) isn't downloaded
@@ -193,7 +193,8 @@ final class AppModel {
         let map = MapModel(
             service: service, savedStops: savedStops,
             formatter: formatter,
-            sleep: sleep, now: now
+            sleep: sleep, now: now,
+            defaults: updateDefaults
         )
         self.map = map
         setup = nil
@@ -311,6 +312,9 @@ final class AppModel {
             return
         }
         savedStops.removeAll()
+        // Starting over: the next agency opens on its whole area.
+        map?.forgetPlace()
+        updateDefaults?.removeObject(forKey: MapModel.lastPlaceKey)
         settings = nil
         lastSettings = nil
         map = nil

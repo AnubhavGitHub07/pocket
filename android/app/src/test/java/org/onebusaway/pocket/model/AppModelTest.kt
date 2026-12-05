@@ -261,6 +261,16 @@ class AppModelTest {
         assertNull(app.state.value.map)
     }
 
+    @Test fun changeAgencyForgetsWhereTheMapWasLeft() = runTest {
+        service.isSetUp = true
+        val store = MemoryStore()
+        store.putStringList(MapModel.LAST_REGION_KEY, listOf("47.606", "-122.34", "0.002", "0.002"))
+        val app = app(store)
+        app.start()
+        app.changeAgency()
+        assertNull(store.getStringList(MapModel.LAST_REGION_KEY))
+    }
+
     @Test fun aFailedChangeAgencySaysWhy() = runTest {
         service.isSetUp = true
         val app = app()

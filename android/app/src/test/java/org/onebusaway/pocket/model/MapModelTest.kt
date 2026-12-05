@@ -17,6 +17,7 @@ import org.onebusaway.pocket.core.MapRegion
 import org.onebusaway.pocket.core.PocketException
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.service.Bounds
+import org.onebusaway.pocket.service.KeyValueStore
 import org.onebusaway.pocket.service.MemoryStore
 import org.onebusaway.pocket.service.SavedStops
 
@@ -32,7 +33,8 @@ class MapModelTest {
     private val saved = SavedStops(MemoryStore())
     private val formatter = ArrivalFormatter(SEATTLE, XmlStrings, RiderFormats.US)
 
-    private fun TestScope.model() = MapModel(service, saved, formatter, modelScope()) { eveningInstant }
+    private fun TestScope.model(store: KeyValueStore? = null) =
+        MapModel(service, saved, formatter, modelScope(), store) { eveningInstant }
 
     private val MapModel.now get() = state.value
 
@@ -42,6 +44,76 @@ class MapModelTest {
         val map = model()
         map.load()
         assertEquals(MapRegion(47.6097, -122.3378, 0.02, 0.02), map.now.initialRegion)
+    }
+
+    @Test fun reopensWhereTheMapWasLeft() = runTest {
+        val store = MemoryStore()
+        val first = model(store)
+        first.load()
+        // A few blocks inside the agency's area.
+        first.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        val next = model(store)
+        next.load()
+        val region = next.now.initialRegion!!
+        assertEquals(47.606, region.centerLat, 1e-9)
+        assertEquals(-122.34, region.centerLon, 1e-9)
+        assertEquals(0.002, region.latSpan, 1e-9)
+        assertEquals(0.002, region.lonSpan, 1e-9)
+    }
+
+    @Test fun aPlaceOutsideTheAgencyOpensOnTheAgency() = runTest {
+        // Left over from another agency, say, before Change Agency.
+        val store = MemoryStore()
+        val first = model(store)
+        first.load()
+        first.viewportChanged(Bounds(40.0, 40.01, -74.0, -73.99))
+        val map = model(store)
+        map.load()
+        assertEquals(MapRegion(47.6097, -122.3378, 0.02, 0.02), map.now.initialRegion)
+    }
+
+    @Test fun theMapsFirstMoveAtLaunchKeepsWhereItWasLeft() = runTest {
+        val store = MemoryStore()
+        val first = model(store)
+        first.load()
+        first.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        val next = model(store)
+        // The map view rests where it begins, before the map is placed.
+        next.viewportChanged(Bounds(-85.0, 85.0, -180.0, 180.0))
+        next.load()
+        assertEquals(47.606, next.now.initialRegion!!.centerLat, 1e-9)
+    }
+
+    @Test fun reopensOnThePartNotUnderThePanel() = runTest {
+        val store = MemoryStore()
+        val first = model(store)
+        first.load()
+        first.viewportChanged(Bounds(47.600, 47.610, -122.341, -122.339), shown = Bounds(47.605, 47.607, -122.341, -122.339))
+        val next = model(store)
+        next.load()
+        assertEquals(47.606, next.now.initialRegion!!.centerLat, 1e-9)
+        assertEquals(0.002, next.now.initialRegion!!.latSpan, 1e-9)
+    }
+
+    @Test fun aForgottenPlaceIsntKeptByTheMapsLastMoves() = runTest {
+        val store = MemoryStore()
+        val map = model(store)
+        map.load()
+        map.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        map.forgetPlace()
+        // The map rests once more as Change Agency takes it away.
+        map.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        assertNull(store.getStringList(MapModel.LAST_REGION_KEY))
+    }
+
+    @Test fun aShownPartWithNoRoomIsntKept() = runTest {
+        val store = MemoryStore()
+        val map = model(store)
+        map.load()
+        map.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        map.viewportChanged(Bounds(47.60, 47.61, -122.341, -122.339), shown = Bounds(47.607, 47.605, -122.341, -122.339))
+        assertEquals(47.606, model(store).also { it.load() }.now.initialRegion!!.centerLat, 1e-9)
+        assertEquals(0.002, model(store).also { it.load() }.now.initialRegion!!.latSpan, 1e-9)
     }
 
     @Test fun movingTheMapLoadsItsStopsOnceItComesToRest() = runTest {

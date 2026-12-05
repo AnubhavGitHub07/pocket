@@ -28,7 +28,11 @@ final class MapModel {
     /// The most pins drawn at once.
     static let maxPins: UInt32 = 150
 
+    /// The agency's whole area.
     private(set) var initialRegion: MapRegion?
+    /// Where the map was left, if it's in the agency's area: the map starts
+    /// here instead.
+    private(set) var initialPlace: MapPlace?
     /// Stops in the viewport.
     private(set) var stops: [StopSummary] = []
     /// More stops are in view than are drawn: zoom in to see them all.
@@ -91,25 +95,61 @@ final class MapModel {
         savedStops: SavedStops,
         formatter: ArrivalFormatter = ArrivalFormatter(),
         sleep: @escaping Sleep = realSleep,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        defaults: UserDefaults? = nil
     ) {
         self.service = service
         self.savedStops = savedStops
         self.formatter = formatter
         self.sleep = sleep
         self.now = now
+        self.defaults = defaults
+        leftAt = Self.place(in: defaults)
         boardStatus = formatter.locale.text(Self.noneSaved)
+    }
+
+    /// Where the map was last left, kept between launches (`nil` in tests:
+    /// not kept).
+    @ObservationIgnored private var defaults: UserDefaults?
+    static let lastPlaceKey = "lastMapPlace"
+
+    /// Change Agency: forgets where the map was left, and stops keeping it,
+    /// so this map's last moves as it goes away aren't kept for the next
+    /// agency.
+    func forgetPlace() {
+        defaults?.removeObject(forKey: Self.lastPlaceKey)
+        defaults = nil
+    }
+
+    /// Where the map was left, read before the map shows: its first move (to
+    /// wherever it starts before it's placed) would otherwise replace it.
+    @ObservationIgnored private let leftAt: MapPlace?
+
+    /// Whether the map has had somewhere to start. Stays set when a later
+    /// `load()` can't read the agency's area, so the map keeps being kept.
+    @ObservationIgnored private var placed = false
+
+    private static func place(in defaults: UserDefaults?) -> MapPlace? {
+        guard let v = defaults?.array(forKey: lastPlaceKey) as? [Double], v.count == 3 || v.count == 4,
+              v.allSatisfy(\.isFinite), v[2] > 0 else { return nil }
+        return MapPlace(lat: v[0], lon: v[1], distance: v[2], heading: v.count == 4 ? v[3] : 0)
     }
 
     private static let noneSaved = Words("None saved yet", comment: "My Stops, before the rider saves a stop.")
 
     private var locale: Locale { formatter.locale }
 
-    /// Where the map starts, and My Stops.
+    /// Where the map starts (where it was left, if that's in the agency's
+    /// area, else the whole area), and My Stops.
     func load() async {
         // After Update Now, stop names and directions may have changed.
         knownStops = [:]
-        initialRegion = try? await service.mapRegion()
+        let agency = try? await service.mapRegion()
+        initialPlace = leftAt.flatMap { last in
+            agency?.contains(lat: last.lat, lon: last.lon) == true ? last : nil
+        }
+        if agency != nil { placed = true }
+        initialRegion = agency
         // The pins and the selected stop may be from the old schedule.
         if let lastBounds { viewportChanged(lastBounds) }
         await refreshBoard()
@@ -124,9 +164,15 @@ final class MapModel {
         return stops + [selected]
     }
 
-    /// Call as the map moves; loads its stops once it rests a moment.
-    func viewportChanged(_ bounds: Bounds) {
+    /// Call as the map moves, with its camera; loads its stops once it rests
+    /// a moment, and remembers the camera for the next launch.
+    func viewportChanged(_ bounds: Bounds, camera: MapPlace? = nil) {
         lastBounds = bounds
+        // Not before the map has somewhere to start: until then it's
+        // wherever the map view begins, not where the rider left it.
+        if placed, let camera {
+            defaults?.set([camera.lat, camera.lon, camera.distance, camera.heading], forKey: Self.lastPlaceKey)
+        }
         pendingViewport?.cancel()
         pendingViewport = Task {
             do {
@@ -349,5 +395,22 @@ final class MapModel {
             do { try await sleep(.seconds(30)) } catch { return }
             await refresh()
         }
+    }
+}
+
+/// A map camera: the point under the centre, and how far above it.
+struct MapPlace: Equatable {
+    let lat: Double
+    let lon: Double
+    /// Metres from the ground.
+    let distance: Double
+    /// Degrees clockwise from north at the top of the map.
+    var heading: Double = 0
+}
+
+extension MapRegion {
+    /// Whether the point is inside the region.
+    func contains(lat: Double, lon: Double) -> Bool {
+        abs(lat - centerLat) <= latSpan / 2 && abs(lon - centerLon) <= lonSpan / 2
     }
 }

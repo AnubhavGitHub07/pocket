@@ -16,11 +16,12 @@ struct MapModelTests {
     let service = FakePocketService(stops: [pike, pikeNorth, fourth, farAway], setUp: true)
     let saved = SavedStops(defaults: .ephemeral())
 
-    func model() -> MapModel {
+    func model(defaults: UserDefaults? = nil) -> MapModel {
         MapModel(
             service: service, savedStops: saved,
             formatter: ArrivalFormatter(timeZone: seattle, locale: us),
-            sleep: noSleep, now: { Date(unixTime: evening) }
+            sleep: noSleep, now: { Date(unixTime: evening) },
+            defaults: defaults
         )
     }
 
@@ -30,6 +31,69 @@ struct MapModelTests {
         let map = model()
         await map.load()
         #expect(map.initialRegion == MapRegion(centerLat: 47.6097, centerLon: -122.3378, latSpan: 0.02, lonSpan: 0.02))
+    }
+
+    /// A few blocks inside the agency's area, and the camera over them.
+    let blocks = Bounds(minLat: 47.605, maxLat: 47.607, minLon: -122.341, maxLon: -122.339)
+    let overBlocks = MapPlace(lat: 47.606, lon: -122.34, distance: 900)
+
+    @Test func reopensWhereTheMapWasLeft() async {
+        let defaults = UserDefaults.ephemeral()
+        let first = model(defaults: defaults)
+        await first.load()
+        first.viewportChanged(blocks, camera: overBlocks)
+        let next = model(defaults: defaults)
+        await next.load()
+        // The camera as it was, so the panel and search bar don't shift or
+        // shrink it each launch.
+        #expect(next.initialPlace == overBlocks)
+    }
+
+    @Test func aPlaceOutsideTheAgencyOpensOnTheAgency() async {
+        let defaults = UserDefaults.ephemeral()
+        let first = model(defaults: defaults)
+        await first.load()
+        first.viewportChanged(Bounds(minLat: 40.0, maxLat: 40.01, minLon: -74.0, maxLon: -73.99),
+                              camera: MapPlace(lat: 40.005, lon: -73.995, distance: 900))
+        let map = model(defaults: defaults)
+        await map.load()
+        #expect(map.initialPlace == nil)
+        #expect(map.initialRegion == MapRegion(centerLat: 47.6097, centerLon: -122.3378, latSpan: 0.02, lonSpan: 0.02))
+    }
+
+    @Test func theMapsFirstMoveAtLaunchKeepsWhereItWasLeft() async {
+        let defaults = UserDefaults.ephemeral()
+        let first = model(defaults: defaults)
+        await first.load()
+        first.viewportChanged(blocks, camera: overBlocks)
+        let next = model(defaults: defaults)
+        // The map view rests where it begins, before the map is placed.
+        next.viewportChanged(Bounds(minLat: 20, maxLat: 50, minLon: -130, maxLon: -60),
+                             camera: MapPlace(lat: 35, lon: -95, distance: 5_000_000))
+        await next.load()
+        #expect(next.initialPlace == overBlocks)
+    }
+
+    @Test func aForgottenPlaceIsntKeptByTheMapsLastMoves() async {
+        let defaults = UserDefaults.ephemeral()
+        let map = model(defaults: defaults)
+        await map.load()
+        map.viewportChanged(blocks, camera: overBlocks)
+        map.forgetPlace()
+        // The map rests once more as Change Agency takes it away.
+        map.viewportChanged(blocks, camera: overBlocks)
+        #expect(defaults.object(forKey: MapModel.lastPlaceKey) == nil)
+    }
+
+    @Test func reopensFacingTheWayItWasLeft() async {
+        let defaults = UserDefaults.ephemeral()
+        let first = model(defaults: defaults)
+        await first.load()
+        let turned = MapPlace(lat: 47.606, lon: -122.34, distance: 900, heading: 90)
+        first.viewportChanged(blocks, camera: turned)
+        let next = model(defaults: defaults)
+        await next.load()
+        #expect(next.initialPlace == turned)
     }
 
     @Test func movingTheMapLoadsItsStopsOnceItComesToRest() async {

@@ -52,6 +52,14 @@ struct MapScreen: View {
         }
         .onChange(of: map.initialRegion, initial: true) { _, region in
             guard let region, position == .automatic else { return }
+            if let place = map.initialPlace {
+                position = .camera(MapCamera(
+                    centerCoordinate: CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon),
+                    distance: place.distance,
+                    heading: place.heading
+                ))
+                return
+            }
             position = .region(MKCoordinateRegion(
                 center: CLLocationCoordinate2D(latitude: region.centerLat, longitude: region.centerLon),
                 span: MKCoordinateSpan(latitudeDelta: region.latSpan, longitudeDelta: region.lonSpan)
@@ -248,11 +256,15 @@ private struct StopMap: View {
         }
         .onMapCameraChange(frequency: .onEnd) { context in
             let region = context.region
+            let camera = context.camera
             map.viewportChanged(Bounds(
                 minLat: region.center.latitude - region.span.latitudeDelta / 2,
                 maxLat: region.center.latitude + region.span.latitudeDelta / 2,
                 minLon: region.center.longitude - region.span.longitudeDelta / 2,
                 maxLon: region.center.longitude + region.span.longitudeDelta / 2
+            ), camera: MapPlace(
+                lat: camera.centerCoordinate.latitude, lon: camera.centerCoordinate.longitude,
+                distance: camera.distance, heading: camera.heading
             ))
         }
     }

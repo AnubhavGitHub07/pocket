@@ -230,6 +230,16 @@ struct AppModelTests {
         #expect(app.settings == nil)
     }
 
+    @Test func changeAgencyForgetsWhereTheMapWasLeft() async {
+        service.state.withLock { $0.setUp = true }
+        let defaults = UserDefaults.ephemeral()
+        defaults.set([47.606, -122.34, 900.0], forKey: MapModel.lastPlaceKey)
+        let app = AppModel(service: service, savedStops: saved, sleep: noSleep, now: { Date(unixTime: evening) }, locale: us, updateDefaults: defaults)
+        await app.start()
+        await app.changeAgency()
+        #expect(defaults.object(forKey: MapModel.lastPlaceKey) == nil)
+    }
+
     @Test func wantMoreKnowsWhenTheAgencyIsSeattle() async {
         let app = app()
         await app.start()
