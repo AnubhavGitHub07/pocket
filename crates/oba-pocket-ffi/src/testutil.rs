@@ -89,6 +89,8 @@ pub struct Reply {
     /// Send the body in this many pieces, pausing between them.
     pub pieces: usize,
     pub pause: Duration,
+    /// Sent as `Location`, for a redirect.
+    pub location: Option<String>,
 }
 
 impl Reply {
@@ -98,6 +100,15 @@ impl Reply {
             body,
             pieces: 1,
             pause: Duration::ZERO,
+            location: None,
+        }
+    }
+
+    /// A `status` redirect to `location`.
+    pub fn redirect(status: u16, location: &str) -> Reply {
+        Reply {
+            location: Some(location.into()),
+            ..Reply::status(status)
         }
     }
 
@@ -107,6 +118,7 @@ impl Reply {
             body: b"error".to_vec(),
             pieces: 1,
             pause: Duration::ZERO,
+            location: None,
         }
     }
 
@@ -117,6 +129,7 @@ impl Reply {
             body,
             pieces,
             pause,
+            location: None,
         }
     }
 }
@@ -190,8 +203,13 @@ impl Server {
             .cloned()
             .unwrap_or(Reply::status(404));
         let mut out = conn;
+        let location = reply
+            .location
+            .as_deref()
+            .map(|l| format!("Location: {l}\r\n"))
+            .unwrap_or_default();
         let head = format!(
-            "HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {} X\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n",
             reply.status,
             reply.body.len()
         );

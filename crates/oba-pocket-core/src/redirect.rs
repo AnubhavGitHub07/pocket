@@ -66,7 +66,7 @@ impl Redirects {
     pub fn send_headers(&self) -> bool {
         // The URL as set up always gets its headers, even one this
         // module's parser doesn't understand.
-        self.hops == 0 || same_origin(&self.start, &self.at) || upgraded(&self.start, &self.at)
+        self.hops == 0 || keeps_headers(&self.start, &self.at)
     }
 
     /// Moves on to where a redirect status's `Location` leads. On an error
@@ -130,13 +130,13 @@ fn target(from: &str, location: &str) -> Option<String> {
     Some(escape(&to))
 }
 
-/// `url` with spaces, control characters, and non-ASCII bytes
-/// percent-encoded, as some servers send them raw in `Location` and an
-/// HTTP client won't put them on the request line.
+/// `url` with spaces, control characters, non-ASCII bytes, and `<`, `>`,
+/// and `` ` `` percent-encoded, as some servers send them raw in `Location`
+/// and an HTTP client won't put them on the request line.
 fn escape(url: &str) -> String {
     let mut out = String::with_capacity(url.len());
     for b in url.bytes() {
-        if b <= b' ' || b >= 0x7f {
+        if b <= b' ' || b >= 0x7f || matches!(b, b'<' | b'>' | b'`') {
             out.push_str(&format!("%{b:02X}"));
         } else {
             out.push(char::from(b));
@@ -156,6 +156,13 @@ fn same_origin(a: &str, b: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a request redirected from `start` to `at` may carry the custom
+/// headers set up for `start`: on the same origin, or that origin moved up
+/// from `http` to `https`. For platforms that follow redirects themselves.
+pub fn keeps_headers(start: &str, at: &str) -> bool {
+    same_origin(start, at) || upgraded(start, at)
 }
 
 /// Whether `b` is `a` moved from `http` up to `https` on the same host,
@@ -299,6 +306,10 @@ mod tests {
         assert_eq!(
             target(FROM, "/a b/caf\u{e9}.pb").as_deref(),
             Some("https://feeds.example.com/a%20b/caf%C3%A9.pb")
+        );
+        assert_eq!(
+            target(FROM, "/<a>`b`.pb").as_deref(),
+            Some("https://feeds.example.com/%3Ca%3E%60b%60.pb")
         );
         assert_eq!(
             target("https://feeds.example.com", "x.pb").as_deref(),

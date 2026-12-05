@@ -58,10 +58,20 @@ impl From<TransportError> for PocketError {
 
 /// Sends requests for the core. Called on the thread doing setup or
 /// fetching arrivals, never the main thread: block until the server
-/// answers. Follow redirects, and undo any `Content-Encoding`.
+/// answers. Follow redirects, sending the request's headers (API keys) to
+/// a redirect's target only where [`redirect_keeps_headers`] allows, and
+/// undo any `Content-Encoding`.
 #[uniffi::export(with_foreign)]
 pub trait HttpTransport: Send + Sync {
     fn send(&self, request: HttpRequest) -> Result<Arc<dyn HttpResponse>, TransportError>;
+}
+
+/// Whether a request that redirects followed from `start` to `at` may carry
+/// the feed's custom headers (API keys): only on `start`'s own server. For
+/// a transport that follows redirects itself.
+#[uniffi::export]
+pub fn redirect_keeps_headers(start: String, at: String) -> bool {
+    oba_pocket_core::redirect::keeps_headers(&start, &at)
 }
 
 /// A server's answer, with its body still arriving.

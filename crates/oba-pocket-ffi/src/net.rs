@@ -9,7 +9,10 @@ use std::path::PathBuf;
 #[cfg(not(target_os = "android"))]
 use std::sync::OnceLock;
 #[cfg(not(target_os = "android"))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+#[cfg(not(target_os = "android"))]
+use oba_pocket_core::redirect::{Redirects, is_redirect};
 
 use crate::transport::{self, HttpRequest};
 use crate::{Header, PocketError};
@@ -160,17 +163,64 @@ fn open_with_ureq(url: &str, headers: &[Header], timeout: Timeout) -> Result<Bod
     let invalid = || PocketError::InvalidUrl {
         url: url.to_owned(),
     };
-    let agent = match timeout {
-        Timeout::Download => download_agent(),
-        Timeout::Realtime => realtime_agent(),
+    let (agent, budget) = match timeout {
+        Timeout::Download => (download_agent(), None),
+        Timeout::Realtime => (realtime_agent(), Some(REALTIME_BUDGET)),
     };
-    let req = headers
-        .iter()
-        .fold(agent.get(url), |req, h| req.header(&h.name, &h.value));
-    let res = req.call().map_err(|e| match e {
-        ureq::Error::BadUri(_) => invalid(),
-        e => e.into(),
-    })?;
+    // Followed here, not by ureq, which would send the API key to whatever
+    // host a redirect names. The overall time limit covers every hop, as
+    // it did when ureq followed them.
+    let began = Instant::now();
+    let mut hops = Redirects::new(url);
+    let mut last_redirect = None;
+    let res = loop {
+        let req = agent.get(hops.url());
+        let req = match budget {
+            Some(budget) if last_redirect.is_some() => {
+                let left = Some(budget.saturating_sub(began.elapsed()));
+                req.config()
+                    .timeout_global(left)
+                    .timeout_recv_body(left)
+                    .build()
+            }
+            _ => req,
+        };
+        let req = if hops.send_headers() {
+            headers
+                .iter()
+                .fold(req, |req, h| req.header(&h.name, &h.value))
+        } else {
+            req
+        };
+        let res = req.call().map_err(|e| match (e, last_redirect) {
+            // A redirect to a URL ureq won't take is the server's fault,
+            // not the link's.
+            (ureq::Error::BadUri(_) | ureq::Error::Http(_), Some(status)) => {
+                PocketError::ServerError { status }
+            }
+            (ureq::Error::BadUri(_), None) => invalid(),
+            (e, _) => e.into(),
+        })?;
+        let status = res.status().as_u16();
+        if !is_redirect(status) {
+            // Another 3xx (304, say) has no feed in it, as the app's own
+            // transport is told too.
+            if !(200..300).contains(&status) {
+                return Err(PocketError::ServerError { status });
+            }
+            break res;
+        }
+        last_redirect = Some(status);
+        let location = res
+            .headers()
+            .get(http::header::LOCATION)
+            // Not `to_str`, which refuses the raw UTF-8 some servers send:
+            // `follow` percent-encodes it.
+            .and_then(|l| std::str::from_utf8(l.as_bytes()).ok())
+            .unwrap_or_default();
+        hops.follow(location)
+            .map_err(|_| PocketError::ServerError { status })?;
+    };
     // Content-Length counts the encoded bytes; the reader yields
     // decoded ones, so with an encoding the length is unknown.
     let encoded = res.headers().contains_key("content-encoding");
@@ -193,8 +243,12 @@ fn download_agent() -> &'static ureq::Agent {
 #[cfg(not(target_os = "android"))]
 fn realtime_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| build_agent(Some(Duration::from_secs(20)), Duration::from_secs(20)))
+    AGENT.get_or_init(|| build_agent(Some(REALTIME_BUDGET), Duration::from_secs(20)))
 }
+
+/// A real-time fetch's overall time limit, redirects included.
+#[cfg(not(target_os = "android"))]
+const REALTIME_BUDGET: Duration = Duration::from_secs(20);
 
 #[cfg(not(target_os = "android"))]
 fn build_agent(global: Option<Duration>, stall: Duration) -> ureq::Agent {
@@ -214,6 +268,8 @@ fn build_agent(global: Option<Duration>, stall: Duration) -> ureq::Agent {
         .timeout_recv_body(global)
         .timeout_per_read(Some(stall))
         .user_agent(concat!("oba-pocket-ios/", env!("CARGO_PKG_VERSION")))
+        // `open_with_ureq` follows them, keeping API keys to the feed's host.
+        .max_redirects(0)
         .build()
         .into()
 }
@@ -301,6 +357,67 @@ mod tests {
         assert_eq!(bytes, b"abc");
         let requests = server.requests.lock().unwrap();
         assert!(requests[0].1.contains(&"x-api-key: k".to_string()));
+    }
+
+    fn key() -> [Header; 1] {
+        [Header {
+            name: "X-Api-Key".into(),
+            value: "k".into(),
+        }]
+    }
+
+    fn read(source: &Source) -> Result<Vec<u8>, PocketError> {
+        let mut body = open(source, &key(), Timeout::Realtime)?;
+        let mut bytes = Vec::new();
+        body.reader.read_to_end(&mut bytes).unwrap();
+        Ok(bytes)
+    }
+
+    fn sent_key(server: &Server) -> Vec<bool> {
+        let requests = server.requests.lock().unwrap();
+        requests
+            .iter()
+            .map(|(_, h)| h.contains(&"x-api-key: k".to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn redirects_keep_the_key_only_on_the_feeds_own_server() {
+        let (feed, cdn) = (Server::start(), Server::start());
+        feed.reply("/a", Reply::redirect(301, "/b"));
+        feed.reply("/b", Reply::redirect(302, &cdn.url("/c")));
+        cdn.reply("/c", Reply::ok(b"abc".to_vec()));
+        let source = Source::parse(&feed.url("/a")).unwrap();
+        assert_eq!(read(&source).unwrap(), b"abc");
+        assert_eq!(sent_key(&feed), [true, true]);
+        assert_eq!(sent_key(&cdn), [false]);
+    }
+
+    #[test]
+    fn a_raw_utf8_location_is_followed() {
+        let server = Server::start();
+        server.reply("/a", Reply::redirect(302, "/caf\u{e9}.pb"));
+        server.reply("/caf%C3%A9.pb", Reply::ok(b"abc".to_vec()));
+        let source = Source::parse(&server.url("/a")).unwrap();
+        assert_eq!(read(&source).unwrap(), b"abc");
+    }
+
+    #[test]
+    fn endless_or_unusable_redirects_are_server_errors() {
+        let server = Server::start();
+        server.reply("/loop", Reply::redirect(302, "/loop"));
+        server.reply("/nowhere", Reply::status(302));
+        server.reply("/ftp", Reply::redirect(307, "ftp://example.com/x"));
+        for (path, status) in [("/loop", 302), ("/nowhere", 302), ("/ftp", 307)] {
+            let source = Source::parse(&server.url(path)).unwrap();
+            assert!(
+                matches!(read(&source), Err(PocketError::ServerError { status: s }) if s == status),
+                "{path}"
+            );
+        }
+        // The first request and at most MAX_REDIRECTS more.
+        let loops = server.hits("/loop");
+        assert_eq!(loops, oba_pocket_core::redirect::MAX_REDIRECTS + 1);
     }
 
     #[test]
