@@ -1,17 +1,20 @@
 //! Platform-neutral OneBusAway Pocket core: GTFS + GTFS-RT in, arrivals out.
 //!
-//! `no_std` + `alloc`. No networking, filesystem, threads, or system clock;
-//! platforms supply bytes and the current time.
+//! `no_std` + `alloc`. No networking, threads, or system clock, and no
+//! filesystem without the `std` feature; platforms supply bytes and the
+//! current time.
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
-#[cfg(test)]
+#[cfg(any(test, feature = "std"))]
 extern crate std;
 
 pub mod arrivals;
 pub mod csv;
 pub mod display;
 mod error;
+#[cfg(any(test, feature = "std"))]
+pub mod file;
 pub mod index;
 mod io;
 pub mod lcd;

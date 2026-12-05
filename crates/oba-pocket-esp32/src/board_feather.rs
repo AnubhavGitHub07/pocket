@@ -35,7 +35,7 @@ fn load_from_card<'d>(
     cs: impl OutputPin + 'd,
 ) -> Result<(Index, IndexHeader)> {
     let _card = sd::mount(bus, cs).context("mounting the SD card")?;
-    let mut store = sd::SdStore::new(format!("{}/pocket/index.obax", sd::MOUNT));
+    let mut store = sd::index_store();
     heap("card mounted");
     match install_and_load(&mut store, INDEX) {
         Ok(loaded) => {

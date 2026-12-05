@@ -1,29 +1,14 @@
 //! Reads GTFS files straight out of the zip, without extracting to disk.
 
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::BufReader;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use oba_pocket_core::{ByteSource, Error, GtfsSource};
+use oba_pocket_core::file::ReadSource;
+use oba_pocket_core::{Error, GtfsSource};
 use zip::ZipArchive;
 use zip::read::ZipFile;
-
-/// Adapts any `std::io::Read` to the core's `ByteSource`.
-#[derive(Debug)]
-pub struct ReadSource<R>(pub R);
-
-impl<R: Read> ByteSource for ReadSource<R> {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Error> {
-        // Retry interrupted reads, as `read_to_end` and `io::copy` do.
-        loop {
-            match self.0.read(buf) {
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                r => return r.map_err(|e| Error::Source(e.to_string())),
-            }
-        }
-    }
-}
 
 /// Files `build_index` can't do without.
 pub const REQUIRED_FILES: [&str; 5] = [
@@ -96,6 +81,7 @@ mod tests {
     }
 
     fn read_all(g: &mut ZipGtfs, file: &'static str) -> Option<String> {
+        use oba_pocket_core::ByteSource;
         let mut src = g.open(file).unwrap()?;
         let mut out = Vec::new();
         let mut buf = [0u8; 3];

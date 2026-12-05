@@ -73,7 +73,8 @@ fn phase<T>(name: &str, f: impl FnOnce() -> T) -> T {
 #[path = "../src/gtfs_zip.rs"]
 #[allow(dead_code)]
 mod gtfs_zip;
-use gtfs_zip::{ReadSource, ZipGtfs};
+use gtfs_zip::ZipGtfs;
+use oba_pocket_core::file::ReadSource;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

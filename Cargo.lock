@@ -884,6 +884,7 @@ dependencies = [
  "embedded-graphics-core",
  "libm",
  "prost",
+ "tempfile",
  "u8g2-fonts",
 ]
 
