@@ -426,6 +426,34 @@ fn unknown_stops() {
 }
 
 #[test]
+fn my_stops_keeps_a_stop_without_coordinates() {
+    let dir = tempfile::tempdir().unwrap();
+    let zip = dir.path().join("no-coordinates.zip");
+    std::fs::write(
+        &zip,
+        crate::testutil::gtfs_zip_with(|name, body| match name {
+            "stops.txt" => body.replace("47.6110,-122.3390", ","),
+            _ => body.to_owned(),
+        }),
+    )
+    .unwrap();
+    let pocket = open(&dir);
+    let config = FeedConfig {
+        static_url: format!("file://{}", zip.display()),
+        ..file_config(&dir)
+    };
+    pocket.setup(config, quiet()).unwrap();
+    // Not on the map, so `stop` doesn't find it.
+    assert_eq!(pocket.stop("1001".into()).unwrap(), None);
+    let alone = pocket.arrivals("1001".into(), MONDAY_2PM, 35).unwrap();
+    assert!(!alone.arrivals.is_empty());
+    let boards = pocket
+        .arrivals_for_stops(vec!["1001".into()], MONDAY_2PM, 35)
+        .unwrap();
+    assert_eq!(boards, [alone]);
+}
+
+#[test]
 fn updating_the_schedule_swaps_in_the_new_one() {
     let dir = tempfile::tempdir().unwrap();
     let pocket = open(&dir);

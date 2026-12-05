@@ -498,7 +498,7 @@ impl Pocket {
         let mut known: Vec<String> = Vec::new();
         let index = self.with_db(|db| {
             for id in stop_ids {
-                if !known.contains(&id) && db.stop(&id)?.is_some() {
+                if !known.contains(&id) && db.has_stop(&id)? {
                     known.push(id);
                 }
             }

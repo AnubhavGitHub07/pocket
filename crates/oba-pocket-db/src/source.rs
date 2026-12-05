@@ -26,6 +26,17 @@ impl FeedDb {
         }])
     }
 
+    /// True if `stop_id` is in the schedule, as
+    /// [`index_for_stop`](Self::index_for_stop) needs: a stop with no
+    /// coordinates (so not on the map) counts, but one that only
+    /// `stop_times.txt` mentions (not in `stops.txt`, so no name) doesn't.
+    pub fn has_stop(&self, stop_id: &str) -> Result<bool, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM stops WHERE stop_id = ?1 AND name IS NOT NULL)",
+        )?;
+        Ok(stmt.query_row([stop_id], |r| r.get(0))?)
+    }
+
     /// A compact index for `filters`, as
     /// [`build_index`](oba_pocket_core::build_index) would build from the
     /// whole feed. A stop that isn't in the feed is an
@@ -419,6 +430,38 @@ mod tests {
         let rt = Realtime::default();
         let found = arrivals(&ix, &rt, &q);
         assert_eq!(found[0].headsign, "Galaxy via 3rd");
+    }
+
+    #[test]
+    fn has_stop_agrees_with_index_for_stop() {
+        let files: Vec<(&str, String)> = FILES
+            .iter()
+            .map(|&(name, body)| match name {
+                // 1001 without coordinates; 1002 only in stop_times.txt.
+                "stops.txt" => (
+                    name,
+                    body.replace("47.6110,-122.3390", ",")
+                        .lines()
+                        .filter(|l| !l.starts_with("1002,"))
+                        .map(|l| format!("{l}\n"))
+                        .collect(),
+                ),
+                _ => (name, body.to_owned()),
+            })
+            .collect();
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, b)| (*n, b.as_str())).collect();
+        let (_dir, db) = db_of(&files);
+        // Off the map, so `stop` doesn't find it.
+        assert_eq!(db.stop("1001").unwrap(), None);
+        for id in ["1000", "1001", "1002", "nope"] {
+            assert_eq!(
+                db.has_stop(id).unwrap(),
+                db.index_for_stop(id).is_ok(),
+                "stop {id}"
+            );
+        }
+        assert!(db.has_stop("1001").unwrap());
+        assert!(!db.has_stop("1002").unwrap());
     }
 
     #[test]

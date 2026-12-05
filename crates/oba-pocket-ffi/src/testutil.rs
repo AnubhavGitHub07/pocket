@@ -65,11 +65,17 @@ pub fn trip_updates() -> Vec<u8> {
 
 /// The fixture feed, zipped.
 pub fn gtfs_zip() -> Vec<u8> {
+    gtfs_zip_with(|_, body| body.to_owned())
+}
+
+/// The fixture feed, zipped, with each file's text passed through `edit`
+/// (given the file's name).
+pub fn gtfs_zip_with(edit: impl Fn(&str, &str) -> String) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, body) in FILES {
         zip.start_file(name, zip::write::SimpleFileOptions::default())
             .unwrap();
-        zip.write_all(body.as_bytes()).unwrap();
+        zip.write_all(edit(name, body).as_bytes()).unwrap();
     }
     zip.finish().unwrap().into_inner()
 }
