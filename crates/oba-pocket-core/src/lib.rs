@@ -16,6 +16,7 @@ pub mod index;
 mod io;
 pub mod lcd;
 pub mod realtime;
+pub mod redirect;
 pub mod render;
 pub mod schedule;
 #[cfg(feature = "screen")]

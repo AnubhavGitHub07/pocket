@@ -7,12 +7,14 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::http::Method;
-use esp_idf_svc::http::client::{Configuration as HttpConfig, EspHttpConnection};
+use esp_idf_svc::http::client::{
+    Configuration as HttpConfig, EspHttpConnection, FollowRedirectsPolicy,
+};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sntp::{EspSntp, SyncStatus};
 use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 use log::{info, warn};
-use oba_pocket_core::{ByteSource, Error, Index, Realtime};
+use oba_pocket_core::{ByteSource, Error, Index, Realtime, redirect};
 
 use crate::config::{Feeds, Wifi};
 
@@ -116,26 +118,46 @@ impl ByteSource for Body<'_> {
     }
 }
 
-/// Downloads `url` and decodes it into `rt` as it arrives.
+/// Downloads `url` and decodes it into `rt` as it arrives, following up to
+/// [`redirect::MAX_REDIRECTS`] redirects.
 fn fetch_into(url: &str, feeds: &Feeds, index: &Index, rt: &mut Realtime) -> Result<()> {
-    let mut conn = EspHttpConnection::new(&HttpConfig {
-        timeout: Some(Duration::from_secs(20)),
-        crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
-        ..Default::default()
-    })?;
-    let headers: Vec<(&str, &str)> = feeds
+    let all_headers: Vec<(&str, &str)> = feeds
         .headers
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    conn.initiate_request(Method::Get, url, &headers)?;
-    conn.initiate_response()?;
-    let status = conn.status();
-    if status != 200 {
-        bail!("HTTP {status}");
+    let mut hops = redirect::Redirects::new(url);
+    loop {
+        let mut conn = EspHttpConnection::new(&HttpConfig {
+            timeout: Some(Duration::from_secs(20)),
+            crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
+            // Followed below instead: in a streaming read, ESP-IDF follows
+            // redirects with no limit and sends the feed's headers (API
+            // keys) to whatever host it's sent to.
+            follow_redirects_policy: FollowRedirectsPolicy::FollowNone,
+            ..Default::default()
+        })?;
+        let headers: &[(&str, &str)] = if hops.send_headers() {
+            &all_headers
+        } else {
+            &[]
+        };
+        conn.initiate_request(Method::Get, hops.url(), headers)?;
+        conn.initiate_response()?;
+        let status = conn.status();
+        if redirect::is_redirect(status) {
+            let location = conn.header("Location").unwrap_or_default();
+            hops.follow(location)
+                .map_err(|e| anyhow::anyhow!("HTTP {status} to {location:?}: {e}"))?;
+            info!("HTTP {status}: following to {}", hops.url());
+            continue;
+        }
+        if status != 200 {
+            bail!("HTTP {status}");
+        }
+        rt.decode_feed_for(Body(&mut conn), index)?;
+        return Ok(());
     }
-    rt.decode_feed_for(Body(&mut conn), index)?;
-    Ok(())
 }
 
 /// Fetches the configured real-time feeds. A feed that fails contributes
