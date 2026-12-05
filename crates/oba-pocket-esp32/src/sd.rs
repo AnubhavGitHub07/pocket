@@ -39,7 +39,7 @@ pub fn mount<'d>(bus: &'d SpiDriver<'d>, cs: impl OutputPin + 'd) -> Result<Moun
 /// the temp file, which was fully written and synced, so [`open`] finishes
 /// the commit. (A power cut during the very first write can also leave a
 /// lone, torn temp file; [`open`] promotes it too, and loading then rejects
-/// it as corrupt, so `install_index` replaces it.)
+/// it as corrupt, so `install_and_load` replaces it.)
 ///
 /// [`open`]: IndexStore::open
 #[derive(Debug)]

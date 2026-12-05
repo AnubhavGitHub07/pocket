@@ -11,7 +11,7 @@ use esp_idf_svc::hal::spi::{Dma, SPI2, SpiDriver};
 use log::{info, warn};
 use oba_pocket_core::screen::{Board, Panel};
 use oba_pocket_core::store::read_header;
-use oba_pocket_core::{Arrival, Index, IndexHeader, install_index, load_index};
+use oba_pocket_core::{Arrival, Index, IndexHeader, install_and_load, load_index};
 
 use crate::display::Display;
 use crate::{INDEX, epd, heap, sd};
@@ -36,21 +36,28 @@ fn load_from_card<'d>(
 ) -> Result<(Index, IndexHeader)> {
     let _card = sd::mount(bus, cs).context("mounting the SD card")?;
     let mut store = sd::SdStore::new(format!("{}/pocket/index.obax", sd::MOUNT));
-    match install_index(&mut store, INDEX) {
-        Ok(true) => info!("Installed the schedule index on the SD card"),
-        Ok(false) => {}
-        // A card that can't take the new copy (full, read-only) holds a
-        // different schedule (older, or for other stops): the firmware's
-        // wins. Only a bad built-in index leaves the card's copy to load.
-        Err(e) if read_header(INDEX).is_ok() => {
-            bail!("couldn't install the schedule index on the SD card: {e}")
-        }
-        Err(e) => warn!("couldn't install the schedule index on the SD card: {e}"),
-    }
     heap("card mounted");
-    load_index(&mut store)
-        .context("loading the schedule index from the SD card")?
-        .context("no index on the SD card")
+    match install_and_load(&mut store, INDEX) {
+        Ok(loaded) => {
+            if loaded.installed {
+                info!("Installed the schedule index on the SD card");
+            }
+            Ok((loaded.index, loaded.header))
+        }
+        // A card that can't take or load the new copy (full, read-only)
+        // holds a different schedule (older, or for other stops): the
+        // firmware's wins. Only a bad built-in index leaves the card's copy
+        // to load.
+        Err(e) if read_header(INDEX).is_ok() => {
+            bail!("couldn't install or load the schedule index on the SD card: {e}")
+        }
+        Err(e) => {
+            warn!("the built-in schedule index is bad ({e}); loading the SD card's");
+            load_index(&mut store)
+                .context("loading the schedule index from the SD card")?
+                .context("no index on the SD card")
+        }
+    }
 }
 
 pub struct Eink {
