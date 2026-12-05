@@ -187,7 +187,7 @@ impl DrawTarget for Frame {
 ///     Role::Paper => BinaryColor::Off,
 ///     Role::Ink | Role::Alert => BinaryColor::On,
 /// });
-/// board.draw_on(&mut target, &panel, now)?;
+/// board.draw_on(&mut target, &panel, Some(now))?;
 /// ```
 pub struct Mapped<'a, D, F> {
     target: &'a mut D,
@@ -484,6 +484,28 @@ impl Board {
         Board::new(&stops, now, index.timezone, minutes_after, panel)
     }
 
+    /// Each of `index`'s stops with `note` in place of arrivals: for a
+    /// display to show at boot, before there's data (or a clock), instead of
+    /// what it kept from before power-off. Draw it with no "updated" time.
+    pub fn waiting(index: &Index, note: &str, panel: &Panel) -> Board {
+        let charset = panel.layout.charset;
+        let note = fold(note, charset);
+        let sections = index
+            .stops
+            .iter()
+            .map(|s| Section {
+                title: fold_title(&s.name, &s.id, charset),
+                stop_id: fold(&s.id, charset),
+                rows: Vec::new(),
+                empty: Some(note.clone()),
+            })
+            .collect();
+        Board {
+            sections,
+            tz: index.timezone,
+        }
+    }
+
     /// The board for a [`Snapshot`] at `now`: for a display that keeps the
     /// poll's buses and redraws between polls.
     pub fn for_snapshot(snapshot: &Snapshot, now: i64, panel: &Panel) -> Board {
@@ -559,17 +581,23 @@ impl Board {
         Board { sections, tz }
     }
 
-    /// Draws the board on the FeatherWing, with "updated" and the time at
-    /// the bottom.
-    pub fn draw(&self, updated: i64, flipped: bool) -> Frame {
+    /// Draws the board on the FeatherWing, with "updated" and the time
+    /// `updated` (if any) at the bottom.
+    pub fn draw(&self, updated: Option<i64>, flipped: bool) -> Frame {
         let mut f = Frame::new(flipped);
         let Ok(()) = self.draw_on(&mut f, &Panel::FEATHERWING_213, updated);
         f
     }
 
     /// Draws the board on `target`, a display of `panel`'s size, with
-    /// "updated" and the time at the bottom. Clears it first.
-    pub fn draw_on<D>(&self, target: &mut D, panel: &Panel, updated: i64) -> Result<(), D::Error>
+    /// "updated" and the time `updated` (if any) at the bottom. Clears it
+    /// first.
+    pub fn draw_on<D>(
+        &self,
+        target: &mut D,
+        panel: &Panel,
+        updated: Option<i64>,
+    ) -> Result<(), D::Error>
     where
         D: DrawTarget<Color = Role>,
     {
@@ -660,7 +688,9 @@ impl Board {
         }
 
         let footer_y = h as i32 - 2;
-        let stamp = alloc::format!("updated {}", crate::render::clock(updated, self.tz));
+        let stamp = updated
+            .map(|t| alloc::format!("updated {}", crate::render::clock(t, self.tz)))
+            .unwrap_or_default();
         let brand = "OneBusAway Pocket";
         if width(&l.small, brand) + l.gap + width(&l.small, &stamp) <= right - l.margin {
             pen.text(&l.small, brand, l.margin, footer_y, Role::Ink, false)?;
@@ -880,21 +910,48 @@ mod tests {
         let two = [arrival("RapidRide H", "Burien Transit Center", 6, None)];
         let m = mixed(&two);
         let b = board(&as_stops(&m));
-        golden_frame("screen_mixed", &b.draw(NOW + 60, false));
-        golden_frame("screen_mixed_flipped", &b.draw(NOW + 60, true));
+        golden_frame("screen_mixed", &b.draw(Some(NOW + 60), false));
+        golden_frame("screen_mixed_flipped", &b.draw(Some(NOW + 60), true));
 
         // One stop, one route: every line goes to it.
         let many: Vec<_> = (0..9)
             .map(|i| arrival("7", "Rainier Beach", i * 4 + 1, Some(20)))
             .collect();
         let b = board(&[("3rd Ave & Pike St", "431", &many)]);
-        golden_frame("screen_one_route", &b.draw(NOW, false));
+        golden_frame("screen_one_route", &b.draw(Some(NOW), false));
 
         // More titles than fit.
         let a = [arrival("7", "x", 3, None)];
         let stops: Vec<(&str, &str, &[Arrival<'_>])> =
             (0..12).map(|_| ("Stop", "1", &a[..])).collect();
-        golden_frame("screen_overflow", &board(&stops).draw(NOW, false));
+        golden_frame("screen_overflow", &board(&stops).draw(Some(NOW), false));
+    }
+
+    #[test]
+    fn a_waiting_board_lists_the_stops_with_a_note_and_no_stamp() {
+        // At boot, before Wi-Fi and the clock: replaces whatever the panel
+        // kept from before power-off, which could pass for real times.
+        let index = crate::build_index(
+            &mut crate::testutil::feed(),
+            &[
+                crate::testutil::stop("S1", &[]),
+                crate::testutil::stop("S2", &[]),
+            ],
+        )
+        .unwrap();
+        let b = Board::waiting(
+            &index,
+            "Waiting for real-time data",
+            &Panel::FEATHERWING_213,
+        );
+        assert_eq!(b.sections.len(), 2);
+        for (section, stop) in b.sections.iter().zip(&index.stops) {
+            assert_eq!(section.stop_id, stop.id);
+            assert!(section.rows.is_empty());
+            assert_eq!(section.empty.as_deref(), Some("Waiting for real-time data"));
+        }
+        // No "updated" time: the clock isn't set yet.
+        golden_frame("screen_waiting", &b.draw(None, false));
     }
 
     #[test]
@@ -920,7 +977,7 @@ mod tests {
             panel.layout.alert = alert;
             let b = Board::new(&stops, NOW, Los_Angeles, 35, &panel);
             let mut c = Canvas::new(size.width, size.height);
-            let Ok(()) = b.draw_on(&mut c, &panel, NOW);
+            let Ok(()) = b.draw_on(&mut c, &panel, Some(NOW));
             golden(name, &ascii(size.width, size.height, |x, y| c.get(x, y)));
         }
     }
@@ -1029,7 +1086,7 @@ mod tests {
         let stops: Vec<(&str, &str, &[Arrival<'_>])> = vec![("S", "1", &[]); 12];
         let board = board(&stops);
         assert!(board.sections.iter().all(|s| s.rows.is_empty()));
-        board.draw(NOW, false);
+        board.draw(Some(NOW), false);
     }
 
     #[test]
@@ -1054,7 +1111,7 @@ mod tests {
         assert_eq!(lines, WING.rows_that_fit(6));
         assert!(b.sections[0].empty.is_some() && b.sections[1].rows.len() == 1);
         // Nothing but the footer text below the body.
-        let f = board(&[("S", "1", none); 12]).draw(NOW, false);
+        let f = board(&[("S", "1", none); 12]).draw(Some(NOW), false);
         let body = (HEIGHT - Layout::DEFAULT.footer_h) as i32;
         assert!((body..HEIGHT as i32).all(|y| f.get(WIDTH as i32 / 2, y) == Role::Paper));
     }
@@ -1088,7 +1145,7 @@ mod tests {
             let panel = Panel::new(Size::new(w, h), TimeStyle::Countdown);
             let b = Board::new(&stops, NOW, Los_Angeles, 35, &panel);
             let mut c = Canvas::new(w, h);
-            let Ok(()) = b.draw_on(&mut c, &panel, NOW);
+            let Ok(()) = b.draw_on(&mut c, &panel, Some(NOW));
             let shown: usize = b.sections.iter().map(|s| s.rows.len()).sum();
             assert_eq!(shown, panel.rows_that_fit(2).min(40), "{w}x{h}");
             // Below the body there's only the footer: the same pixels as a
@@ -1098,7 +1155,7 @@ mod tests {
                 sections: Vec::new(),
                 tz: Los_Angeles,
             };
-            let Ok(()) = empty.draw_on(&mut footer, &panel, NOW);
+            let Ok(()) = empty.draw_on(&mut footer, &panel, Some(NOW));
             let body = (h - panel.layout.footer_h) as i32;
             let below = |c: &Canvas| {
                 ascii(
@@ -1123,7 +1180,7 @@ mod tests {
             let a = [arrival(route, "x", 10, Some(200))];
             let b = Board::new(&[("S", "1", &a[..])], NOW, Los_Angeles, 35, &panel);
             let mut c = Canvas::new(64, 32);
-            let Ok(()) = b.draw_on(&mut c, &panel, NOW);
+            let Ok(()) = b.draw_on(&mut c, &panel, Some(NOW));
             c
         };
         let (long, short) = (draw("C Line 1111"), draw("7"));
@@ -1176,7 +1233,7 @@ mod tests {
     #[test]
     fn draws_titles_and_late_times() {
         let a = [arrival("7", "Rainier Beach", 5, Some(240))];
-        let f = board(&[("Pine St & 4th Ave", "1000", &a)]).draw(NOW, false);
+        let f = board(&[("Pine St & 4th Ave", "1000", &a)]).draw(Some(NOW), false);
         // The title bar is black, and the late time put red at the right.
         assert_eq!(f.get(WIDTH as i32 - 1, 1), Role::Ink);
         let red = (200..WIDTH as i32).any(|x| (12..25).any(|y| f.get(x, y) == Role::Alert));

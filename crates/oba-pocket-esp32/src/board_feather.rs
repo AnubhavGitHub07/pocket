@@ -11,6 +11,7 @@ use esp_idf_svc::hal::spi::{Dma, SPI2, SpiDriver};
 use log::{info, warn};
 use oba_pocket_core::screen::{Board, Panel};
 use oba_pocket_core::store::read_header;
+use oba_pocket_core::text::fold;
 use oba_pocket_core::{Arrival, Index, IndexHeader, install_and_load, load_index};
 
 use crate::display::Display;
@@ -63,8 +64,13 @@ fn load_from_card<'d>(
 pub struct Eink {
     epd: epd::Epd<'static>,
     /// What's on the panel (None after a failed refresh), and when it was
-    /// last refreshed.
+    /// last refreshed. None until the first arrivals.
     shown: Option<(Option<Board>, Instant)>,
+    /// The stops with a note in place of arrivals, drawn at boot (until then
+    /// the panel keeps whatever it showed before power-off, which could pass
+    /// for real times), and again with the reason if setup fails. Dropped
+    /// once arrivals are shown.
+    waiting: Option<Board>,
     /// The SRAM's and SD card's chip selects, kept deselected.
     _held_high: [PinDriver<'static, Output>; 2],
 }
@@ -91,7 +97,7 @@ pub fn setup(
     let mut sd_cs = pins.gpio14;
     // Adding the display to the bus parks its CS high, so it ignores the
     // card's traffic.
-    let epd = epd::Epd::new(bus, pins.gpio15, pins.gpio33)?;
+    let mut epd = epd::Epd::new(bus, pins.gpio15, pins.gpio33)?;
 
     // A missing or unreadable card shouldn't stop the board: the index is
     // also built into the firmware.
@@ -108,15 +114,34 @@ pub fn setup(
             Index::from_bytes(INDEX).context("the built-in schedule index")?
         }
     };
+    // About 15 s before Wi-Fi starts, and the first arrivals take another
+    // refresh: the cost of never showing the last session's times as live.
+    let waiting = Board::waiting(
+        &index,
+        "Waiting for real-time data",
+        &Panel::FEATHERWING_213,
+    );
+    draw_unstamped(&mut epd, &waiting);
     Ok((
         index,
         header,
         Eink {
             epd,
             shown: None,
+            waiting: Some(waiting),
             _held_high: [sram_cs, sd_cs],
         },
     ))
+}
+
+/// Draws a board with no "updated" time (the clock may not be set), not
+/// counted toward [`MIN_REFRESH`]: the first arrivals follow as soon as
+/// they're ready.
+fn draw_unstamped(epd: &mut epd::Epd<'static>, board: &Board) {
+    match epd.show(&board.draw(None, FLIP_DISPLAY)) {
+        Ok(()) => info!("Display refreshed"),
+        Err(e) => warn!("Display: {e:#}"),
+    }
 }
 
 impl Display for Eink {
@@ -124,8 +149,20 @@ impl Display for Eink {
     /// changed.
     type Pending = Option<Board>;
 
-    /// Nothing: a refresh takes 15 s and the next one would wait 3 min.
+    /// Nothing: a refresh takes 15 s. Setup drew the waiting board.
     fn status(&mut self, _text: &str) {}
+
+    /// Draws the stops with `text` under each, unless arrivals were shown.
+    fn failed(&mut self, text: &str) {
+        if let Some(board) = &mut self.waiting {
+            // Folded like the note Board::waiting put there.
+            let text = fold(text, Panel::FEATHERWING_213.layout.charset);
+            for section in &mut board.sections {
+                section.empty = Some(text.clone());
+            }
+            draw_unstamped(&mut self.epd, board);
+        }
+    }
 
     /// Builds nothing during the cooldown, so a poll then takes no more
     /// memory than the arrivals.
@@ -152,7 +189,8 @@ impl Display for Eink {
     /// Draws what [`prepare`](Self::prepare) returned: about 15 s.
     fn show(&mut self, board: Option<Board>, now: i64) {
         let Some(board) = board else { return };
-        let on_screen = match self.epd.show(&board.draw(now, FLIP_DISPLAY)) {
+        self.waiting = None;
+        let on_screen = match self.epd.show(&board.draw(Some(now), FLIP_DISPLAY)) {
             Ok(()) => {
                 info!("Display refreshed");
                 Some(board)
