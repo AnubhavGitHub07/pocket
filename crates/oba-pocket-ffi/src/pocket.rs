@@ -36,7 +36,7 @@ use oba_pocket_core::arrivals::Query;
 use oba_pocket_core::{Index, Realtime, StopFilter};
 use oba_pocket_db::{Bounds, FeedDb, StopLabel};
 
-use crate::config::{State, is_db_file};
+use crate::config::{NoState, State, is_db_file};
 use crate::net::{self, Source, Validators};
 use crate::secret::SecretStore;
 use crate::view::{ArrivalItem, StopArrivals, StopList, StopSummary};
@@ -94,6 +94,32 @@ pub enum SetupProgress {
     RealtimeChecked { status: RealtimeStatus },
 }
 
+/// Whether the app is set up, as [`Pocket::setup_state`] says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SetupState {
+    /// Set up: the map and arrivals are ready.
+    Ready,
+    /// Never set up, or started over.
+    NotSetUp,
+    /// Set up, but the links or the schedule can't be read yet (the phone
+    /// not yet unlocked since a restart): try again soon.
+    Unreadable,
+    /// The links and the schedule don't match (a schedule from an older
+    /// version, or a crash between saving the two): not set up until the
+    /// app sets up again.
+    Mismatched,
+}
+
+impl From<NoState> for SetupState {
+    fn from(why: NoState) -> Self {
+        match why {
+            NoState::Missing => SetupState::NotSetUp,
+            NoState::Unreadable => SetupState::Unreadable,
+            NoState::Mismatched => SetupState::Mismatched,
+        }
+    }
+}
+
 /// Settings' feed status.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FeedStatus {
@@ -142,6 +168,9 @@ pub struct Pocket {
     writable: bool,
     db: Mutex<Option<FeedDb>>,
     state: Mutex<Option<State>>,
+    /// The links' file (`state.json`), as last found not to match its
+    /// schedule. Locked after `db` and `state`.
+    mismatched: Mutex<Option<Vec<u8>>>,
     /// Held for the whole of `setup` and `reset`: one at a time.
     setup_lock: Mutex<()>,
     /// Counts calls to `cancel_setup`: a setup stops once it changes from
@@ -243,7 +272,12 @@ impl Pocket {
 
     /// True once setup has succeeded: the map and arrivals are ready.
     pub fn is_set_up(&self) -> bool {
-        self.with_db(|_| Ok(())).is_ok()
+        self.setup_state() == SetupState::Ready
+    }
+
+    /// Whether setup has succeeded, and if not, whether that may pass.
+    pub fn setup_state(&self) -> SetupState {
+        self.open_if_closed(&mut lock(&self.db))
     }
 
     /// The feed links last set up, even if the schedule must be built again
@@ -727,13 +761,14 @@ impl Pocket {
         {
             let _ = state.save(&shared, secrets.as_deref());
         }
-        let db = state.as_ref().and_then(|s| open_db(&shared, s));
+        let db = state.as_ref().and_then(|s| open_db(&shared, s).ok());
         Arc::new(Pocket {
             work,
             shared,
             writable,
             db: Mutex::new(db),
             state: Mutex::new(state),
+            mismatched: Mutex::default(),
             setup_lock: Mutex::new(()),
             cancels: AtomicU64::new(0),
             realtime: Mutex::default(),
@@ -759,23 +794,49 @@ impl Pocket {
         f: impl FnOnce(&FeedDb) -> Result<T, PocketError>,
     ) -> Result<T, PocketError> {
         let mut db = lock(&self.db);
+        self.open_if_closed(&mut db);
+        f(db.as_ref().ok_or(PocketError::NotSetUp)?)
+    }
+
+    /// Opens the database into `db` (locked by the caller) if it isn't
+    /// open, and says whether it is.
+    fn open_if_closed(&self, db: &mut Option<FeedDb>) -> SetupState {
         if db.is_none() {
-            // Opening may have failed at launch for a passing reason (the
-            // phone not yet unlocked since a restart, with the files
-            // protected): try again rather than stay not set up until the
-            // next launch. The links' file is protected the same way.
-            let mut state = lock(&self.state);
-            self.reload_state(&mut state);
-            *db = state.as_ref().and_then(|s| open_db(&self.shared, s));
-            // A reader may have read the links and the database either side
-            // of the app's setup replacing them, so they don't match: read
-            // the links again (setup saves them right after the database).
-            if db.is_none() && !self.writable && state.is_some() {
-                *state = State::load(&self.shared, self.secrets.as_deref());
-                *db = state.as_ref().and_then(|s| open_db(&self.shared, s));
+            match self.open_saved() {
+                Ok(opened) => *db = Some(opened),
+                Err(why) => return why,
             }
         }
-        f(db.as_ref().ok_or(PocketError::NotSetUp)?)
+        SetupState::Ready
+    }
+
+    /// The database the saved links name, read from disk again, or why it
+    /// can't be opened. Opening may have failed at launch for a passing
+    /// reason (the phone not yet unlocked since a restart, with the files
+    /// protected): try again rather than stay not set up until the next
+    /// launch. And a reader may have read the links and the database either
+    /// side of the app's setup replacing them (setup saves the links right
+    /// after the database). Links that don't match their schedule are
+    /// remembered, not opened again, until they change.
+    fn open_saved(&self) -> Result<FeedDb, SetupState> {
+        let mut state = lock(&self.state);
+        let mut mismatched = lock(&self.mismatched);
+        // Links that no longer load mustn't stay in use from before.
+        let text = State::read(&self.shared).map_err(|why| {
+            *state = None;
+            SetupState::from(why)
+        })?;
+        if mismatched.as_ref() == Some(&text) {
+            return Err(SetupState::Mismatched);
+        }
+        *state = None;
+        let saved = State::parse(&text, self.secrets.as_deref()).map_err(SetupState::from)?;
+        let opened = open_db(&self.shared, &saved);
+        *state = Some(saved);
+        if let Err(SetupState::Mismatched) = opened {
+            *mismatched = Some(text);
+        }
+        opened
     }
 
     /// What identifies the schedule last downloaded from `link`, with that
@@ -891,17 +952,27 @@ impl Pocket {
     }
 }
 
-/// The database in `dir`, if it's one this version reads and the schedule
-/// `state`'s links were saved with. A database from an older app version
-/// can't be read, and one left by a setup that failed after its import
-/// doesn't match the links: either way, set up again.
-fn open_db(dir: &std::path::Path, state: &State) -> Option<FeedDb> {
-    FeedDb::open(&dir.join(state.db_file()?)).ok().filter(|db| {
-        state
-            .source_hash
-            .as_ref()
-            .is_none_or(|hash| *hash == db.meta().source_hash)
-    })
+/// The database in `dir` that `state` names, if it's one this version reads
+/// and the schedule the links were saved with, or why not. A database from
+/// an older app version can't be read, and one left by a setup that failed
+/// after its import doesn't match the links: either way, set up again.
+fn open_db(dir: &std::path::Path, state: &State) -> Result<FeedDb, SetupState> {
+    let name = state.db_file().ok_or(SetupState::Mismatched)?;
+    let db = FeedDb::open(&dir.join(name)).map_err(|e| match e {
+        // One from an older version, which reads it differently.
+        oba_pocket_db::Error::NotAFeedDb => SetupState::Mismatched,
+        // Protected (or not there): it may be readable later.
+        _ => SetupState::Unreadable,
+    })?;
+    let matches = state
+        .source_hash
+        .as_ref()
+        .is_none_or(|hash| *hash == db.meta().source_hash);
+    if matches {
+        Ok(db)
+    } else {
+        Err(SetupState::Mismatched)
+    }
 }
 
 /// Which schedule databases [`leftovers`] leaves alone.

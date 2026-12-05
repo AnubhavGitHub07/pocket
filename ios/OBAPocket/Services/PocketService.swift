@@ -15,7 +15,7 @@ struct Bounds: Equatable, Sendable {
 /// Every method may block on disk or network, so they're all `async`:
 /// callers on the main actor stay responsive.
 protocol PocketService: Sendable {
-    func isSetUp() async -> Bool
+    func setupState() async -> SetupState
     func savedConfig() async -> FeedConfig?
     /// Sets up (or updates) `config`'s agency. `onProgress` is called in
     /// order, from a background thread.
@@ -34,6 +34,11 @@ protocol PocketService: Sendable {
     func arrivals(stopID: String, now: Date, windowMinutes: UInt32) async throws -> StopArrivals
     func arrivals(stopIDs: [String], now: Date, windowMinutes: UInt32) async throws -> [StopArrivals]
     func reset() async throws
+}
+
+extension PocketService {
+    /// The map and arrivals are ready.
+    func isSetUp() async -> Bool { await setupState() == .ready }
 }
 
 /// `PocketService` backed by the Rust core. Each call runs off the main
@@ -60,7 +65,7 @@ final class LivePocketService: PocketService {
         pocket = try Pocket.reader(sharedDir: shared.path(percentEncoded: false), secrets: Self.keychain)
     }
 
-    @concurrent func isSetUp() async -> Bool { pocket.isSetUp() }
+    @concurrent func setupState() async -> SetupState { pocket.setupState() }
 
     @concurrent func savedConfig() async -> FeedConfig? { pocket.savedConfig() }
 

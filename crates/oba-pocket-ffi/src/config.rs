@@ -121,6 +121,18 @@ pub struct State {
     pub db_file: Option<String>,
 }
 
+/// Why there are no saved links to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoState {
+    /// None saved: never set up, or started over.
+    Missing,
+    /// Saved, but they (or their keys) can't be read yet.
+    Unreadable,
+    /// Saved, but not usable (unparseable, or their keys are for other
+    /// links): set up again.
+    Mismatched,
+}
+
 /// The schedule database's name before each setup got its own.
 pub const LEGACY_DB_FILE: &str = "feed.sqlite";
 
@@ -150,28 +162,47 @@ impl State {
     }
 
     /// The saved state, with its headers' values from `secrets`, or `None`
-    /// if there is none, or it's unreadable (which means setting up again),
-    /// or `secrets` can't be read (try again later: a locked phone's
-    /// Keychain can't be).
+    /// if there is none or it can't be read ([`read`](Self::read) says why).
     pub fn load(dir: &Path, secrets: Option<&dyn SecretStore>) -> Option<State> {
-        let text = std::fs::read(Self::path(dir)).ok()?;
-        let mut state: State = serde_json::from_slice(&text).ok()?;
+        Self::parse(&std::fs::read(Self::path(dir)).ok()?, secrets).ok()
+    }
+
+    /// The saved links' file as it is, or why there isn't one to read.
+    pub fn read(dir: &Path) -> Result<Vec<u8>, NoState> {
+        std::fs::read(Self::path(dir)).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => NoState::Missing,
+            // Protected until the phone is first unlocked, say.
+            _ => NoState::Unreadable,
+        })
+    }
+
+    /// The state in `text` (`state.json`'s bytes), with its headers'
+    /// values from `secrets`.
+    pub fn parse(text: &[u8], secrets: Option<&dyn SecretStore>) -> Result<State, NoState> {
+        let mut state: State = serde_json::from_slice(text).map_err(|_| NoState::Mismatched)?;
         if state.secret_headers {
-            let saved = secrets?.get(HEADER_VALUES.into()).ok()??;
-            let saved: SavedValues = serde_json::from_str(&saved).ok()?;
+            // A locked phone's Keychain can't be read: try again later. With
+            // no store at all, the keys never can be.
+            let saved = secrets
+                .ok_or(NoState::Mismatched)?
+                .get(HEADER_VALUES.into())
+                .map_err(|_| NoState::Unreadable)?
+                .ok_or(NoState::Mismatched)?;
+            let saved: SavedValues =
+                serde_json::from_str(&saved).map_err(|_| NoState::Mismatched)?;
             // Values saved for other links (a crash, or a widget reading,
             // between a save's two writes) aren't these links' keys.
             if Some(saved.owner) != state.owner()
                 || saved.values.len() != state.config.headers.len()
             {
-                return None;
+                return Err(NoState::Mismatched);
             }
             let values = saved.values;
             for (header, value) in state.config.headers.iter_mut().zip(values) {
                 header.value = value;
             }
         }
-        Some(state)
+        Ok(state)
     }
 
     /// Removes the headers' values from `secrets`, as starting over does.

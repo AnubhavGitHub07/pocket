@@ -8,6 +8,9 @@ enum StopWidgetContent: Equatable, Sendable {
     /// No agency set up yet (or not moved where the widget can read it:
     /// after an upgrade, the app moves it on its first launch).
     case notSetUp
+    /// Set up, but the schedule can't be read yet (the phone not yet
+    /// unlocked since a restart): soon it can.
+    case unreadable
     /// "Save a stop in OBA Pocket to see it here".
     case noSavedStops
     /// The stop's times couldn't be read.
@@ -20,14 +23,14 @@ enum StopWidgetContent: Equatable, Sendable {
         switch self {
         case let .board(board): PocketLink.stop(board.stopID)
         case let .unavailable(stopID): PocketLink.stop(stopID)
-        case .notSetUp, .noSavedStops: nil
+        case .notSetUp, .unreadable, .noSavedStops: nil
         }
     }
 
     /// What the widget says when it has no board to show.
     func message(locale: Locale = .current) -> String {
         switch self {
-        case .notSetUp:
+        case .notSetUp, .unreadable:
             // Not "set up your city": after an upgrade the rider may be set
             // up already, which the widget can't see until the app opens.
             locale.text(Words("Open OBA Pocket to show your stops here", comment: "Widget, before the app has set up an agency (or, after an update, before the app has been opened). Keep “OBA Pocket” (the app’s name) as is."))
@@ -103,7 +106,14 @@ struct StopWidgetTimeline: Sendable {
         func only(_ content: StopWidgetContent) -> [StopWidgetEntry] {
             [StopWidgetEntry(date: now, content: content)]
         }
-        guard let service, await service.isSetUp() else { return only(.notSetUp) }
+        guard let service else { return only(.notSetUp) }
+        switch await service.setupState() {
+        case .ready: break
+        case .unreadable: return only(.unreadable)
+        // Links that don't match the schedule wait for the app to set up
+        // again, as a new install waits for it to set up.
+        case .notSetUp, .mismatched: return only(.notSetUp)
+        }
         guard let stopID = chosen.flatMap({ savedStopIDs.contains($0) ? $0 : nil }) ?? savedStopIDs.first else {
             return only(.noSavedStops)
         }
@@ -127,15 +137,11 @@ extension StopWidgetTimeline {
     /// When to make the next timeline after `entries`. A minute's entries
     /// run out after half an hour; a problem may pass sooner. The app
     /// reloads the widget whenever its data changes.
-    /// `hasSavedLinks`: the app saved its links, readable or not.
-    static func refresh(after entries: [StopWidgetEntry], hasSavedLinks: Bool, now: Date = .now) -> Date {
+    static func refresh(after entries: [StopWidgetEntry], now: Date = .now) -> Date {
         let last = entries.last?.date ?? now
         return switch entries.first?.content {
         case .board: last.addingTimeInterval(60)
-        case .unavailable: last.addingTimeInterval(5 * 60)
-        // Set up, but the files couldn't be read (the phone not yet unlocked
-        // since a restart): try again soon rather than say "set up".
-        case .notSetUp where hasSavedLinks: last.addingTimeInterval(5 * 60)
+        case .unavailable, .unreadable: last.addingTimeInterval(5 * 60)
         default: last.addingTimeInterval(30 * 60)
         }
     }

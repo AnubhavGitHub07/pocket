@@ -1418,6 +1418,12 @@ mod tests {
             .execute_batch("CREATE TABLE t (x)")
             .unwrap();
         assert!(matches!(FeedDb::open(&path), Err(Error::NotAFeedDb)));
-        assert!(FeedDb::open(&dir.path().join("missing.sqlite")).is_err());
+        let junk = dir.path().join("junk.sqlite");
+        std::fs::write(&junk, vec![b'x'; 4096]).unwrap();
+        assert!(matches!(FeedDb::open(&junk), Err(Error::NotAFeedDb)));
+        assert!(matches!(
+            FeedDb::open(&dir.path().join("missing.sqlite")),
+            Err(Error::Sqlite(_))
+        ));
     }
 }

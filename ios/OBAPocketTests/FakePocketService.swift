@@ -7,6 +7,8 @@ import Synchronization
 final class FakePocketService: PocketService {
     struct State {
         var setUp = false
+        /// What `setupState` says while not `setUp`.
+        var whyNotSetUp: SetupState = .notSetUp
         var savedConfig: FeedConfig?
         var feedStatus = FakePocketService.status()
         var region: MapRegion? = MapRegion(centerLat: 47.6097, centerLon: -122.3378, latSpan: 0.02, lonSpan: 0.02)
@@ -62,7 +64,7 @@ final class FakePocketService: PocketService {
         if let failure = state.withLock({ $0.failure }) { throw failure }
     }
 
-    func isSetUp() async -> Bool { state.withLock { $0.setUp } }
+    func setupState() async -> SetupState { state.withLock { $0.setUp ? .ready : $0.whyNotSetUp } }
 
     func savedConfig() async -> FeedConfig? { state.withLock { $0.savedConfig } }
 

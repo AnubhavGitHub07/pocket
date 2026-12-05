@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::config::{LEGACY_DB_FILE, is_db_file};
+use crate::secret::MemStore;
 use crate::testutil::{MONDAY_2PM, Reply, Server, gtfs_zip, gtfs_zip_file, trip_updates};
 use crate::{ArrivalStatus, Header, RealtimeProblem};
 
@@ -816,6 +817,56 @@ fn a_reader_catches_up_with_links_saved_after_the_schedule() {
     assert!(!widget.is_set_up());
     std::fs::write(State::path(&shared), links).unwrap();
     assert!(widget.is_set_up());
+}
+
+#[test]
+fn a_reader_tells_links_it_cant_read_yet_from_ones_that_dont_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    assert_eq!(reader(&dir).setup_state(), SetupState::NotSetUp);
+    let (_server, config) = feed_server();
+    let secrets = Arc::new(MemStore::default());
+    Pocket::with_directories(
+        dir.path().join("work").to_str().unwrap().into(),
+        shared.to_str().unwrap().into(),
+        Some(secrets.clone()),
+    )
+    .unwrap()
+    .setup(config, quiet())
+    .unwrap();
+    let widget = || Pocket::reader(shared.to_str().unwrap().into(), Some(secrets.clone())).unwrap();
+    assert_eq!(widget().setup_state(), SetupState::Ready);
+
+    // The phone not yet unlocked since a restart: the key can't be read
+    // yet, so try again soon.
+    secrets.locked.store(true, Ordering::Relaxed);
+    let locked = widget();
+    assert_eq!(locked.setup_state(), SetupState::Unreadable);
+    secrets.locked.store(false, Ordering::Relaxed);
+    assert_eq!(locked.setup_state(), SetupState::Ready);
+
+    // Links for another schedule (one from an older version, or a crash
+    // between saving the two): not set up until the app sets up again.
+    let saved = State::load(&shared, Some(&*secrets)).unwrap();
+    let mut other = saved.clone();
+    other.source_hash = Some("another schedule".into());
+    other.save(&shared, Some(&*secrets)).unwrap();
+    assert_eq!(widget().setup_state(), SetupState::Mismatched);
+
+    // A schedule from an older version that isn't one this version reads.
+    saved.save(&shared, Some(&*secrets)).unwrap();
+    let links = std::fs::read(State::path(&shared)).unwrap();
+    let db = installed_db(&shared);
+    let schedule = std::fs::read(&db).unwrap();
+    std::fs::write(&db, b"not a schedule").unwrap();
+    let stale = widget();
+    assert_eq!(stale.setup_state(), SetupState::Mismatched);
+    // Remembered, not opened again on every call, until the links change.
+    std::fs::write(&db, &schedule).unwrap();
+    assert_eq!(stale.setup_state(), SetupState::Mismatched);
+    assert!(!stale.is_set_up());
+    std::fs::write(State::path(&shared), [&links[..], b"\n"].concat()).unwrap();
+    assert_eq!(stale.setup_state(), SetupState::Ready);
 }
 
 #[test]

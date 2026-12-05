@@ -30,7 +30,7 @@ pub use config::{
     FeedConfig, Header, RealtimeCheck, RealtimeProblem, RealtimeStatus, seattle_preset,
 };
 pub use error::{PocketError, realtime_problem_message, rider_message};
-pub use pocket::{FeedStatus, MapRegion, Pocket, SetupListener, SetupProgress};
+pub use pocket::{FeedStatus, MapRegion, Pocket, SetupListener, SetupProgress, SetupState};
 pub use secret::{SecretError, SecretStore};
 pub use transport::{HttpRequest, HttpResponse, HttpTransport, TransportError, set_http_transport};
 pub use view::{

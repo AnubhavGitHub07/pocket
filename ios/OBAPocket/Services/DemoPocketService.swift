@@ -74,7 +74,7 @@ final class DemoPocketService: PocketService {
         )
     }
 
-    func isSetUp() async -> Bool { state.withLock { $0.setUp } }
+    func setupState() async -> SetupState { state.withLock { $0.setUp ? .ready : .notSetUp } }
 
     func savedConfig() async -> FeedConfig? { state.withLock { $0.setUp } ? seattlePreset() : nil }
 

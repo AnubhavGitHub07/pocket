@@ -28,14 +28,31 @@ struct StopWidgetTimelineTests {
         #expect(rows.last?.minutes == "20 min")
     }
 
-    @Test func triesAgainSoonWhenTheSavedSchedulesCantBeReadYet() {
+    @Test func triesAgainSoonWhenTheSavedSchedulesCantBeReadYet() async {
         // Before the first unlock after a restart, the files are there but
         // can't be opened: "open the app" mustn't stay for half an hour.
-        let notSetUp = [StopWidgetEntry(date: now, content: .notSetUp)]
-        #expect(StopWidgetTimeline.refresh(after: notSetUp, hasSavedLinks: true) == now.addingTimeInterval(5 * 60))
-        #expect(StopWidgetTimeline.refresh(after: notSetUp, hasSavedLinks: false) == now.addingTimeInterval(30 * 60))
+        service.state.withLock {
+            $0.setUp = false
+            $0.whyNotSetUp = .unreadable
+        }
+        let unreadable = await timeline().entries(stopID: nil, now: now)
+        #expect(unreadable.map(\.content) == [.unreadable])
+        #expect(StopWidgetTimeline.refresh(after: unreadable) == now.addingTimeInterval(5 * 60))
+        #expect(StopWidgetContent.unreadable.message(locale: us) == StopWidgetContent.notSetUp.message(locale: us))
         let unavailable = [StopWidgetEntry(date: now, content: .unavailable(stopID: "431"))]
-        #expect(StopWidgetTimeline.refresh(after: unavailable, hasSavedLinks: true) == now.addingTimeInterval(5 * 60))
+        #expect(StopWidgetTimeline.refresh(after: unavailable) == now.addingTimeInterval(5 * 60))
+    }
+
+    @Test func linksThatDontMatchTheScheduleWaitForTheApp() async {
+        // Not a passing problem: retrying every few minutes changes nothing
+        // until the app sets up again (and reloads the widget).
+        service.state.withLock {
+            $0.setUp = false
+            $0.whyNotSetUp = .mismatched
+        }
+        let entries = await timeline().entries(stopID: nil, now: now)
+        #expect(entries.map(\.content) == [.notSetUp])
+        #expect(StopWidgetTimeline.refresh(after: entries) == now.addingTimeInterval(30 * 60))
     }
 
     @Test func beforeSetUpItAsksForTheAppWithoutAssumingANewRider() {
