@@ -60,6 +60,39 @@ struct AppModelWidgetTests {
         #expect(reloads.count == 1)
     }
 
+    @Test func aStartOverThatFailsBeforeDeletingAnythingStaysPut() async {
+        service.state.withLock { $0.setUp = true }
+        saved.toggle("431")
+        let app = app()
+        await app.start()
+        let before = reloads.count
+        service.state.withLock { $0.failure = .Storage(detail: "disk full") }
+        await app.changeAgency()
+        #expect(app.screen == .map)
+        #expect(app.problem == "Couldn’t save to this device: disk full.")
+        #expect(saved.ids == ["431"])
+        #expect(reloads.count == before + 1)
+    }
+
+    @Test func aStartOverThatFailsPartwayStillStartsOver() async {
+        // Some files gone, so not set up any more: the map can't work, so
+        // finish starting over rather than stay on it.
+        service.state.withLock { $0.setUp = true }
+        saved.toggle("431")
+        let app = app()
+        await app.start()
+        service.state.withLock {
+            $0.failure = .Storage(detail: "couldn't delete")
+            $0.setUp = false
+        }
+        let before = reloads.count
+        await app.changeAgency()
+        #expect(app.screen == .welcome)
+        #expect(app.map == nil)
+        #expect(saved.ids.isEmpty)
+        #expect(reloads.count > before)
+    }
+
     @Test func undoingASetupThatFinishedDespiteCancelReloadsTheWidget() async {
         let app = app()
         await app.start()

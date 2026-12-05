@@ -285,6 +285,51 @@ class AppModelTest {
         assertEquals(Screen.Map, stuck.state.value.screen)
     }
 
+    @Test fun aFailedChangeAgencyRedrawsTheWidgetAndStaysWhileSetUp() = runTest {
+        service.isSetUp = true
+        saved.toggle("431")
+        var changes = 0
+        val failing = object : org.onebusaway.pocket.service.PocketService by service {
+            override suspend fun reset() = throw PocketException.Storage("disk full")
+        }
+        val app = AppModel(
+            failing, saved, XmlStrings, RiderFormats.US, modelScope(),
+            now = { eveningInstant }, onScheduleChanged = { changes += 1 },
+        )
+        app.start()
+        val before = changes
+        app.changeAgency()
+        assertEquals(Screen.Map, app.state.value.screen)
+        assertEquals(listOf("431"), saved.ids.value)
+        assertEquals(before + 1, changes)
+    }
+
+    @Test fun aChangeAgencyThatFailsPartwayStillStartsOver() = runTest {
+        // Some files gone, so not set up any more: the map can't work, so
+        // finish starting over rather than stay on it.
+        service.isSetUp = true
+        saved.toggle("431")
+        val failing = object : org.onebusaway.pocket.service.PocketService by service {
+            override suspend fun reset() {
+                service.isSetUp = false
+                throw PocketException.Storage("couldn't delete")
+            }
+        }
+        var changes = 0
+        val app = AppModel(
+            failing, saved, XmlStrings, RiderFormats.US, modelScope(),
+            now = { eveningInstant }, onScheduleChanged = { changes += 1 },
+        )
+        app.start()
+        val before = changes
+        app.changeAgency()
+        assertTrue(changes > before)
+        assertEquals(Screen.Welcome, app.state.value.screen)
+        assertNull(app.state.value.map)
+        assertTrue(saved.ids.value.isEmpty())
+        assertNull(app.state.value.problem)
+    }
+
     @Test fun wantMoreKnowsWhenTheAgencyIsSeattle() = runTest {
         service.isSetUp = true
         service.feedStatus = service.feedStatus.copy(config = FeedConfig("https://gtfs.example.org/feed.zip", null, emptyList()))

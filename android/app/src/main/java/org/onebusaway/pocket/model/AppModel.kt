@@ -321,8 +321,15 @@ class AppModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(problem = riderMessage(e, strings)) }
-                return
+                // Failed before anything was gone: still set up, so say why
+                // and stay. Failed partway: the map can't work without its
+                // files, so finish starting over (setup clears what's left).
+                if (service.isSetUp()) {
+                    // Its files may have changed even so.
+                    onScheduleChanged()
+                    _state.update { it.copy(problem = riderMessage(e, strings)) }
+                    return
+                }
             }
             savedStops.removeAll()
             // Starting over: the next agency opens on its whole area.

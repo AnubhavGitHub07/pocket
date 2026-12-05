@@ -313,10 +313,17 @@ final class AppModel {
         do {
             try await service.reset()
         } catch {
-            let message = riderMessage(for: error, locale: locale)
-            problem = message
-            problemAnnouncement = Announcement(message, priority: .high)
-            return
+            // Failed before anything was gone: still set up, so say why
+            // and stay. Failed partway: the map can't work without its
+            // files, so finish starting over (setup clears what's left).
+            if await service.isSetUp() {
+                // Its files may have changed even so.
+                reloadWidgets()
+                let message = riderMessage(for: error, locale: locale)
+                problem = message
+                problemAnnouncement = Announcement(message, priority: .high)
+                return
+            }
         }
         savedStops.removeAll()
         // Starting over: the next agency opens on its whole area.
