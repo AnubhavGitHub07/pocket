@@ -557,7 +557,9 @@ fn import_stops<R: Read + Seek>(
 }
 
 /// A stop's place in the stable sample of a crowded area: a hash of its ID,
-/// so stops are spread evenly, and the same ones are kept every time.
+/// so the same ones are kept every time. FNV mixes similar IDs poorly
+/// (consecutive IDs sort together), so map viewports also spread the
+/// sample by area (see `FeedDb::stops_in_bounds`).
 fn sample_key(stop_id: &str) -> i64 {
     fnv(FNV_INIT, stop_id.as_bytes()) as i64
 }
