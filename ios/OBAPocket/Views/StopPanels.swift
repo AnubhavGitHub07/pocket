@@ -138,7 +138,7 @@ private struct BoardCard: View {
                     Spacer()
                     Image(systemName: "chevron.forward")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.secondaryText)
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
