@@ -133,6 +133,9 @@ class FakePocketService(stops: List<StopSummary> = emptyList(), setUp: Boolean =
     var resets = 0
     var failure: Exception? = null
 
+    /** Stops whose times fail to load (asked for with others, they fail the lot). */
+    val failingStops = mutableSetOf<String>()
+
     /** What `setup` does; by default, reports a normal setup and succeeds. */
     var setupScript: suspend (FeedConfig, (SetupProgress) -> Unit) -> FeedStatus = { _, report ->
         report(SetupProgress.Downloading(0uL, 10_800_000uL))
@@ -203,6 +206,7 @@ class FakePocketService(stops: List<StopSummary> = emptyList(), setUp: Boolean =
     override suspend fun arrivals(stopIds: List<String>, now: Instant, windowMinutes: UInt): List<StopArrivals> {
         failIfAsked()
         multiArrivalCalls += stopIds
+        if (stopIds.any { it in failingStops }) throw org.onebusaway.pocket.core.PocketException.Storage("disk full")
         return stopIds.mapNotNull { id ->
             val stop = stops.firstOrNull { it.id == id } ?: return@mapNotNull null
             StopArrivals(id, stop.name, stop.code, stop.direction, arrivals[id].orEmpty(), realtime)

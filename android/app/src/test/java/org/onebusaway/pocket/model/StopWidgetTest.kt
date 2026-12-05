@@ -51,6 +51,36 @@ class StopWidgetTest {
         assertEquals("obapocket://stop?id=431", content.link)
     }
 
+    @Test fun byDefaultASavedStopThatLeftTheScheduleGivesWayToTheNext() = runTest {
+        val service = FakePocketService(listOf(pike, fourth), setUp = true)
+        val content = timeline(service, listOf("999", "1108", "431")).content(null, now) as StopWidgetContent.Board
+        assertEquals("1108", content.board.stopId)
+        // The rest asked for only once the first proved gone.
+        assertEquals(listOf(listOf("999"), listOf("1108", "431")), service.multiArrivalCalls)
+        service.multiArrivalCalls.clear()
+        timeline(service, listOf("1108", "431")).content(null, now)
+        assertEquals(listOf(listOf("1108")), service.multiArrivalCalls)
+    }
+
+    @Test fun aFailureAfterTheFirstSavedStopProvedGoneIsAboutTheNext() = runTest {
+        val service = FakePocketService(listOf(pike, fourth), setUp = true)
+        service.failingStops += "1108"
+        val content = timeline(service, listOf("999", "1108", "431")).content(null, now)
+        assertEquals(StopWidgetContent.Unavailable("1108"), content)
+        assertEquals("obapocket://stop?id=1108", content.link)
+    }
+
+    @Test fun aChosenStopThatLeftTheScheduleSaysSo() = runTest {
+        // Gone for good, not a passing problem. A tap opens the app, not
+        // a stop the map can't show.
+        val service = FakePocketService(listOf(pike), setUp = true)
+        val content = timeline(service, listOf("431", "999")).content("999", now)
+        assertEquals(StopWidgetContent.Gone("999"), content)
+        assertNull(content.link)
+        // Every saved stop gone: the first of them.
+        assertEquals(StopWidgetContent.Gone("998"), timeline(service, listOf("998", "999")).content(null, now))
+    }
+
     @Test fun boardHasLiveStatusTimeAndALink() = runTest {
         val service = FakePocketService(listOf(pike), setUp = true)
         service.arrivals["431"] = listOf(item(scheduled = EVENING + 240, predicted = EVENING + 240, minutes = 4, status = ArrivalStatus.OnTime))

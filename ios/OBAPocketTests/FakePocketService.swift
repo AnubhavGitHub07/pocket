@@ -25,6 +25,8 @@ final class FakePocketService: PocketService {
         var cancels = 0
         var resets = 0
         var failure: PocketError?
+        /// Stops whose times fail to load (asked for with others, they fail the lot).
+        var failingStops: Set<String> = []
     }
 
     let state = Mutex(State())
@@ -133,8 +135,9 @@ final class FakePocketService: PocketService {
 
     func arrivals(stopIDs: [String], now: Date, windowMinutes: UInt32) async throws -> [StopArrivals] {
         try failIfAsked()
-        return state.withLock { s in
+        return try state.withLock { s in
             s.multiArrivalCalls.append(stopIDs)
+            if stopIDs.contains(where: s.failingStops.contains) { throw PocketError.Offline(detail: "offline") }
             return stopIDs.compactMap { id in
                 guard let stop = s.stops.first(where: { $0.id == id }) else { return nil }
                 return StopArrivals(

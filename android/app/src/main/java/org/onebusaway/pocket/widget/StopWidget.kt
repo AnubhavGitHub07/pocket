@@ -172,6 +172,10 @@ fun StopWidgetView(content: StopWidgetContent) {
             StopWidgetContent.NotSetUp -> WidgetMessage(context.getString(R.string.widget_not_set_up))
             StopWidgetContent.NoSavedStops -> WidgetMessage(context.getString(R.string.widget_no_saved_stops))
             is StopWidgetContent.Unavailable -> WidgetMessage(context.getString(R.string.my_stops_failed))
+            is StopWidgetContent.Gone -> WidgetMessage(
+                context.getString(R.string.my_stops_gone),
+                title = context.getString(R.string.stop_number, content.stopId),
+            )
         }
     }
 }
@@ -311,7 +315,7 @@ private fun Minutes(row: ArrivalRow, numberSize: TextUnit, unitSize: TextUnit) {
 
 /** Why there are no buses to show, with the app's bus. */
 @Composable
-private fun WidgetMessage(text: String) {
+private fun WidgetMessage(text: String, title: String? = null) {
     Column(GlanceModifier.fillMaxSize()) {
         if (!isLargeText()) {
             Image(
@@ -321,6 +325,10 @@ private fun WidgetMessage(text: String) {
                 modifier = GlanceModifier.size(24.dp),
             )
             Spacer(GlanceModifier.height(6.dp))
+        }
+        if (title != null) {
+            Text(title, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = primary), maxLines = 1)
+            Spacer(GlanceModifier.height(4.dp))
         }
         Text(text, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = primary))
     }

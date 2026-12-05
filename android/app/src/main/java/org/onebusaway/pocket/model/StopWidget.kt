@@ -22,6 +22,9 @@ sealed interface StopWidgetContent {
     /** The stop's times couldn't be read. */
     data class Unavailable(val stopId: String) : StopWidgetContent
 
+    /** The stop isn't in the schedule any more (dropped by an update). */
+    data class Gone(val stopId: String) : StopWidgetContent
+
     /** A stop and its next buses (none soon, if `rows` is empty). */
     data class Board(val board: StopWidgetBoard) : StopWidgetContent
 
@@ -30,7 +33,9 @@ sealed interface StopWidgetContent {
         get() = when (this) {
             is Board -> PocketLink.stop(board.stopId)
             is Unavailable -> PocketLink.stop(stopId)
-            NotSetUp, NoSavedStops -> null
+            // Just the app: the map can't show a stop that's gone (My
+            // Stops lists it, with Unsave).
+            NotSetUp, NoSavedStops, is Gone -> null
         }
 }
 
@@ -67,14 +72,32 @@ class StopWidgetTimeline(
     private val formats: RiderFormats,
     private val deviceZone: ZoneId = ZoneId.systemDefault(),
 ) {
-    /** The chosen stop ([chosen]) while it's saved, else the first saved stop. */
+    /**
+     * The chosen stop ([chosen]) while it's saved, else the first saved stop
+     * still in the schedule (the rest asked for only if the first has left it).
+     */
     suspend fun content(chosen: String?, now: Instant): StopWidgetContent {
         val service = service ?: return StopWidgetContent.NotSetUp
         if (!safely { service.isSetUp() }.let { it == true }) return StopWidgetContent.NotSetUp
-        val stopId = chosen?.takeIf { it in savedStopIds } ?: savedStopIds.firstOrNull()
-            ?: return StopWidgetContent.NoSavedStops
-        val board = safely { service.arrivals(listOf(stopId), now, ArrivalWindow.MINUTES).firstOrNull() }
-            ?: return StopWidgetContent.Unavailable(stopId)
+        val stopIds = chosen?.takeIf { it in savedStopIds }?.let(::listOf) ?: savedStopIds
+        val first = stopIds.firstOrNull() ?: return StopWidgetContent.NoSavedStops
+        // Stops no longer in the schedule are left out.
+        suspend fun firstBoard(ids: List<String>) =
+            ids.takeIf { it.isNotEmpty() }?.let { service.arrivals(it, now, ArrivalWindow.MINUTES).firstOrNull() }
+        // The stop a failure is about: the first, or, once it's known to be
+        // gone, the next (a tap opens it; the map can't show a gone stop).
+        var asked = first
+        val board = try {
+            firstBoard(listOf(first)) ?: run {
+                asked = stopIds.getOrNull(1) ?: first
+                firstBoard(stopIds.drop(1))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return StopWidgetContent.Unavailable(asked)
+        } ?: return StopWidgetContent.Gone(first)
+        val stopId = board.stopId
         val status = safely { service.feedStatus() }
         val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
         return StopWidgetContent.Board(

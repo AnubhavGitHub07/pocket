@@ -15,6 +15,8 @@ enum StopWidgetContent: Equatable, Sendable {
     case noSavedStops
     /// The stop's times couldn't be read.
     case unavailable(stopID: String)
+    /// The stop isn't in the schedule any more (dropped by an update).
+    case gone(stopID: String)
     /// A stop and its next buses (none soon, if `rows` is empty).
     case board(StopWidgetBoard)
 
@@ -23,8 +25,15 @@ enum StopWidgetContent: Equatable, Sendable {
         switch self {
         case let .board(board): PocketLink.stop(board.stopID)
         case let .unavailable(stopID): PocketLink.stop(stopID)
-        case .notSetUp, .unreadable, .noSavedStops: nil
+        // Just the app: the map can't show a stop that's gone (My Stops
+        // lists it, with Unsave).
+        case .notSetUp, .unreadable, .noSavedStops, .gone: nil
         }
+    }
+
+    /// What the widget names above its `message`, if anything.
+    func messageTitle(locale: Locale = .current) -> String? {
+        if case let .gone(stopID) = self { stopNumber(stopID, locale: locale) } else { nil }
     }
 
     /// What the widget says when it has no board to show.
@@ -36,6 +45,8 @@ enum StopWidgetContent: Equatable, Sendable {
             locale.text(Words("Open OBA Pocket to show your stops here", comment: "Widget, before the app has set up an agency (or, after an update, before the app has been opened). Keep “OBA Pocket” (the app’s name) as is."))
         case .noSavedStops:
             locale.text(Words("Save a stop in OBA Pocket to see it here", comment: "Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is."))
+        case .gone:
+            locale.text(Words("No longer in this agency’s schedule", comment: "My Stops: a saved stop that isn’t in the agency’s latest schedule."))
         case .unavailable, .board:
             locale.text(Words("Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load."))
         }
@@ -101,7 +112,7 @@ struct StopWidgetTimeline: Sendable {
     var locale: Locale = .current
 
     /// The entries from `now`: the chosen stop (`stopID`) while it's saved,
-    /// else the first saved stop.
+    /// else the first saved stop still in the schedule.
     func entries(stopID chosen: String?, now: Date) async -> [StopWidgetEntry] {
         func only(_ content: StopWidgetContent) -> [StopWidgetEntry] {
             [StopWidgetEntry(date: now, content: content)]
@@ -114,11 +125,33 @@ struct StopWidgetTimeline: Sendable {
         // again, as a new install waits for it to set up.
         case .notSetUp, .mismatched: return only(.notSetUp)
         }
-        guard let stopID = chosen.flatMap({ savedStopIDs.contains($0) ? $0 : nil }) ?? savedStopIDs.first else {
-            return only(.noSavedStops)
+        // The chosen stop while it's saved; else the first saved stop still
+        // in the schedule (asked for only if the first has left it).
+        let stopIDs = chosen.flatMap { savedStopIDs.contains($0) ? [$0] : nil } ?? savedStopIDs
+        guard let first = stopIDs.first else { return only(.noSavedStops) }
+        // Stops no longer in the schedule are left out.
+        func firstBoard(_ ids: some Collection<String>) async throws -> StopArrivals? {
+            if ids.isEmpty { return nil }
+            return try await service.arrivals(stopIDs: Array(ids), now: now, windowMinutes: Self.windowMinutes).first
         }
-        guard let board = try? await service.arrivals(stopIDs: [stopID], now: now, windowMinutes: Self.windowMinutes).first
-        else { return only(.unavailable(stopID: stopID)) }
+        // The stop a failure is about: the first, or, once it's known to be
+        // gone, the next (a tap opens it; the map can't show a gone stop).
+        var asked = first
+        let board: StopArrivals
+        do {
+            let shown: StopArrivals?
+            if let board = try await firstBoard([first]) {
+                shown = board
+            } else {
+                asked = stopIDs.dropFirst().first ?? first
+                shown = try await firstBoard(stopIDs.dropFirst())
+            }
+            guard let shown else { return only(.gone(stopID: first)) }
+            board = shown
+        } catch {
+            return only(.unavailable(stopID: asked))
+        }
+        let stopID = board.stopId
 
         let formatter = ArrivalFormatter(status: try? await service.feedStatus(), locale: locale)
         let asOf = formatter.time(now.unixTime)

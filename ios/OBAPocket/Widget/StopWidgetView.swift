@@ -29,7 +29,9 @@ struct StopWidgetView: View {
         case (_, .accessoryInline):
             Text(message)
         default:
-            WidgetMessage(text: message, compact: family == .accessoryRectangular)
+            WidgetMessage(
+                title: entry.content.messageTitle(), text: message, compact: family == .accessoryRectangular
+            )
         }
     }
 
@@ -268,6 +270,8 @@ private struct InlineBoard: View {
 
 /// Why there are no buses to show, with the app's bus.
 private struct WidgetMessage: View {
+    /// Above the words ("Stop 431"), if anything.
+    let title: String?
     let text: String
     let compact: Bool
 
@@ -287,6 +291,12 @@ private struct WidgetMessage: View {
                     .font(.title2)
                     .foregroundStyle(Color(Palette.accent))
                     .accessibilityHidden(true)
+            }
+            if let title {
+                Text(title)
+                    .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
             if compact {
                 // The Lock Screen size is short: shrink rather than clip.

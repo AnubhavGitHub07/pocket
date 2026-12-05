@@ -143,9 +143,36 @@ struct StopWidgetTimelineTests {
         #expect(entries.map(\.content) == [.unavailable(stopID: "431")])
     }
 
-    @Test func dataUnavailableWhenTheStopLeftTheSchedule() async {
-        let entries = await timeline(saved: ["999"]).entries(stopID: nil, now: now)
-        #expect(entries.map(\.content) == [.unavailable(stopID: "999")])
+    @Test func byDefaultASavedStopThatLeftTheScheduleGivesWayToTheNext() async throws {
+        let entries = await timeline(saved: ["999", "1108", "431"]).entries(stopID: nil, now: now)
+        #expect(try board(entries.first).stopID == "1108")
+        // The rest asked for only once the first proved gone.
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["999"], ["1108", "431"]])
+        service.state.withLock { $0.multiArrivalCalls = [] }
+        _ = await timeline(saved: ["1108", "431"]).entries(stopID: nil, now: now)
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["1108"]])
+    }
+
+    @Test func aFailureAfterTheFirstSavedStopProvedGoneIsAboutTheNext() async {
+        service.state.withLock { $0.failingStops = ["1108"] }
+        let entries = await timeline(saved: ["999", "1108", "431"]).entries(stopID: nil, now: now)
+        #expect(entries.map(\.content) == [.unavailable(stopID: "1108")])
+    }
+
+    @Test func aChosenStopThatLeftTheScheduleSaysSoAndWaitsForTheApp() async {
+        // Gone for good, not a passing problem: said plainly, not retried
+        // every few minutes. A tap opens the app, not a stop the map can't show.
+        let entries = await timeline(saved: ["431", "999"]).entries(stopID: "999", now: now)
+        let gone = StopWidgetContent.gone(stopID: "999")
+        #expect(entries.map(\.content) == [gone])
+        #expect(StopWidgetTimeline.refresh(after: entries) == now.addingTimeInterval(30 * 60))
+        #expect(gone.url == nil)
+        #expect(gone.messageTitle(locale: us) == "Stop 999")
+        #expect(gone.message(locale: us) == "No longer in this agency’s schedule")
+        #expect(StopWidgetContent.notSetUp.messageTitle(locale: us) == nil)
+        // Every saved stop gone: the first of them, the same way.
+        let allGone = await timeline(saved: ["998", "999"]).entries(stopID: nil, now: now)
+        #expect(allGone.map(\.content) == [.gone(stopID: "998")])
     }
 
     @Test func tappingOpensTheStop() {
