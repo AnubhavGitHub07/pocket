@@ -18,6 +18,7 @@ final class FakePocketService: PocketService {
         var realtime: RealtimeStatus = .available
         var arrivalCalls: [String] = []
         var multiArrivalCalls: [[String]] = []
+        var stopLookups: [String] = []
         var setupConfigs: [FeedConfig] = []
         var cancels = 0
         var resets = 0
@@ -110,15 +111,19 @@ final class FakePocketService: PocketService {
     }
 
     func stop(id: String) async throws -> StopSummary? {
-        state.withLock { s in s.stops.first { $0.id == id } }
+        state.withLock { s in
+            s.stopLookups.append(id)
+            return s.stops.first { $0.id == id }
+        }
     }
 
     func arrivals(stopID: String, now: Date, windowMinutes: UInt32) async throws -> StopArrivals {
         try failIfAsked()
         return state.withLock { s in
             s.arrivalCalls.append(stopID)
+            let stop = s.stops.first { $0.id == stopID }
             return StopArrivals(
-                stopId: stopID, stopName: s.stops.first { $0.id == stopID }?.name ?? stopID,
+                stopId: stopID, stopName: stop?.name ?? stopID, stopCode: stop?.code, direction: stop?.direction,
                 arrivals: s.arrivals[stopID] ?? [], realtime: s.realtime
             )
         }
@@ -130,7 +135,10 @@ final class FakePocketService: PocketService {
             s.multiArrivalCalls.append(stopIDs)
             return stopIDs.compactMap { id in
                 guard let stop = s.stops.first(where: { $0.id == id }) else { return nil }
-                return StopArrivals(stopId: id, stopName: stop.name, arrivals: s.arrivals[id] ?? [], realtime: s.realtime)
+                return StopArrivals(
+                    stopId: id, stopName: stop.name, stopCode: stop.code, direction: stop.direction,
+                    arrivals: s.arrivals[id] ?? [], realtime: s.realtime
+                )
             }
         }
     }

@@ -139,7 +139,7 @@ final class DemoPocketService: PocketService {
             throw PocketError.UnknownStop(message: "Stop \(stopID) isn't in this agency's schedule.")
         }
         return StopArrivals(
-            stopId: stop.id, stopName: stop.name,
+            stopId: stop.id, stopName: stop.name, stopCode: stop.code, direction: stop.direction,
             arrivals: buses.enumerated().map { index, bus in Self.item(bus, index: index, now: now) },
             realtime: .available
         )

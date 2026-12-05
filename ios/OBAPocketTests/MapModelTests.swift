@@ -294,6 +294,68 @@ struct MapModelTests {
         #expect(!map.isSaved("1108"))
     }
 
+    @Test func myStopsGetsEachStopsNumberAndDirectionWithItsTimes() async {
+        saved.toggle("431")
+        let map = model()
+        await map.refreshBoard()
+        #expect(map.board.first?.subtitle == "Southbound · Stop 431")
+        #expect(service.state.withLock { $0.stopLookups }.isEmpty)
+    }
+
+    @Test func savingAStopFetchesOnlyItAndUnsavingFetchesNothing() async {
+        saved.toggle("431")
+        saved.toggle("575")
+        let map = model()
+        await map.refreshBoard()
+        service.state.withLock { $0.multiArrivalCalls = [] }
+        map.toggleSave(fourth.id)
+        await map.pendingBoard?.value
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["1108"]])
+        #expect(map.board.map(\.id) == ["431", "575", "1108"])
+        #expect(map.board.last?.subtitle == "Eastbound · Stop 1108")
+        map.toggleSave(pikeNorth.id)
+        await map.pendingBoard?.value
+        #expect(map.board.map(\.id) == ["431", "1108"])
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["1108"]])
+    }
+
+    @Test func unsavingTheLastStopSaysNoneSaved() async {
+        saved.toggle("431")
+        let map = model()
+        await map.refreshBoard()
+        map.toggleSave(pike.id)
+        #expect(map.board.isEmpty)
+        #expect(map.boardStatus == "None saved yet")
+    }
+
+    @Test func eachRefreshAsksOnceForMyStopsAndTheSelection() async {
+        saved.toggle("431")
+        service.state.withLock { $0.arrivals["1108"] = [item(minutes: 4)] }
+        let map = model()
+        map.select(fourth)
+        await map.pendingSelection?.value
+        service.state.withLock {
+            $0.arrivalCalls = []
+            $0.multiArrivalCalls = []
+        }
+        await map.refresh()
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["431", "1108"]])
+        #expect(service.state.withLock { $0.arrivalCalls }.isEmpty)
+        #expect(map.board.map(\.id) == ["431"])
+        #expect(map.selectedRows?.count == 1)
+    }
+
+    @Test func aSelectedStopTheBatchLeavesOutIsAskedForAlone() async {
+        // Gone from the schedule: asked alone, the core says why.
+        let map = model()
+        map.select(stop("gone", "Old Stop"))
+        await map.pendingSelection?.value
+        service.state.withLock { $0.arrivalCalls = [] }
+        await map.refresh()
+        #expect(service.state.withLock { $0.multiArrivalCalls }.last == ["gone"])
+        #expect(service.state.withLock { $0.arrivalCalls } == ["gone"])
+    }
+
     @Test func myStopsShowsTwoBusesEachOrFourExpanded() async {
         service.state.withLock {
             $0.arrivals["431"] = (0..<6).map { item(minutes: Int64($0 * 4)) }
@@ -369,8 +431,9 @@ struct MapModelTests {
         await map.pendingSelection?.value
         let before = service.state.withLock { $0.arrivalCalls.count }
         await map.autoRefresh()
-        #expect(service.state.withLock { $0.multiArrivalCalls.count } == 2)
-        #expect(service.state.withLock { $0.arrivalCalls.count } - before == 2)
+        // My Stops and the selection together, once a refresh.
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["431", "1108"], ["431", "1108"]])
+        #expect(service.state.withLock { $0.arrivalCalls.count } == before)
     }
 }
 

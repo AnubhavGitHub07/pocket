@@ -128,6 +128,11 @@ fn status(a: &Arrival<'_>) -> ArrivalStatus {
 pub struct StopArrivals {
     pub stop_id: String,
     pub stop_name: String,
+    /// GTFS `stop_code`, the number on the sign: with `direction`, what
+    /// shows under the name ("Southbound · Stop 431").
+    pub stop_code: Option<String>,
+    /// Which way buses go at the stop (`N`, `NE`, … `NW`), if known.
+    pub direction: Option<String>,
     /// Soonest first.
     pub arrivals: Vec<ArrivalItem>,
     /// Whether these times include real-time predictions. When it's

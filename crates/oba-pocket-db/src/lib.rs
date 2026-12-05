@@ -33,6 +33,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 pub use error::Error;
 pub use import::{ImportProgress, ImportStage, import};
 pub use location::{Bounds, LocationQuery, Stop, StopsForLocation};
+pub use source::StopLabel;
 
 /// Bumped whenever the tables change, so an old database is re-imported
 /// rather than misread.

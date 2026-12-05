@@ -73,12 +73,12 @@ final class MapModel {
     @ObservationIgnored private(set) var pendingViewport: Task<Void, Never>?
     @ObservationIgnored private(set) var pendingSearch: Task<Void, Never>?
     @ObservationIgnored private(set) var pendingSelection: Task<Void, Never>?
+    /// Adding a just-saved stop's card.
+    @ObservationIgnored private(set) var pendingBoard: Task<Void, Never>?
 
     @ObservationIgnored private let service: any PocketService
     @ObservationIgnored private let savedStops: SavedStops
     @ObservationIgnored private let formatter: ArrivalFormatter
-    /// Stop names and directions don't change between refreshes.
-    @ObservationIgnored private var knownStops: [String: StopSummary] = [:]
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var focusRequests = 0
@@ -87,6 +87,9 @@ final class MapModel {
     /// When the shown My Stops times were asked for: an older refresh that
     /// finishes late mustn't replace them.
     @ObservationIgnored private var boardAsOf = Date.distantPast
+    /// The last My Stops refresh failed ("Couldn’t get times"): the cards
+    /// still showing are stale, so a save reloads them all.
+    @ObservationIgnored private var boardFailed = false
     /// When the selected stop's shown times were asked for, likewise.
     @ObservationIgnored private var selectionAsOf = Date.distantPast
 
@@ -142,8 +145,6 @@ final class MapModel {
     /// Where the map starts (where it was left, if that's in the agency's
     /// area, else the whole area), and My Stops.
     func load() async {
-        // After Update Now, stop names and directions may have changed.
-        knownStops = [:]
         let agency = try? await service.mapRegion()
         initialPlace = leftAt.flatMap { last in
             agency?.contains(lat: last.lat, lon: last.lon) == true ? last : nil
@@ -284,30 +285,43 @@ final class MapModel {
         let asOf = now()
         do {
             let board = try await service.arrivals(stopID: stop.id, now: asOf, windowMinutes: ArrivalWindow.minutes)
-            // An older refresh (a tap racing the timer) mustn't replace newer times.
-            guard selected?.id == stop.id, asOf >= selectionAsOf else { return }
-            selectionAsOf = asOf
-            selectedRows = board.arrivals.map(formatter.row)
-            if let selectedFilter, !selectedRoutes.contains(selectedFilter) { self.selectedFilter = nil }
-            if case let .unavailable(message) = board.realtime {
-                selectedRealtimeNote = realtimeProblem(message, locale: locale)
-            } else {
-                selectedRealtimeNote = nil
-            }
-            selectionProblem = nil
+            show(board, forSelected: stop.id, asOf: asOf)
         } catch {
-            guard selected?.id == stop.id, asOf >= selectionAsOf else { return }
-            selectionProblem = riderMessage(for: error, locale: locale)
+            showSelectionProblem(error, forSelected: stop.id, asOf: asOf)
         }
+    }
+
+    /// Shows `board`'s times for the selected stop, `id`.
+    private func show(_ board: StopArrivals, forSelected id: String, asOf: Date) {
+        // An older refresh (a tap racing the timer) mustn't replace newer
+        // times, nor times for another stop.
+        guard selected?.id == id, asOf >= selectionAsOf else { return }
+        selectionAsOf = asOf
+        selectedRows = board.arrivals.map(formatter.row)
+        if let selectedFilter, !selectedRoutes.contains(selectedFilter) { self.selectedFilter = nil }
+        if case let .unavailable(message) = board.realtime {
+            selectedRealtimeNote = realtimeProblem(message, locale: locale)
+        } else {
+            selectedRealtimeNote = nil
+        }
+        selectionProblem = nil
+    }
+
+    private func showSelectionProblem(_ error: any Error, forSelected id: String, asOf: Date) {
+        guard selected?.id == id, asOf >= selectionAsOf else { return }
+        selectionProblem = riderMessage(for: error, locale: locale)
     }
 
     // MARK: My Stops
 
     func isSaved(_ id: String) -> Bool { savedStops.contains(id) }
 
+    /// Saves or unsaves `id`. Unsaving drops its card; saving fetches only
+    /// its times, not every saved stop's again.
     func toggleSave(_ id: String) {
         savedStops.toggle(id)
-        Task { await refreshBoard() }
+        guard savedStops.contains(id) else { return removeFromBoard(id) }
+        pendingBoard = Task { await addToBoard(id) }
     }
 
     /// Unsaves `id` (Remove, on a stop the schedule no longer has): its card
@@ -315,8 +329,28 @@ final class MapModel {
     func unsave(_ id: String) {
         guard savedStops.contains(id) else { return }
         savedStops.toggle(id)
+        removeFromBoard(id)
+    }
+
+    private func removeFromBoard(_ id: String) {
         board.removeAll { $0.id == id }
-        Task { await refreshBoard() }
+        if savedStops.ids.isEmpty { boardStatus = locale.text(Self.noneSaved) }
+    }
+
+    /// Adds the just-saved stop `id`'s card, in its place among the others.
+    private func addToBoard(_ id: String) async {
+        let others = savedStops.ids.filter { $0 != id }
+        // The others' times aren't showing (not loaded yet, or they failed):
+        // load them all, this one with them.
+        guard !others.isEmpty, !boardFailed, board.map(\.id) == others else { return await refreshBoard() }
+        let asOf = now()
+        guard let found = try? await service.arrivals(stopIDs: [id], now: asOf, windowMinutes: ArrivalWindow.minutes)
+        else { return await refreshBoard() }
+        // Unsaved again, or My Stops changed while loading (a refresh that
+        // started since includes it).
+        let ids = savedStops.ids
+        guard let place = ids.firstIndex(of: id), !boardFailed, board.map(\.id) == ids.filter({ $0 != id }) else { return }
+        board.insert(entry(id, found.first { $0.stopId == id }), at: place)
     }
 
     /// Two buses per stop, or four with the sheet expanded.
@@ -325,67 +359,92 @@ final class MapModel {
     }
 
     func refreshBoard() async {
+        await refreshBoard(alsoFetching: nil)
+    }
+
+    /// Refreshes My Stops, fetching `extra`'s times (the selected stop) in
+    /// the same call: every call to the core waits its turn. Returns what
+    /// came back and when it was asked, if anything was.
+    @discardableResult
+    private func refreshBoard(alsoFetching extra: String?) async -> (Result<[StopArrivals], any Error>, Date)? {
         let ids = savedStops.ids
-        guard !ids.isEmpty else {
+        if ids.isEmpty {
             board = []
             boardStatus = locale.text(Self.noneSaved)
-            return
         }
+        let asked = ids + [extra].compactMap { $0 }.filter { !ids.contains($0) }
+        guard !asked.isEmpty else { return nil }
         let asOf = now()
-        guard let boards = try? await service.arrivals(stopIDs: ids, now: asOf, windowMinutes: ArrivalWindow.minutes)
-        else {
+        let result: Result<[StopArrivals], any Error>
+        do {
+            result = .success(try await service.arrivals(stopIDs: asked, now: asOf, windowMinutes: ArrivalWindow.minutes))
+        } catch {
+            result = .failure(error)
+        }
+        if !ids.isEmpty { showBoard(result, for: ids, asOf: asOf) }
+        return (result, asOf)
+    }
+
+    private func showBoard(_ result: Result<[StopArrivals], any Error>, for ids: [String], asOf: Date) {
+        guard case let .success(boards) = result else {
             // Not "None saved yet": there are saved stops, their times failed.
             // Nor if a newer refresh already showed times.
             if savedStops.ids == ids, asOf >= boardAsOf {
+                boardFailed = true
                 boardStatus = locale.text(Words("Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load."))
                 // Don't keep showing a stop the rider just unsaved.
                 board.removeAll { !ids.contains($0.id) }
             }
             return
         }
-        // A saved stop the schedule no longer has gets no board: it stays
-        // listed, in the order saved, so the rider can remove it.
         let found = Dictionary(boards.map { ($0.stopId, $0) }, uniquingKeysWith: { first, _ in first })
-        var entries: [BoardStop] = []
-        for id in ids {
-            guard let arrivals = found[id] else {
-                entries.append(BoardStop(
-                    id: id, title: stopNumber(id, locale: locale),
-                    subtitle: locale.text(Words("No longer in this agency’s schedule", comment: "My Stops: a saved stop that isn’t in the agency’s latest schedule.")),
-                    rows: [], isGone: true
-                ))
-                continue
-            }
-            let summary = await summary(of: id)
-            entries.append(BoardStop(
-                id: id,
-                title: summary?.name ?? arrivals.stopName,
-                subtitle: summary.map { stopMeta($0, locale: locale) } ?? stopNumber(id, locale: locale),
-                rows: arrivals.arrivals.map(formatter.row)
-            ))
-        }
         // The list may have changed while loading.
         guard savedStops.ids == ids, asOf >= boardAsOf else { return }
         boardAsOf = asOf
-        board = entries
-        let live = boards.contains { $0.realtime == .available }
+        boardFailed = false
+        board = ids.map { entry($0, found[$0]) }
+        let live = ids.contains { found[$0]?.realtime == .available }
         let time = formatter.time(asOf.unixTime)
         boardStatus = live
             ? locale.text(Words("Live · \(time)", comment: "My Stops: times include real-time data, as of the time shown (8:52 PM)."))
             : locale.text(Words("Scheduled times · \(time)", comment: "My Stops: times are from the timetable only, as of the time shown (8:52 PM)."))
     }
 
-    private func summary(of id: String) async -> StopSummary? {
-        if let known = knownStops[id] { return known }
-        let found = try? await service.stop(id: id)
-        knownStops[id] = found
-        return found
+    /// Saved stop `id`'s card. A stop the schedule no longer has gets no
+    /// times (`arrivals` is nil): it stays listed, in the order saved, so the
+    /// rider can remove it.
+    private func entry(_ id: String, _ arrivals: StopArrivals?) -> BoardStop {
+        guard let arrivals else {
+            return BoardStop(
+                id: id, title: stopNumber(id, locale: locale),
+                subtitle: locale.text(Words("No longer in this agency’s schedule", comment: "My Stops: a saved stop that isn’t in the agency’s latest schedule.")),
+                rows: [], isGone: true
+            )
+        }
+        return BoardStop(
+            id: id,
+            title: arrivals.stopName,
+            subtitle: stopMeta(number: arrivals.stopCode ?? id, direction: arrivals.direction, locale: locale),
+            rows: arrivals.arrivals.map(formatter.row)
+        )
     }
 
-    /// Refreshes My Stops and the selected stop.
+    /// Refreshes My Stops and the selected stop, in one call to the core.
     func refresh() async {
-        await refreshBoard()
-        await refreshSelection()
+        let selectedID = selected?.id
+        guard let (result, asOf) = await refreshBoard(alsoFetching: selectedID), let selectedID else { return }
+        switch result {
+        case let .success(boards):
+            if let board = boards.first(where: { $0.stopId == selectedID }) {
+                show(board, forSelected: selectedID, asOf: asOf)
+            } else {
+                // Left out as gone from the schedule: asked alone, the core
+                // says why.
+                await refreshSelection()
+            }
+        case let .failure(error):
+            showSelectionProblem(error, forSelected: selectedID, asOf: asOf)
+        }
     }
 
     /// Refreshes My Stops and the selected stop every 30 seconds until

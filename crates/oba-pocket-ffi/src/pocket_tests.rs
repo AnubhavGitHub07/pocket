@@ -414,6 +414,9 @@ fn unknown_stops() {
     let ids: Vec<&str> = boards.iter().map(|b| b.stop_id.as_str()).collect();
     assert_eq!(ids, ["1001", "1000"]);
     assert_eq!(boards[1].stop_name, "3rd Ave & Pike St");
+    // What My Stops shows under the name, without asking for the stop too.
+    assert_eq!(boards[1].stop_code.as_deref(), Some("1000"));
+    assert_eq!(boards[1].direction.as_deref(), Some("N"));
     assert_eq!(boards[0].realtime, RealtimeStatus::NotConfigured);
     // The same buses as asking for the stop alone.
     let alone = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();

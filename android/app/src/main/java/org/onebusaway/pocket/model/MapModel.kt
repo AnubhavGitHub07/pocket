@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import org.onebusaway.pocket.R
 import org.onebusaway.pocket.core.MapRegion
 import org.onebusaway.pocket.core.RealtimeStatus
+import org.onebusaway.pocket.core.StopArrivals
 import org.onebusaway.pocket.core.StopSummary
 import org.onebusaway.pocket.service.Bounds
 import org.onebusaway.pocket.service.KeyValueStore
@@ -105,9 +106,6 @@ class MapModel(
     private var pendingViewport: Job? = null
     private var pendingSearch: Job? = null
     private var pendingSelection: Job? = null
-
-    /** Stop names and directions don't change between refreshes. */
-    private val knownStops = mutableMapOf<String, StopSummary?>()
     private var focusRequests = 0
 
     /** The viewport last asked for, to reload its pins after Update Now. */
@@ -115,6 +113,9 @@ class MapModel(
 
     /** When the shown My Stops times were asked for: an older refresh that finishes late mustn't replace them. */
     private var boardAsOf = Instant.MIN
+
+    /** The last My Stops refresh failed ("Couldn't get times"): the cards still showing are stale, so a save reloads them all. */
+    private var boardFailed = false
 
     /** When the selected stop's shown times were asked for, likewise. */
     private var selectionAsOf = Instant.MIN
@@ -145,8 +146,6 @@ class MapModel(
 
     /** Where the map starts, and My Stops. */
     suspend fun load() {
-        // After Update Now, stop names and directions may have changed.
-        knownStops.clear()
         // Where the map was left, if that's in the agency's area; else the whole area.
         val agency = orNull { service.mapRegion() }
         val last = leftAt
@@ -294,35 +293,46 @@ class MapModel(
         val stop = _state.value.selected ?: return
         val asOf = now()
         try {
-            val board = service.arrivals(stop.id, asOf, ArrivalWindow.MINUTES)
-            // An older refresh (a tap racing the timer) mustn't replace newer times.
-            if (_state.value.selected?.id != stop.id || asOf < selectionAsOf) return
-            selectionAsOf = asOf
-            val realtime = board.realtime
-            _state.update { current ->
-                val rows = board.arrivals.map(formatter::row)
-                val routes = rows.map { it.route }.distinct()
-                current.copy(
-                    selectedRows = rows,
-                    selectedFilter = current.selectedFilter?.takeIf { it in routes },
-                    selectedRealtimeNote = (realtime as? RealtimeStatus.Unavailable)?.message,
-                    selectionProblem = null,
-                )
-            }
+            showSelected(service.arrivals(stop.id, asOf, ArrivalWindow.MINUTES), stop.id, asOf)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (_state.value.selected?.id != stop.id || asOf < selectionAsOf) return
-            _state.update { it.copy(selectionProblem = riderMessage(e, strings)) }
+            showSelectionProblem(e, stop.id, asOf)
         }
+    }
+
+    /** Shows [board]'s times for the selected stop, [id]. */
+    private fun showSelected(board: StopArrivals, id: String, asOf: Instant) {
+        // An older refresh (a tap racing the timer) mustn't replace newer
+        // times, nor times for another stop.
+        if (_state.value.selected?.id != id || asOf < selectionAsOf) return
+        selectionAsOf = asOf
+        val realtime = board.realtime
+        _state.update { current ->
+            val rows = board.arrivals.map(formatter::row)
+            val routes = rows.map { it.route }.distinct()
+            current.copy(
+                selectedRows = rows,
+                selectedFilter = current.selectedFilter?.takeIf { it in routes },
+                selectedRealtimeNote = (realtime as? RealtimeStatus.Unavailable)?.message,
+                selectionProblem = null,
+            )
+        }
+    }
+
+    private fun showSelectionProblem(e: Exception, id: String, asOf: Instant) {
+        if (_state.value.selected?.id != id || asOf < selectionAsOf) return
+        _state.update { it.copy(selectionProblem = riderMessage(e, strings)) }
     }
 
     // My Stops
 
+    /** Saves or unsaves [id]. Unsaving drops its card; saving fetches only its times, not every saved stop's again. */
     fun toggleSave(id: String) {
         savedStops.toggle(id)
+        if (!savedStops.contains(id)) return removeFromBoard(id)
         _state.update { it.copy(savedIds = savedStops.ids.value) }
-        scope.launch { refreshBoard() }
+        scope.launch { addToBoard(id) }
     }
 
     /**
@@ -332,28 +342,80 @@ class MapModel(
     fun unsave(id: String) {
         if (!savedStops.contains(id)) return
         savedStops.toggle(id)
+        removeFromBoard(id)
+    }
+
+    private fun removeFromBoard(id: String) {
+        val ids = savedStops.ids.value
         _state.update { current ->
-            current.copy(savedIds = savedStops.ids.value, board = current.board.filter { it.id != id })
+            current.copy(
+                savedIds = ids,
+                board = current.board.filter { it.id != id },
+                boardStatus = if (ids.isEmpty()) strings.get(R.string.my_stops_none_saved) else current.boardStatus,
+            )
         }
-        scope.launch { refreshBoard() }
+    }
+
+    /** Adds the just-saved stop [id]'s card, in its place among the others. */
+    private suspend fun addToBoard(id: String) {
+        val others = savedStops.ids.value.filter { it != id }
+        // The others' times aren't showing (not loaded yet, or they failed):
+        // load them all, this one with them.
+        if (others.isEmpty() || boardFailed || _state.value.board.map { it.id } != others) return refreshBoard()
+        val asOf = now()
+        val found = orNull { service.arrivals(listOf(id), asOf, ArrivalWindow.MINUTES) } ?: return refreshBoard()
+        // Unsaved again, or My Stops changed while loading (a refresh that
+        // started since includes it).
+        val ids = savedStops.ids.value
+        val place = ids.indexOf(id)
+        if (place < 0 || boardFailed) return
+        _state.update { current ->
+            if (current.board.map { it.id } != ids.filter { it != id }) return@update current
+            current.copy(board = current.board.toMutableList().apply { add(place, entry(id, found.firstOrNull { it.stopId == id })) })
+        }
     }
 
     suspend fun refreshBoard() {
+        refreshBoard(extra = null)
+    }
+
+    /**
+     * Refreshes My Stops, fetching [extra]'s times (the selected stop) in the
+     * same call: every call to the core waits its turn. Returns what came
+     * back (null if it failed, with the failure) and when it was asked, or
+     * null if nothing was.
+     */
+    private suspend fun refreshBoard(extra: String?): Fetched? {
         val ids = savedStops.ids.value
         _state.update { it.copy(savedIds = ids) }
         if (ids.isEmpty()) {
             _state.update { it.copy(board = emptyList(), boardStatus = strings.get(R.string.my_stops_none_saved)) }
-            return
         }
+        val asked = ids + listOfNotNull(extra).filter { it !in ids }
+        if (asked.isEmpty()) return null
         val asOf = now()
-        val boards = try {
-            service.arrivals(ids, asOf, ArrivalWindow.MINUTES)
+        val fetched = try {
+            Fetched(service.arrivals(asked, asOf, ArrivalWindow.MINUTES), null, asOf)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Fetched(null, e, asOf)
+        }
+        if (ids.isNotEmpty()) showBoard(fetched, ids)
+        return fetched
+    }
+
+    /** A batch of times, or why it failed, and when it was asked. */
+    private class Fetched(val boards: List<StopArrivals>?, val failure: Exception?, val asOf: Instant)
+
+    private fun showBoard(fetched: Fetched, ids: List<String>) {
+        val asOf = fetched.asOf
+        val boards = fetched.boards
+        if (boards == null) {
             // Not "None saved yet": there are saved stops, their times failed.
             // Nor if a newer refresh already showed times.
             if (savedStops.ids.value == ids && asOf >= boardAsOf) {
+                boardFailed = true
                 _state.update { current ->
                     current.copy(
                         boardStatus = strings.get(R.string.my_stops_failed),
@@ -364,30 +426,13 @@ class MapModel(
             }
             return
         }
-        // A saved stop the schedule no longer has gets no board: it stays
-        // listed, in the order saved, so the rider can remove it.
         val found = boards.associateBy { it.stopId }
-        val entries = ids.map { id ->
-            val arrivals = found[id]
-                ?: return@map BoardStop(
-                    id = id,
-                    title = stopNumber(id, strings),
-                    subtitle = strings.get(R.string.my_stops_gone),
-                    rows = emptyList(),
-                    isGone = true,
-                )
-            val summary = summary(id)
-            BoardStop(
-                id = id,
-                title = summary?.name ?: arrivals.stopName,
-                subtitle = summary?.let { stopMeta(it, strings) } ?: stopNumber(id, strings),
-                rows = arrivals.arrivals.map(formatter::row),
-            )
-        }
         // The list may have changed while loading.
         if (savedStops.ids.value != ids || asOf < boardAsOf) return
         boardAsOf = asOf
-        val live = boards.any { it.realtime == RealtimeStatus.Available }
+        boardFailed = false
+        val entries = ids.map { entry(it, found[it]) }
+        val live = ids.any { found[it]?.realtime == RealtimeStatus.Available }
         val time = formatter.time(asOf.epochSecond)
         _state.update {
             it.copy(
@@ -397,11 +442,27 @@ class MapModel(
         }
     }
 
-    private suspend fun summary(id: String): StopSummary? {
-        if (knownStops.containsKey(id)) return knownStops[id]
-        val found = orNull { service.stop(id) }
-        knownStops[id] = found
-        return found
+    /**
+     * Saved stop [id]'s card. A stop the schedule no longer has gets no
+     * times ([arrivals] is null): it stays listed, in the order saved, so
+     * the rider can remove it.
+     */
+    private fun entry(id: String, arrivals: StopArrivals?): BoardStop {
+        if (arrivals == null) {
+            return BoardStop(
+                id = id,
+                title = stopNumber(id, strings),
+                subtitle = strings.get(R.string.my_stops_gone),
+                rows = emptyList(),
+                isGone = true,
+            )
+        }
+        return BoardStop(
+            id = id,
+            title = arrivals.stopName,
+            subtitle = stopMeta(arrivals.stopCode ?: id, arrivals.direction, strings),
+            rows = arrivals.arrivals.map(formatter::row),
+        )
     }
 
     /**
@@ -417,10 +478,19 @@ class MapModel(
         null
     }
 
-    /** Refreshes My Stops and the selected stop. */
+    /** Refreshes My Stops and the selected stop, in one call to the core. */
     suspend fun refresh() {
-        refreshBoard()
-        refreshSelection()
+        val selectedId = _state.value.selected?.id
+        val fetched = refreshBoard(extra = selectedId) ?: return
+        if (selectedId == null) return
+        val boards = fetched.boards
+        val board = boards?.firstOrNull { it.stopId == selectedId }
+        when {
+            board != null -> showSelected(board, selectedId, fetched.asOf)
+            boards == null -> showSelectionProblem(fetched.failure!!, selectedId, fetched.asOf)
+            // Left out as gone from the schedule: asked alone, the core says why.
+            else -> refreshSelection()
+        }
     }
 
     /** Refreshes My Stops and the selected stop every 30 seconds until canceled (when the map leaves the screen). */

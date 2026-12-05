@@ -86,6 +86,8 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
         return StopArrivals(
             stop.id,
             stop.name,
+            stop.code,
+            stop.direction,
             buses.mapIndexed { index, bus -> item(bus, index, now) },
             RealtimeStatus.Available,
         )

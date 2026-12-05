@@ -12,9 +12,19 @@ use std::fmt::Write;
 
 use oba_pocket_core::{Error as CoreError, GtfsSource, Index, StopFilter, build_index};
 use rusqlite::types::ValueRef;
-use rusqlite::{Row, params_from_iter};
+use rusqlite::{OptionalExtension, Row, params_from_iter};
 
 use crate::{Error, FeedDb};
+
+/// What riders see under a stop's name: its number and which way its buses
+/// go.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StopLabel {
+    /// GTFS `stop_code`.
+    pub code: Option<String>,
+    /// `N`, `NE`, … `NW`, as [`Stop::direction`](crate::Stop::direction).
+    pub direction: Option<String>,
+}
 
 impl FeedDb {
     /// A compact index for one stop, every route.
@@ -26,15 +36,23 @@ impl FeedDb {
         }])
     }
 
-    /// True if `stop_id` is in the schedule, as
-    /// [`index_for_stop`](Self::index_for_stop) needs: a stop with no
-    /// coordinates (so not on the map) counts, but one that only
-    /// `stop_times.txt` mentions (not in `stops.txt`, so no name) doesn't.
-    pub fn has_stop(&self, stop_id: &str) -> Result<bool, Error> {
+    /// The stop's number (`stop_code`) and direction, or `None` if it isn't
+    /// in the schedule as [`index_for_stop`](Self::index_for_stop) needs: a
+    /// stop with no coordinates (so not on the map) counts, but one that
+    /// only `stop_times.txt` mentions (not in `stops.txt`, so no name)
+    /// doesn't.
+    pub fn stop_label(&self, stop_id: &str) -> Result<Option<StopLabel>, Error> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM stops WHERE stop_id = ?1 AND name IS NOT NULL)",
+            "SELECT code, direction FROM stops WHERE stop_id = ?1 AND name IS NOT NULL",
         )?;
-        Ok(stmt.query_row([stop_id], |r| r.get(0))?)
+        Ok(stmt
+            .query_row([stop_id], |r| {
+                Ok(StopLabel {
+                    code: r.get(0)?,
+                    direction: r.get(1)?,
+                })
+            })
+            .optional()?)
     }
 
     /// A compact index for `filters`, as
@@ -433,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn has_stop_agrees_with_index_for_stop() {
+    fn stop_label_agrees_with_index_for_stop() {
         let files: Vec<(&str, String)> = FILES
             .iter()
             .map(|&(name, body)| match name {
@@ -455,13 +473,19 @@ mod tests {
         assert_eq!(db.stop("1001").unwrap(), None);
         for id in ["1000", "1001", "1002", "nope"] {
             assert_eq!(
-                db.has_stop(id).unwrap(),
+                db.stop_label(id).unwrap().is_some(),
                 db.index_for_stop(id).is_ok(),
                 "stop {id}"
             );
         }
-        assert!(db.has_stop("1001").unwrap());
-        assert!(!db.has_stop("1002").unwrap());
+        assert_eq!(
+            db.stop_label("1001").unwrap(),
+            Some(StopLabel {
+                code: Some("1001".into()),
+                direction: None,
+            })
+        );
+        assert_eq!(db.stop_label("1002").unwrap(), None);
     }
 
     #[test]

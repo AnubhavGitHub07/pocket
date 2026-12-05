@@ -13,8 +13,12 @@ enum ArrivalWindow {
 
 /// "Southbound · Stop 431".
 func stopMeta(_ stop: StopSummary, locale: Locale = .current) -> String {
-    let number = stop.code ?? stop.id
-    guard let direction = stop.direction.flatMap({ directionName($0, locale: locale) }) else {
+    stopMeta(number: stop.code ?? stop.id, direction: stop.direction, locale: locale)
+}
+
+/// "Southbound · Stop 431", from the stop's number and compass direction.
+func stopMeta(number: String, direction compass: String?, locale: Locale = .current) -> String {
+    guard let direction = compass.flatMap({ directionName($0, locale: locale) }) else {
         return stopNumber(number, locale: locale)
     }
     return locale.text(Words(

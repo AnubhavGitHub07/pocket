@@ -34,7 +34,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use oba_pocket_core::arrivals::Query;
 use oba_pocket_core::{Index, Realtime, StopFilter};
-use oba_pocket_db::{Bounds, FeedDb};
+use oba_pocket_db::{Bounds, FeedDb, StopLabel};
 
 use crate::config::{State, is_db_file};
 use crate::net::{self, Source, Validators};
@@ -616,8 +616,11 @@ impl Pocket {
         now_unix: i64,
         window_minutes: u32,
     ) -> Result<StopArrivals, PocketError> {
-        let index = self.with_db(|db| Ok(db.index_for_stop(&stop_id)?))?;
-        let mut boards = self.boards(&index, &[stop_id], now_unix, window_minutes);
+        let (index, label) = self.with_db(|db| {
+            let index = db.index_for_stop(&stop_id)?;
+            Ok((index, db.stop_label(&stop_id)?.unwrap_or_default()))
+        })?;
+        let mut boards = self.boards(&index, &[(stop_id, label)], now_unix, window_minutes);
         Ok(boards.remove(0))
     }
 
@@ -631,16 +634,19 @@ impl Pocket {
         window_minutes: u32,
     ) -> Result<Vec<StopArrivals>, PocketError> {
         // One index for every stop still in the schedule, each once.
-        let mut known: Vec<String> = Vec::new();
+        let mut known: Vec<(String, StopLabel)> = Vec::new();
         let index = self.with_db(|db| {
             for id in stop_ids {
-                if !known.contains(&id) && db.has_stop(&id)? {
-                    known.push(id);
+                if known.iter().any(|(k, _)| *k == id) {
+                    continue;
+                }
+                if let Some(label) = db.stop_label(&id)? {
+                    known.push((id, label));
                 }
             }
             let filters: Vec<StopFilter> = known
                 .iter()
-                .map(|id| StopFilter {
+                .map(|(id, _)| StopFilter {
                     stop_id: id.clone(),
                     routes: Vec::new(),
                     title: None,
@@ -840,7 +846,7 @@ impl Pocket {
     fn boards(
         &self,
         index: &Index,
-        stop_ids: &[String],
+        stops: &[(String, StopLabel)],
         now: i64,
         window: u32,
     ) -> Vec<StopArrivals> {
@@ -857,9 +863,9 @@ impl Pocket {
                 (decoded.unwrap_or_default(), status)
             }
         };
-        stop_ids
+        stops
             .iter()
-            .map(|id| {
+            .map(|(id, label)| {
                 let query = Query {
                     minutes_after: window,
                     ..Query::new(id, now)
@@ -872,6 +878,8 @@ impl Pocket {
                         .find(|s| &s.id == id)
                         .map(|s| s.name.clone())
                         .unwrap_or_default(),
+                    stop_code: label.code.clone(),
+                    direction: label.direction.clone(),
                     arrivals: oba_pocket_core::arrivals(index, &rt, &query)
                         .iter()
                         .map(|a| ArrivalItem::new(a, now))

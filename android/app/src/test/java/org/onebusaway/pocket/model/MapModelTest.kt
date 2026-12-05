@@ -333,6 +333,66 @@ class MapModelTest {
         assertFalse(map.now.isSaved("1108"))
     }
 
+    @Test fun myStopsGetsEachStopsNumberAndDirectionWithItsTimes() = runTest {
+        saved.toggle("431")
+        val map = model()
+        map.refreshBoard()
+        assertEquals("Southbound · Stop 431", map.now.board.first().subtitle)
+        assertEquals(emptyList<String>(), service.stopLookups)
+    }
+
+    @Test fun savingAStopFetchesOnlyItAndUnsavingFetchesNothing() = runTest {
+        saved.toggle("431")
+        saved.toggle("575")
+        val map = model()
+        map.refreshBoard()
+        service.multiArrivalCalls.clear()
+        map.toggleSave(fourth.id)
+        advanceUntilIdle()
+        assertEquals(listOf(listOf("1108")), service.multiArrivalCalls)
+        assertEquals(listOf("431", "575", "1108"), map.now.board.map { it.id })
+        assertEquals("Eastbound · Stop 1108", map.now.board.last().subtitle)
+        map.toggleSave(pikeNorth.id)
+        advanceUntilIdle()
+        assertEquals(listOf("431", "1108"), map.now.board.map { it.id })
+        assertEquals(listOf(listOf("1108")), service.multiArrivalCalls)
+    }
+
+    @Test fun unsavingTheLastStopSaysNoneSaved() = runTest {
+        saved.toggle("431")
+        val map = model()
+        map.refreshBoard()
+        map.toggleSave(pike.id)
+        assertEquals(emptyList<String>(), map.now.board.map { it.id })
+        assertEquals("None saved yet", map.now.boardStatus)
+    }
+
+    @Test fun eachRefreshAsksOnceForMyStopsAndTheSelection() = runTest {
+        saved.toggle("431")
+        service.arrivals["1108"] = listOf(item(minutes = 4))
+        val map = model()
+        map.select(fourth)
+        runCurrent()
+        service.arrivalCalls.clear()
+        service.multiArrivalCalls.clear()
+        map.refresh()
+        assertEquals(listOf(listOf("431", "1108")), service.multiArrivalCalls)
+        assertEquals(emptyList<String>(), service.arrivalCalls)
+        assertEquals(listOf("431"), map.now.board.map { it.id })
+        assertEquals(1, map.now.selectedRows?.size)
+    }
+
+    @Test fun aSelectedStopTheBatchLeavesOutIsAskedForAlone() = runTest {
+        // Gone from the schedule: asked alone, the core says why.
+        val map = model()
+        map.select(stop("gone", "Old Stop"))
+        runCurrent()
+        service.arrivalCalls.clear()
+        map.refresh()
+        assertEquals(listOf("gone"), service.multiArrivalCalls.last())
+        assertEquals(listOf("gone"), service.arrivalCalls)
+    }
+
     @Test fun myStopsShowsTwoBusesEachOrFourExpanded() = runTest {
         service.arrivals["431"] = (0 until 6).map { item(minutes = it * 4L) }
         saved.toggle("431")
@@ -403,8 +463,9 @@ class MapModelTest {
         advanceTimeBy(29_999)
         assertEquals(0, service.multiArrivalCalls.size)
         advanceTimeBy(30_002)
-        assertEquals(2, service.multiArrivalCalls.size)
-        assertEquals(2, service.arrivalCalls.size - before)
+        // My Stops and the selection together, once a refresh.
+        assertEquals(listOf(listOf("431", "1108"), listOf("431", "1108")), service.multiArrivalCalls)
+        assertEquals(before, service.arrivalCalls.size)
         refreshing.cancel()
         advanceTimeBy(60_000)
         assertEquals(2, service.multiArrivalCalls.size)

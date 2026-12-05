@@ -127,6 +127,7 @@ class FakePocketService(stops: List<StopSummary> = emptyList(), setUp: Boolean =
     var realtime: RealtimeStatus = RealtimeStatus.Available
     val arrivalCalls = mutableListOf<String>()
     val multiArrivalCalls = mutableListOf<List<String>>()
+    val stopLookups = mutableListOf<String>()
     val setupConfigs = mutableListOf<FeedConfig>()
     var cancels = 0
     var resets = 0
@@ -187,12 +188,16 @@ class FakePocketService(stops: List<StopSummary> = emptyList(), setUp: Boolean =
         return StopList(found.take(limit.toInt()), found.size > limit.toInt())
     }
 
-    override suspend fun stop(id: String): StopSummary? = stops.firstOrNull { it.id == id }
+    override suspend fun stop(id: String): StopSummary? {
+        stopLookups += id
+        return stops.firstOrNull { it.id == id }
+    }
 
     override suspend fun arrivals(stopId: String, now: Instant, windowMinutes: UInt): StopArrivals {
         failIfAsked()
         arrivalCalls += stopId
-        return StopArrivals(stopId, stops.firstOrNull { it.id == stopId }?.name ?: stopId, arrivals[stopId].orEmpty(), realtime)
+        val stop = stops.firstOrNull { it.id == stopId }
+        return StopArrivals(stopId, stop?.name ?: stopId, stop?.code, stop?.direction, arrivals[stopId].orEmpty(), realtime)
     }
 
     override suspend fun arrivals(stopIds: List<String>, now: Instant, windowMinutes: UInt): List<StopArrivals> {
@@ -200,7 +205,7 @@ class FakePocketService(stops: List<StopSummary> = emptyList(), setUp: Boolean =
         multiArrivalCalls += stopIds
         return stopIds.mapNotNull { id ->
             val stop = stops.firstOrNull { it.id == id } ?: return@mapNotNull null
-            StopArrivals(id, stop.name, arrivals[id].orEmpty(), realtime)
+            StopArrivals(id, stop.name, stop.code, stop.direction, arrivals[id].orEmpty(), realtime)
         }
     }
 
