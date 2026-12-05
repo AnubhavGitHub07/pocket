@@ -72,7 +72,8 @@ pub fn load_or_build(
 ) -> Result<(Index, IndexHeader, Source)> {
     let feed_hash = fingerprint(zip, filters)?;
     let mut store = FileStore::new(cache.to_path_buf());
-    // Only a current index is decoded; a stale one costs a header check.
+    // Only a current index is decoded; a stale one is only checked, so a
+    // corrupt one whose damage makes it look stale still gets a warning.
     match load_index_if(&mut store, |h| h.feed_hash == feed_hash) {
         Ok(Some((index, header))) => return Ok((index, header, Source::Cache)),
         Ok(None) => {}

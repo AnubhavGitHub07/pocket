@@ -80,7 +80,9 @@ pub fn load_index(store: &mut impl IndexStore) -> Result<Option<(Index, IndexHea
 
 /// Like [`load_index`], but decodes the index only if `wanted` accepts its
 /// header (say, its feed hash is current), returning `None` otherwise. A
-/// stale index costs only its header check, not a full decode.
+/// stale index is still checked, not decoded: damage to its header can make
+/// a corrupt index look stale, and that's an error, so the platform can say
+/// so before it rebuilds.
 pub fn load_index_if(
     store: &mut impl IndexStore,
     wanted: impl FnOnce(&IndexHeader) -> bool,
@@ -88,14 +90,14 @@ pub fn load_index_if(
     let Some(live) = store.open()? else {
         return Ok(None);
     };
-    let r = Reader::open(live)?;
-    if !wanted(&r.header) {
+    // Check the checksum (which covers the header, the payload length and
+    // every count) first: before `wanted` judges the header, and before
+    // decoding, so a corrupt count can't size a huge allocation. Then
+    // decode from a second read.
+    let header = Reader::open(live)?.verify()?;
+    if !wanted(&header) {
         return Ok(None);
     }
-    // Check the checksum (which covers the payload length and every count)
-    // before decoding, so a corrupt count can't size a huge allocation; then
-    // decode from a second read.
-    let header = r.verify()?;
     decode_verified(store, header).map(Some)
 }
 
@@ -803,11 +805,28 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_index_costs_only_its_header() {
+    fn a_stale_index_is_checked_but_not_decoded() {
         let mut store = MemStore::default();
         save_index(&mut store, &index(), HEADER).unwrap();
         assert_eq!(load_index_if(&mut store, |_| false).unwrap(), None);
-        assert_eq!(store.read.get(), HEADER_LEN);
+        // One read for the checksum, none to decode.
+        assert_eq!(store.read.get(), store.live.as_ref().unwrap().len());
+    }
+
+    #[test]
+    fn a_damaged_feed_hash_is_corrupt_not_stale() {
+        // Damage in the hash makes the header look out of date; the
+        // checksum shows it's corrupt, so the platform can say so.
+        let mut bytes = index().to_bytes(HEADER);
+        bytes[8] ^= 0xff;
+        let mut store = MemStore {
+            live: Some(bytes),
+            ..Default::default()
+        };
+        assert!(matches!(
+            load_index_if(&mut store, |h| h.feed_hash == HEADER.feed_hash),
+            Err(Error::InvalidIndex(_))
+        ));
     }
 
     #[test]
