@@ -41,7 +41,7 @@ const SCHEMA_VERSION: i64 = 1;
 /// Bumped whenever [`import`] writes the same feed differently (a fix to
 /// how stops or trips are read), so a caller that skips re-importing an
 /// unchanged feed knows to import it again.
-pub const IMPORT_VERSION: i64 = 1;
+pub const IMPORT_VERSION: i64 = 2;
 
 /// What an import recorded about the feed.
 #[derive(Debug, Clone, PartialEq)]

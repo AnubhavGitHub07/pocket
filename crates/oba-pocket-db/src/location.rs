@@ -72,7 +72,8 @@ pub struct Stop {
     pub name: String,
     pub lat: f64,
     pub lon: f64,
-    /// Which way buses leave the stop (`N`, `NE`, … `NW`), when the feed says.
+    /// Which way buses go at the stop (`N`, `NE`, … `NW`): the feed's own, or
+    /// worked out from its trips' headings when they agree.
     pub direction: Option<String>,
     /// Names of the routes serving the stop, in rider order (`7`, `40`,
     /// `E Line`).
