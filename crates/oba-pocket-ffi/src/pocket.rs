@@ -416,21 +416,17 @@ impl Pocket {
         .save(&self.shared, self.secrets.as_deref())?;
 
         listener.on_progress(SetupProgress::CheckingRealtime);
-        let status = match &config.trip_updates_url {
-            None => {
-                lock(&self.realtime).clear();
-                RealtimeStatus::NotConfigured
-            }
-            Some(link) => {
-                let fetched = realtime::fetch(link, &config.headers).and_then(|bytes| {
-                    realtime::validate(&bytes)?;
-                    Ok(bytes)
-                });
-                let status = realtime::status(&fetched);
-                // The first arrivals after setup use this fetch.
-                lock(&self.realtime).put(link, Instant::now(), fetched);
-                status
-            }
+        // The first arrivals after setup use this fetch.
+        let check = config.trip_updates_url.as_ref().map(|link| {
+            let fetched = realtime::fetch(link, &config.headers).and_then(|bytes| {
+                realtime::validate(&bytes)?;
+                Ok(bytes)
+            });
+            (link.clone(), Instant::now(), fetched)
+        });
+        let status = match &check {
+            None => RealtimeStatus::NotConfigured,
+            Some((_, _, fetched)) => realtime::status(fetched),
         };
         listener.on_progress(SetupProgress::RealtimeChecked {
             status: status.clone(),
@@ -453,6 +449,12 @@ impl Pocket {
             let mut db_slot = lock(&self.db);
             *db_slot = Some(db);
             *lock(&self.state) = Some(state);
+        }
+        // Cached once the new links are in, so a board still on the previous
+        // ones (shown during setup's last step) can't replace it.
+        match check {
+            Some((link, at, fetched)) => lock(&self.realtime).put(&link, at, fetched),
+            None => lock(&self.realtime).clear(),
         }
         self.feed_status()
     }

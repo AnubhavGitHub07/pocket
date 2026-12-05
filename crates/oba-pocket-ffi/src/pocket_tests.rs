@@ -1043,3 +1043,28 @@ fn cancel_stops_a_setup_waiting_for_a_silent_server() {
     assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
     assert!(took < Duration::from_secs(2), "{took:?}");
 }
+
+#[test]
+fn the_first_board_after_setup_uses_setups_realtime_fetch() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let (_old, old_config) = feed_server();
+    pocket.setup(old_config, quiet()).unwrap();
+    // Another agency. A board shown during setup's last step still has
+    // the old links, so it asks the cache for the old feed.
+    let (new, new_config) = feed_server();
+    let during = pocket.clone();
+    let listener = Arc::new(OnProgress(move |p: &SetupProgress| {
+        if matches!(p, SetupProgress::RealtimeChecked { .. }) {
+            during.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+        }
+    }));
+    pocket.setup(new_config, listener).unwrap();
+    assert_eq!(new.hits("/tu.pb"), 1);
+    pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    assert_eq!(
+        new.hits("/tu.pb"),
+        1,
+        "fetched again instead of using setup's"
+    );
+}
