@@ -18094,157 +18094,157 @@
         }
       }
     },
-    "Open OBA Pocket to set up your city" : {
-      "comment" : "Widget, before an agency is set up. Keep “OBA Pocket” (the app’s name) as is.",
+    "Open OBA Pocket to show your stops here" : {
+      "comment" : "Widget, before the app has set up an agency (or, after an update, before the app has been opened). Keep “OBA Pocket” (the app’s name) as is.",
       "localizations" : {
         "am" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "ከተማዎን ለማዋቀር OBA Pocket ይክፈቱ"
+            "value" : "ማቆሚያዎችዎን እዚህ ለማሳየት OBA Pocket ይክፈቱ"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "افتح OBA Pocket لإعداد مدينتك"
+            "value" : "افتح OBA Pocket لعرض محطاتك هنا"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open OBA Pocket to set up your city"
+            "value" : "Open OBA Pocket to show your stops here"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Abre OBA Pocket para configurar tu ciudad"
+            "value" : "Abre OBA Pocket para ver tus paradas aquí"
           }
         },
         "fa" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "برای راه‌اندازی شهرتان OBA Pocket را باز کنید"
+            "value" : "برای دیدن ایستگاه‌هایتان در اینجا، OBA Pocket را باز کنید"
           }
         },
         "fil" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Buksan ang OBA Pocket para i-set up ang iyong lungsod"
+            "value" : "Buksan ang OBA Pocket para makita rito ang iyong mga hintuan"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Ouvrez OBA Pocket pour configurer votre ville"
+            "value" : "Ouvrez OBA Pocket pour voir vos arrêts ici"
           }
         },
         "hi" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "अपना शहर सेट अप करने के लिए OBA Pocket खोलें"
+            "value" : "अपने स्टॉप यहाँ देखने के लिए OBA Pocket खोलें"
           }
         },
         "ht" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Louvri OBA Pocket pou konfigire vil ou"
+            "value" : "Louvri OBA Pocket pou w wè arè ou yo isit la"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "OBA Pocket を開いて都市を設定してください"
+            "value" : "OBA Pocket を開くと、ここに停留所が表示されます"
           }
         },
         "km" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "បើក OBA Pocket ដើម្បីរៀបចំទីក្រុងរបស់អ្នក"
+            "value" : "បើក OBA Pocket ដើម្បីមើលចំណតរបស់អ្នកនៅទីនេះ"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "OBA Pocket을 열어 도시를 설정하세요"
+            "value" : "OBA Pocket을 열면 여기에 정류장이 표시됩니다"
           }
         },
         "lo" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "ເປີດ OBA Pocket ເພື່ອຕັ້ງຄ່າເມືອງຂອງທ່ານ"
+            "value" : "ເປີດ OBA Pocket ເພື່ອເບິ່ງປ້າຍຂອງທ່ານຢູ່ບ່ອນນີ້"
           }
         },
         "om" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Magaalaa kee qopheessuuf OBA Pocket bani"
+            "value" : "Dhaabbiiwwan kee asitti arguuf OBA Pocket bani"
           }
         },
         "pa" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "ਆਪਣਾ ਸ਼ਹਿਰ ਸੈੱਟ ਅੱਪ ਕਰਨ ਲਈ OBA Pocket ਖੋਲ੍ਹੋ"
+            "value" : "ਆਪਣੇ ਸਟਾਪ ਇੱਥੇ ਦੇਖਣ ਲਈ OBA Pocket ਖੋਲ੍ਹੋ"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Otwórz OBA Pocket, aby skonfigurować swoje miasto"
+            "value" : "Otwórz OBA Pocket, aby zobaczyć tutaj swoje przystanki"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Abra o OBA Pocket para configurar sua cidade"
+            "value" : "Abra o OBA Pocket para ver suas paradas aqui"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Откройте OBA Pocket, чтобы выбрать свой город"
+            "value" : "Откройте OBA Pocket, чтобы видеть здесь свои остановки"
           }
         },
         "sm" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Tatala OBA Pocket e faʻatulaga ai lou aai"
+            "value" : "Tatala OBA Pocket e vaai ai iinei ou nofoaga taofi"
           }
         },
         "so" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Fur OBA Pocket si aad u dejiso magaaladaada"
+            "value" : "Fur OBA Pocket si aad halkan ugu aragto joogsiyadaada"
           }
         },
         "ti" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "ከተማኻ ንምድላው OBA Pocket ክፈት"
+            "value" : "መዕረፊታትካ ኣብዚ ንምርኣይ OBA Pocket ክፈት"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Відкрийте OBA Pocket, щоб вибрати своє місто"
+            "value" : "Відкрийте OBA Pocket, щоб бачити тут свої зупинки"
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Mở OBA Pocket để thiết lập thành phố của bạn"
+            "value" : "Mở OBA Pocket để xem các trạm dừng của bạn tại đây"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "打开 OBA Pocket 设置你的城市"
+            "value" : "打开 OBA Pocket，即可在此查看你的站点"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "打開 OBA Pocket 設定你的城市"
+            "value" : "打開 OBA Pocket，即可在此查看你的站牌"
           }
         }
       }

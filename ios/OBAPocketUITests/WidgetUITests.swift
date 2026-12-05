@@ -142,7 +142,7 @@ final class WidgetUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         sleep(5)
         shoot("home-after-start-over")
-        XCTAssertTrue(widget(containing: "Open OBA Pocket to set up your city").waitForExistence(timeout: 30), dump(springboard))
+        XCTAssertTrue(widget(containing: "Open OBA Pocket to show your stops here").waitForExistence(timeout: 30), dump(springboard))
     }
 
     @MainActor private func shoot(_ name: String) {

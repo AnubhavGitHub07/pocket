@@ -5,7 +5,8 @@ import WidgetKit
 /// What the Home Screen widget shows. Built here, in the app's module, so
 /// the app's tests cover it; the widget extension compiles this file too.
 enum StopWidgetContent: Equatable, Sendable {
-    /// No agency set up yet: "Open OBA Pocket to set up your city".
+    /// No agency set up yet (or not moved where the widget can read it:
+    /// after an upgrade, the app moves it on its first launch).
     case notSetUp
     /// "Save a stop in OBA Pocket to see it here".
     case noSavedStops
@@ -20,6 +21,20 @@ enum StopWidgetContent: Equatable, Sendable {
         case let .board(board): PocketLink.stop(board.stopID)
         case let .unavailable(stopID): PocketLink.stop(stopID)
         case .notSetUp, .noSavedStops: nil
+        }
+    }
+
+    /// What the widget says when it has no board to show.
+    func message(locale: Locale = .current) -> String {
+        switch self {
+        case .notSetUp:
+            // Not "set up your city": after an upgrade the rider may be set
+            // up already, which the widget can't see until the app opens.
+            locale.text(Words("Open OBA Pocket to show your stops here", comment: "Widget, before the app has set up an agency (or, after an update, before the app has been opened). Keep “OBA Pocket” (the app’s name) as is."))
+        case .noSavedStops:
+            locale.text(Words("Save a stop in OBA Pocket to see it here", comment: "Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is."))
+        case .unavailable, .board:
+            locale.text(Words("Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load."))
         }
     }
 }

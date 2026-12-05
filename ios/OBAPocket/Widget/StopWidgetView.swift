@@ -33,16 +33,7 @@ struct StopWidgetView: View {
         }
     }
 
-    private var message: String {
-        switch entry.content {
-        case .notSetUp:
-            String(localized: "Open OBA Pocket to set up your city", comment: "Widget, before an agency is set up. Keep “OBA Pocket” (the app’s name) as is.")
-        case .noSavedStops:
-            String(localized: "Save a stop in OBA Pocket to see it here", comment: "Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is.")
-        case .unavailable, .board:
-            String(localized: "Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load.")
-        }
-    }
+    private var message: String { entry.content.message() }
 }
 
 private extension WidgetFamily {

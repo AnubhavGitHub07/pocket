@@ -30,12 +30,21 @@ struct StopWidgetTimelineTests {
 
     @Test func triesAgainSoonWhenTheSavedSchedulesCantBeReadYet() {
         // Before the first unlock after a restart, the files are there but
-        // can't be opened: "set up your city" mustn't stay for half an hour.
+        // can't be opened: "open the app" mustn't stay for half an hour.
         let notSetUp = [StopWidgetEntry(date: now, content: .notSetUp)]
         #expect(StopWidgetTimeline.refresh(after: notSetUp, hasSavedLinks: true) == now.addingTimeInterval(5 * 60))
         #expect(StopWidgetTimeline.refresh(after: notSetUp, hasSavedLinks: false) == now.addingTimeInterval(30 * 60))
         let unavailable = [StopWidgetEntry(date: now, content: .unavailable(stopID: "431"))]
         #expect(StopWidgetTimeline.refresh(after: unavailable, hasSavedLinks: true) == now.addingTimeInterval(5 * 60))
+    }
+
+    @Test func beforeSetUpItAsksForTheAppWithoutAssumingANewRider() {
+        // After an upgrade the schedule waits in the app's own folder until
+        // the app opens, so the widget can't tell an old rider from a new
+        // one: the words fit both.
+        #expect(StopWidgetContent.notSetUp.message(locale: us) == "Open OBA Pocket to show your stops here")
+        #expect(StopWidgetContent.noSavedStops.message(locale: us) == "Save a stop in OBA Pocket to see it here")
+        #expect(StopWidgetContent.notSetUp.message(locale: Locale(identifier: "es")) == "Abre OBA Pocket para ver tus paradas aquí")
     }
 
     @Test func notSetUpWithoutTheSharedData() async {
