@@ -70,6 +70,8 @@
     <string name="show_my_location">Afficher ma position</string>
     <string name="location_off_title">La localisation est désactivée pour OBA Pocket</string>
     <string name="location_off_message">Pour voir les arrêts proches de vous, autorisez la localisation dans Réglages.</string>
+    <string name="location_failed_title">Impossible de trouver où vous êtes</string>
+    <string name="location_failed_message">Trouvez plutôt les arrêts en déplaçant la carte ou en cherchant.</string>
     <string name="open_settings">Ouvrir Réglages</string>
     <string name="not_now">Plus tard</string>
     <string name="stop_pin_action">Voir les prochains bus à cet arrêt</string>

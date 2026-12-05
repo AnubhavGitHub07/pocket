@@ -112,6 +112,8 @@
     <string name="location_off_title">Location is off for OBA Pocket</string>
     <!-- "Settings" is the phone's Settings app. -->
     <string name="location_off_message">To see the stops near you, allow location in Settings.</string>
+    <string name="location_failed_title">Couldn’t find where you are</string>
+    <string name="location_failed_message">Find stops by moving the map or searching instead.</string>
     <string name="open_settings">Open Settings</string>
     <string name="not_now">Not Now</string>
     <!-- TalkBack: what tapping a stop on the map does. -->

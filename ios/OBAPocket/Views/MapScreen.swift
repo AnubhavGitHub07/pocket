@@ -16,6 +16,7 @@ struct MapScreen: View {
     @State private var located = false
     @State private var showsLocationOff = false
     @State private var showsLocationRestricted = false
+    @State private var showsLocationFailed = false
     /// The screen's height between the safe areas, the panel's, and its
     /// header's (its smallest size).
     @State private var screenHeight: CGFloat = 800
@@ -82,13 +83,20 @@ struct MapScreen: View {
         } message: {
             Text("To see the stops near you, allow location in Settings.", comment: "Alert message. “Settings” is the iPhone’s Settings app.")
         }
+        .alert(Text("Couldn’t find where you are", comment: "Alert title: the iPhone didn’t return a location when the rider asked to see stops near them."), isPresented: $showsLocationFailed) {
+            Button(role: .cancel) {} label: {
+                Text("OK", comment: "Alert button: dismiss.")
+            }
+        } message: {
+            Text("Find stops by moving the map or searching instead.", comment: "Alert message when the rider’s location can’t be used to find stops.")
+        }
         // Screen Time or a managed iPhone: Settings can't turn it on.
         .alert(Text("Location isn’t available on this iPhone", comment: "Alert title: Screen Time or the iPhone’s manager has turned location off, so the rider can’t allow it."), isPresented: $showsLocationRestricted) {
             Button(role: .cancel) {} label: {
                 Text("OK", comment: "Alert button: dismiss.")
             }
         } message: {
-            Text("Find stops by moving the map or searching instead.", comment: "Alert message when location isn’t available on this iPhone.")
+            Text("Find stops by moving the map or searching instead.", comment: "Alert message when the rider’s location can’t be used to find stops.")
         }
     }
 
@@ -199,12 +207,15 @@ struct MapScreen: View {
         case .notAsked, .allowed:
             break
         }
-        location.locate { coordinate in
+        location.locate(found: { coordinate in
             located = true
             withAnimation(reduceMotion ? nil : .default) {
                 position = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
             }
-        }
+        }, failed: {
+            // The map stays where it is.
+            showsLocationFailed = true
+        })
     }
 }
 

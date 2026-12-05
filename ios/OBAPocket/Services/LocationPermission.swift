@@ -18,7 +18,8 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
     private(set) var status: Status
 
     @ObservationIgnored private let manager = CLLocationManager()
-    @ObservationIgnored private var onLocation: ((CLLocationCoordinate2D) -> Void)?
+    /// Waiting for a location: called once with it, or when none comes.
+    @ObservationIgnored private var waiting: (found: (CLLocationCoordinate2D) -> Void, failed: () -> Void)?
 
     override init() {
         status = Self.status(of: manager.authorizationStatus)
@@ -28,19 +29,27 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
     }
 
     /// Finds the rider once, asking for permission first if needed, and
-    /// calls `action` with where they are. Does nothing if the rider said
-    /// no or location is restricted (check `status` for that).
-    func locate(_ action: @escaping (CLLocationCoordinate2D) -> Void) {
+    /// calls `found` with where they are, or `failed` if the iPhone couldn't
+    /// tell. Does nothing if the rider said no or location is restricted
+    /// (check `status` for that).
+    func locate(found: @escaping (CLLocationCoordinate2D) -> Void, failed: @escaping () -> Void) {
         switch status {
         case .allowed:
-            onLocation = action
-            manager.requestLocation()
+            // One lookup at a time: a second tap waits for the first's answer.
+            let asking = waiting != nil
+            waitForLocation(found: found, failed: failed)
+            if !asking { manager.requestLocation() }
         case .notAsked:
-            onLocation = action
+            waitForLocation(found: found, failed: failed)
             manager.requestWhenInUseAuthorization()
         case .denied, .restricted:
             break
         }
+    }
+
+    /// The next location (or failure) goes to these, once.
+    func waitForLocation(found: @escaping (CLLocationCoordinate2D) -> Void, failed: @escaping () -> Void) {
+        waiting = (found, failed)
     }
 
     // The manager was made on the main thread, so it calls back there.
@@ -50,8 +59,9 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
         MainActor.assumeIsolated {
             status = Self.status(of: authorization)
             switch status {
-            case .allowed where onLocation != nil: self.manager.requestLocation()
-            case .denied, .restricted: onLocation = nil
+            case .allowed where waiting != nil: self.manager.requestLocation()
+            // The rider just said no: nothing to report.
+            case .denied, .restricted: waiting = nil
             default: break
             }
         }
@@ -60,13 +70,20 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let coordinate = locations.last?.coordinate else { return }
         MainActor.assumeIsolated {
-            onLocation?(coordinate)
-            onLocation = nil
+            let found = waiting?.found
+            waiting = nil
+            found?(coordinate)
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
-        MainActor.assumeIsolated { onLocation = nil }
+        // Location turned off mid-request: the next tap gives that advice.
+        let denied = (error as? CLError)?.code == .denied
+        MainActor.assumeIsolated {
+            let failed = waiting?.failed
+            waiting = nil
+            if !denied { failed?() }
+        }
     }
 
     static func status(of authorization: CLAuthorizationStatus) -> Status {

@@ -68,6 +68,8 @@
     <string name="show_my_location">Montre kote mwen ye</string>
     <string name="location_off_title">Lokalizasyon fèmen pou OBA Pocket</string>
     <string name="location_off_message">Pou wè arè ki toupre ou yo, pèmèt lokalizasyon nan Paramèt.</string>
+    <string name="location_failed_title">Nou pa t ka jwenn kote ou ye</string>
+    <string name="location_failed_message">Jwenn arè yo pito lè w deplase kat la oswa lè w fè rechèch.</string>
     <string name="open_settings">Louvri Paramèt</string>
     <string name="not_now">Pa Kounye a</string>
     <string name="stop_pin_action">Montre pwochen bis yo nan arè sa a</string>

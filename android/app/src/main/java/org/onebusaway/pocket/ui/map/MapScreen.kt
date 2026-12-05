@@ -239,6 +239,16 @@ fun MapScreen(app: AppModel, map: MapModel) {
             dismissButton = { TextButton(onClick = { location.showsLocationOff = false }) { Text(stringResource(R.string.not_now)) } },
         )
     }
+    if (location.showsLocationFailed) {
+        AlertDialog(
+            onDismissRequest = { location.showsLocationFailed = false },
+            title = { Text(stringResource(R.string.location_failed_title)) },
+            text = { Text(stringResource(R.string.location_failed_message)) },
+            confirmButton = {
+                TextButton(onClick = { location.showsLocationFailed = false }) { Text(stringResource(android.R.string.ok)) }
+            },
+        )
+    }
     if (showsCredits) {
         AlertDialog(
             onDismissRequest = { showsCredits = false },

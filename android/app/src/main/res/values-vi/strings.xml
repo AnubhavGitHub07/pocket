@@ -68,6 +68,8 @@
     <string name="show_my_location">Hiện vị trí của tôi</string>
     <string name="location_off_title">Vị trí đang tắt đối với OBA Pocket</string>
     <string name="location_off_message">Để xem các trạm dừng gần bạn, hãy cho phép truy cập vị trí trong Cài đặt.</string>
+    <string name="location_failed_title">Không tìm được vị trí của bạn</string>
+    <string name="location_failed_message">Thay vào đó, hãy tìm trạm dừng bằng cách di chuyển bản đồ hoặc tìm kiếm.</string>
     <string name="open_settings">Mở Cài đặt</string>
     <string name="not_now">Để sau</string>
     <string name="stop_pin_action">Hiện các xe buýt sắp tới tại trạm dừng này</string>

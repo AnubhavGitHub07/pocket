@@ -71,6 +71,8 @@
     <string name="show_my_location">Показати моє місцезнаходження</string>
     <string name="location_off_title">Геолокацію для OBA Pocket вимкнено</string>
     <string name="location_off_message">Щоб бачити зупинки поблизу, дозвольте доступ до геолокації в Параметрах.</string>
+    <string name="location_failed_title">Не вдалося визначити, де ви</string>
+    <string name="location_failed_message">Натомість шукайте зупинки, переміщуючи карту або через пошук.</string>
     <string name="open_settings">Відкрити Параметри</string>
     <string name="not_now">Не зараз</string>
     <string name="stop_pin_action">Показати найближчі автобуси на цій зупинці</string>

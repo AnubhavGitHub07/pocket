@@ -69,6 +69,8 @@
     <string name="show_my_location">ቦታይ ኣርኢ</string>
     <string name="location_off_title">ኣገልግሎት ቦታ ን OBA Pocket ተዓጽዩ ኣሎ</string>
     <string name="location_off_message">ኣብ ጥቓኻ ዘለዉ መዕረፍታት ንምርኣይ፣ ኣብ ቅጥዕታት ቦታ ፍቐድ።</string>
+    <string name="location_failed_title">ኣበይ ከም ዘለኻ ክርከብ ኣይከኣለን</string>
+    <string name="location_failed_message">ኣብ ክንዲኡ ካርታ ብምንቅስቓስ ወይ ብምድላይ መዕረፍታት ርኸብ።</string>
     <string name="open_settings">ቅጥዕታት ክፈት</string>
     <string name="not_now">ሕጂ ኣይኮነን</string>
     <string name="stop_pin_action">ናይዚ መዕረፊ ዝቕጽሉ ኣውቶቡሳት ኣርኢ</string>

@@ -69,6 +69,8 @@
     <string name="show_my_location">Bakka koo agarsiisi</string>
     <string name="location_off_title">Bakki jirtu OBA Pocket\'f cufameera</string>
     <string name="location_off_message">Dhaabbiiwwan sitti dhihoo ilaaluuf, Qindaa\'ina keessatti bakka jirtu hayyami.</string>
+    <string name="location_failed_title">Bakka jirtu argachuun hin danda\'amne</string>
+    <string name="location_failed_message">Qooda isaa kaartaa sochoosuun ykn barbaaduun dhaabbilee argadhu.</string>
     <string name="open_settings">Qindaa\'ina Bani</string>
     <string name="not_now">Amma Miti</string>
     <string name="stop_pin_action">Awtobusoota dhaabbii kanaa itti aanan agarsiisi</string>

@@ -69,6 +69,8 @@
     <string name="show_my_location">Ipakita ang aking lokasyon</string>
     <string name="location_off_title">Naka-off ang lokasyon para sa OBA Pocket</string>
     <string name="location_off_message">Para makita ang mga hintuan malapit sa iyo, payagan ang lokasyon sa Settings.</string>
+    <string name="location_failed_title">Hindi mahanap kung nasaan ka</string>
+    <string name="location_failed_message">Maghanap na lang ng mga hintuan sa pag-usog ng mapa o sa paghahanap.</string>
     <string name="open_settings">Buksan ang Settings</string>
     <string name="not_now">Hindi Ngayon</string>
     <string name="stop_pin_action">Ipakita ang mga susunod na bus sa hintuang ito</string>

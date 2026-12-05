@@ -69,6 +69,8 @@
     <string name="show_my_location">አካባቢዬን አሳይ</string>
     <string name="location_off_title">ለ OBA Pocket የአካባቢ አገልግሎት ጠፍቷል</string>
     <string name="location_off_message">በአቅራቢያዎ ያሉ ማቆሚያዎችን ለማየት፣ በቅንብሮች ውስጥ የአካባቢ መዳረሻን ይፍቀዱ።</string>
+    <string name="location_failed_title">ያሉበትን ማግኘት አልተቻለም</string>
+    <string name="location_failed_message">በምትኩ ካርታውን በማንቀሳቀስ ወይም በመፈለግ ማቆሚያዎችን ያግኙ።</string>
     <string name="open_settings">ቅንብሮችን ክፈት</string>
     <string name="not_now">አሁን አይደለም</string>
     <string name="stop_pin_action">የዚህን ማቆሚያ ቀጣይ አውቶቡሶች አሳይ</string>

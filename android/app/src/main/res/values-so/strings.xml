@@ -69,6 +69,8 @@
     <string name="show_my_location">Muuji goobtayda</string>
     <string name="location_off_title">Goobta waa u dansan tahay OBA Pocket</string>
     <string name="location_off_message">Si aad u aragto joogsiyada kuu dhow, u oggolow goobta gudaha Dejinta.</string>
+    <string name="location_failed_title">Lama helin karin meesha aad joogto</string>
+    <string name="location_failed_message">Halkii, ku hel joogsiyada adigoo dhaqaajinaya khariidadda ama raadinaya.</string>
     <string name="open_settings">Fur Dejinta</string>
     <string name="not_now">Hadda Maya</string>
     <string name="stop_pin_action">Muuji basaska xiga ee joogsigan</string>

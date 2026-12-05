@@ -73,6 +73,8 @@
     <string name="show_my_location">عرض موقعي</string>
     <string name="location_off_title">خدمة الموقع متوقفة لتطبيق OBA Pocket</string>
     <string name="location_off_message">لرؤية المحطات القريبة منك، اسمح بالوصول إلى الموقع في الإعدادات.</string>
+    <string name="location_failed_title">تعذّر العثور على موقعك</string>
+    <string name="location_failed_message">ابحث عن المحطات بتحريك الخريطة أو بالبحث بدلاً من ذلك.</string>
     <string name="open_settings">فتح الإعدادات</string>
     <string name="not_now">ليس الآن</string>
     <string name="stop_pin_action">اعرض الحافلات القادمة إلى هذه المحطة</string>

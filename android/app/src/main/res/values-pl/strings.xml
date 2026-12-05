@@ -71,6 +71,8 @@
     <string name="show_my_location">Pokaż moją lokalizację</string>
     <string name="location_off_title">Lokalizacja jest wyłączona dla OBA Pocket</string>
     <string name="location_off_message">Aby zobaczyć przystanki w pobliżu, zezwól na dostęp do lokalizacji w Ustawieniach.</string>
+    <string name="location_failed_title">Nie udało się ustalić, gdzie jesteś</string>
+    <string name="location_failed_message">Zamiast tego znajdź przystanki, przesuwając mapę lub wyszukując.</string>
     <string name="open_settings">Otwórz Ustawienia</string>
     <string name="not_now">Nie teraz</string>
     <string name="stop_pin_action">Pokaż najbliższe autobusy z tego przystanku</string>

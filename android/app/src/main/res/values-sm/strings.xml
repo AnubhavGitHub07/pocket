@@ -68,6 +68,8 @@
     <string name="show_my_location">Faʻaali loʻu nofoaga</string>
     <string name="location_off_title">Ua tape le nofoaga mo OBA Pocket</string>
     <string name="location_off_message">Ina ia vaʻai i nofoaga taofi latalata ia te oe, faʻataga le nofoaga i Faʻatulagaga.</string>
+    <string name="location_failed_title">Le mafai ona maua le mea o i ai oe</string>
+    <string name="location_failed_message">Saili nofoaga taofi e ala i le siitia o le faafanua po o le sailiga.</string>
     <string name="open_settings">Tatala Faʻatulagaga</string>
     <string name="not_now">E le o Nei</string>
     <string name="stop_pin_action">Faʻaali pasi o sosoo mai i lenei nofoaga taofi</string>

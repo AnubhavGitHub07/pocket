@@ -333,4 +333,34 @@ struct LocationPermissionTests {
         #expect(LocationPermission.status(of: .notDetermined) == .notAsked)
         #expect(LocationPermission.status(of: .authorizedWhenInUse) == .allowed)
     }
+
+    @Test func noLocationComingBackSaysSo() {
+        let permission = LocationPermission()
+        var found: CLLocationCoordinate2D?
+        var failed = 0
+        permission.waitForLocation(found: { found = $0 }, failed: { failed += 1 })
+        permission.locationManager(CLLocationManager(), didFailWithError: CLError(.locationUnknown))
+        #expect(failed == 1 && found == nil)
+        // Answered once: a late location doesn't move the map after all.
+        permission.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 47.6, longitude: -122.3)])
+        #expect(found == nil && failed == 1)
+    }
+
+    @Test func aLocationIsFoundOnce() {
+        let permission = LocationPermission()
+        var found: [CLLocationCoordinate2D] = []
+        var failed = 0
+        permission.waitForLocation(found: { found.append($0) }, failed: { failed += 1 })
+        permission.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 47.6, longitude: -122.3)])
+        permission.locationManager(CLLocationManager(), didFailWithError: CLError(.locationUnknown))
+        #expect(found.map(\.latitude) == [47.6] && failed == 0)
+    }
+
+    @Test func turningLocationOffMidRequestSaysNothing() {
+        let permission = LocationPermission()
+        var failed = 0
+        permission.waitForLocation(found: { _ in }, failed: { failed += 1 })
+        permission.locationManager(CLLocationManager(), didFailWithError: CLError(.denied))
+        #expect(failed == 0)
+    }
 }

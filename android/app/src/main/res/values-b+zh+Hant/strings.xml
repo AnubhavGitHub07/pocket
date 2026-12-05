@@ -68,6 +68,8 @@
     <string name="show_my_location">顯示我的位置</string>
     <string name="location_off_title">OBA Pocket 的定位權限已關閉</string>
     <string name="location_off_message">若要查看您附近的站牌，請在「設定」中允許取用位置。</string>
+    <string name="location_failed_title">無法確定你的位置</string>
+    <string name="location_failed_message">請改為移動地圖或搜尋來尋找站牌。</string>
     <string name="open_settings">打開設定</string>
     <string name="not_now">稍後再說</string>
     <string name="stop_pin_action">顯示此站牌的下一班公車</string>

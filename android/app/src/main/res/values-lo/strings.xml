@@ -68,6 +68,8 @@
     <string name="show_my_location">ສະແດງທີ່ຕັ້ງຂອງຂ້ອຍ</string>
     <string name="location_off_title">ທີ່ຕັ້ງຖືກປິດສຳລັບ OBA Pocket</string>
     <string name="location_off_message">ເພື່ອເບິ່ງປ້າຍໃກ້ທ່ານ, ກະລຸນາອະນຸຍາດທີ່ຕັ້ງໃນການຕັ້ງຄ່າ.</string>
+    <string name="location_failed_title">ບໍ່ສາມາດຊອກຫາບ່ອນທີ່ທ່ານຢູ່ໄດ້</string>
+    <string name="location_failed_message">ຊອກຫາປ້າຍໂດຍການເລື່ອນແຜນທີ່ ຫຼື ຄົ້ນຫາແທນ.</string>
     <string name="open_settings">ເປີດການຕັ້ງຄ່າ</string>
     <string name="not_now">ບໍ່ແມ່ນຕອນນີ້</string>
     <string name="stop_pin_action">ສະແດງລົດເມຖັດໄປຂອງປ້າຍນີ້</string>

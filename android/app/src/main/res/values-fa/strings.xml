@@ -69,6 +69,8 @@
     <string name="show_my_location">نمایش موقعیت من</string>
     <string name="location_off_title">موقعیت مکانی برای OBA Pocket خاموش است</string>
     <string name="location_off_message">برای دیدن ایستگاه‌های نزدیک خود، دسترسی به موقعیت مکانی را در تنظیمات مجاز کنید.</string>
+    <string name="location_failed_title">مکان شما پیدا نشد</string>
+    <string name="location_failed_message">به‌جای آن، با جابه‌جا کردن نقشه یا جست‌وجو ایستگاه‌ها را پیدا کنید.</string>
     <string name="open_settings">باز کردن تنظیمات</string>
     <string name="not_now">اکنون نه</string>
     <string name="stop_pin_action">نمایش اتوبوس‌های بعدی این ایستگاه</string>

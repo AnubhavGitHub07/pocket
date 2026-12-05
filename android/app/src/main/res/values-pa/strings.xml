@@ -69,6 +69,8 @@
     <string name="show_my_location">ਮੇਰਾ ਟਿਕਾਣਾ ਦਿਖਾਓ</string>
     <string name="location_off_title">OBA Pocket ਲਈ ਟਿਕਾਣਾ ਬੰਦ ਹੈ</string>
     <string name="location_off_message">ਆਪਣੇ ਨੇੜੇ ਦੇ ਸਟਾਪ ਦੇਖਣ ਲਈ, ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਟਿਕਾਣੇ ਦੀ ਇਜਾਜ਼ਤ ਦਿਓ।</string>
+    <string name="location_failed_title">ਪਤਾ ਨਹੀਂ ਲੱਗ ਸਕਿਆ ਕਿ ਤੁਸੀਂ ਕਿੱਥੇ ਹੋ</string>
+    <string name="location_failed_message">ਇਸ ਦੀ ਬਜਾਏ ਨਕਸ਼ਾ ਹਿਲਾ ਕੇ ਜਾਂ ਖੋਜ ਕੇ ਸਟਾਪ ਲੱਭੋ।</string>
     <string name="open_settings">ਸੈਟਿੰਗਾਂ ਖੋਲ੍ਹੋ</string>
     <string name="not_now">ਹੁਣ ਨਹੀਂ</string>
     <string name="stop_pin_action">ਇਸ ਸਟਾਪ ਦੀਆਂ ਅਗਲੀਆਂ ਬੱਸਾਂ ਦਿਖਾਓ</string>

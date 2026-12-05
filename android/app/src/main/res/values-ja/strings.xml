@@ -68,6 +68,8 @@
     <string name="show_my_location">現在地を表示</string>
     <string name="location_off_title">OBA Pocket の位置情報がオフです</string>
     <string name="location_off_message">近くの停留所を表示するには、設定で位置情報を許可してください。</string>
+    <string name="location_failed_title">現在地を取得できませんでした</string>
+    <string name="location_failed_message">代わりに地図を動かすか検索して停留所を探してください。</string>
     <string name="open_settings">設定を開く</string>
     <string name="not_now">後で</string>
     <string name="stop_pin_action">この停留所の次のバスを表示</string>
