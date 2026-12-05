@@ -144,6 +144,7 @@ final class FakePocketService: PocketService {
     }
 
     func reset() async throws {
+        try failIfAsked()
         state.withLock {
             $0.resets += 1
             $0.setUp = false

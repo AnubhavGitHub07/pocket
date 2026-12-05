@@ -215,6 +215,22 @@ struct AppModelTests {
         #expect(service.state.withLock { $0.setupConfigs.count } == 2)
     }
 
+    @Test func eachFailedChangeAgencyIsSaid() async {
+        service.state.withLock { $0.setUp = true }
+        let app = app()
+        await app.start()
+        service.state.withLock { $0.failure = .Storage(detail: "disk full") }
+        await app.changeAgency()
+        let first = app.problemAnnouncement
+        #expect(first != nil)
+        #expect(first?.text == "Couldn’t save to this device: disk full.")
+        #expect(first?.priority == .high)
+        await app.changeAgency()
+        // The same words, said again: the rider tried again.
+        #expect(app.problemAnnouncement != first)
+        #expect(app.problemAnnouncement?.text == first?.text)
+    }
+
     @Test func changeAgencyStartsOver() async {
         service.state.withLock { $0.setUp = true }
         saved.toggle("431")

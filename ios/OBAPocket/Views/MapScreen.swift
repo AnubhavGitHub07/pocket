@@ -42,6 +42,9 @@ struct MapScreen: View {
         .onAppear {
             if location == nil { location = LocationPermission() }
         }
+        // Here, not on the stop's panel: the panel is hidden while
+        // searching, and a problem found then must still be said.
+        .announces(map.selectionAnnouncement)
         .task { await map.autoRefresh() }
         .task { await map.followSavedStops() }
         .onChange(of: reduceMotion, initial: true) { _, reduce in map.reduceMotion = reduce }

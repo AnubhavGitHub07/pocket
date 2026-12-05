@@ -13,6 +13,9 @@ final class SettingsModel {
     private(set) var scheduleLine = ""
     private(set) var storage = ""
     private(set) var problem: String?
+    /// `problem`, said quietly when it starts: it can come from the reload
+    /// after Update Now, which mustn't cut off "Your map is ready."
+    private(set) var problemAnnouncement: Announcement?
     /// The update in progress, if any.
     private(set) var update: SetupModel?
     /// Why the last update failed.
@@ -69,7 +72,12 @@ final class SettingsModel {
             storage = locale.fileSize(status.storageBytes)
             problem = nil
         } catch {
-            problem = riderMessage(for: error, locale: locale)
+            let message = riderMessage(for: error, locale: locale)
+            // Not twice: a failed Update Now has just said these words.
+            if message != problem, message != updateFailure {
+                problemAnnouncement = Announcement(message, priority: .low)
+            }
+            problem = message
         }
     }
 

@@ -135,7 +135,8 @@ struct SettingsView: View {
             // Covers a failed update too: SetupModel announces its message,
             // so `updateFailure` isn't announced again.
             .announces(settings.announcement)
-            .announces(settings.problem ?? app.problem)
+            .announces(settings.problemAnnouncement)
+            .announces(app.problemAnnouncement)
             .task { await settings.load() }
             .sheet(isPresented: $showsWantMore) {
                 WantMoreView(isSeattle: app.isSeattle)

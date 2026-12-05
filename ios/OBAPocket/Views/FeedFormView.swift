@@ -101,9 +101,7 @@ struct FeedFormView: View {
         focus = first
         // High priority: VoiceOver reading the newly focused field would
         // otherwise cut the problem off.
-        var spoken = AttributedString(message)
-        spoken.accessibilitySpeechAnnouncementPriority = .high
-        AccessibilityNotification.Announcement(spoken).post()
+        Announcement(message, priority: .high).post()
     }
 }
 

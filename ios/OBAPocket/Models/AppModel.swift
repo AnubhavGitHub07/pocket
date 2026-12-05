@@ -31,6 +31,10 @@ final class AppModel {
     /// The "Want more?" sheet.
     var showsWantMore = false
     private(set) var problem: String?
+    /// `problem`, said each time the rider's Change Agency fails: high
+    /// priority, as VoiceOver reading the button its dialog gave focus back
+    /// to would otherwise cut it off.
+    private(set) var problemAnnouncement: Announcement?
     /// Change Agency is deleting the schedule: don't start an update.
     private(set) var isChangingAgency = false
 
@@ -308,7 +312,9 @@ final class AppModel {
         do {
             try await service.reset()
         } catch {
-            problem = riderMessage(for: error, locale: locale)
+            let message = riderMessage(for: error, locale: locale)
+            problem = message
+            problemAnnouncement = Announcement(message, priority: .high)
             return
         }
         savedStops.removeAll()

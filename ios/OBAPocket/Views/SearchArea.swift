@@ -98,7 +98,7 @@ struct SearchResults: View {
                     .foregroundStyle(Color.secondaryText)
                     .padding(16)
             } else if map.noResults {
-                Text(noResultsText)
+                Text(map.noResultsText)
                     .foregroundStyle(Color.secondaryText)
                     .padding(16)
             }
@@ -127,13 +127,7 @@ struct SearchResults: View {
         .background(Color(.systemBackground), in: .rect(cornerRadius: 14))
         .compositingGroup()
         .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
-        .announces(map.searchProblem)
-        .announces(map.noResults ? noResultsText : nil)
-    }
-
-    private var noResultsText: String {
-        let query = map.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return locale.text(Words("No stops match “\(query)”.", comment: "Search found nothing. The variable is what the rider typed."))
+        .announces(map.searchAnnouncement)
     }
 
     /// "Southbound · Stop 431 · E Line, D Line, 21".

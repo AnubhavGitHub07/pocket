@@ -44,6 +44,15 @@ final class MapModel {
     private(set) var noResults = false
     /// Why the search failed.
     private(set) var searchProblem: String?
+    /// That no stops match, or why the search failed: said when it's news,
+    /// not again for each letter typed while it stays so.
+    private(set) var searchAnnouncement: Announcement?
+    /// What a finished search came to, if not stops.
+    private enum SearchOutcome: Equatable {
+        case noStops
+        case problem(String)
+    }
+    @ObservationIgnored private var lastSearchOutcome: SearchOutcome?
 
     private(set) var selected: StopSummary?
     /// Every bus at the selected stop in the arrival window; nil until
@@ -51,6 +60,9 @@ final class MapModel {
     private(set) var selectedRows: [ArrivalRow]?
     /// Why the selected stop's buses couldn't load.
     private(set) var selectionProblem: String?
+    /// The selected stop's problem, said once when it starts (quietly if a
+    /// refresh found it), and again each time the rider asks.
+    private(set) var selectionAnnouncement: Announcement?
     /// Why the selected stop has no live times, when real-time failed.
     private(set) var selectedRealtimeNote: String?
     /// The selected stop's route shown, or `nil` for all.
@@ -227,6 +239,7 @@ final class MapModel {
         guard !text.isEmpty else {
             searchResults = []
             noResults = false
+            lastSearchOutcome = nil
             return
         }
         pendingSearch = Task {
@@ -236,15 +249,34 @@ final class MapModel {
                 try Task.checkCancellation()
                 searchResults = found.stops
                 noResults = found.stops.isEmpty
+                searchFinished(noResults ? .noStops : nil)
             } catch {
                 // Failed, not replaced by newer text: don't leave the old
                 // text's results showing (and tappable) under this text, and
                 // say why there are none.
                 if !Task.isCancelled {
                     searchResults = []
-                    searchProblem = riderMessage(for: error, locale: locale)
+                    let problem = riderMessage(for: error, locale: locale)
+                    searchProblem = problem
+                    searchFinished(.problem(problem))
                 }
             }
+        }
+    }
+
+    /// "No stops match “zebra”."
+    var noResultsText: String {
+        locale.text(Words("No stops match “\(trimmedQuery)”.", comment: "Search found nothing. The variable is what the rider typed."))
+    }
+
+    /// Says `outcome` (no stops, or a problem) unless the last search came to
+    /// the same: typing on past "No stops match" says nothing new.
+    private func searchFinished(_ outcome: SearchOutcome?) {
+        defer { lastSearchOutcome = outcome }
+        guard let outcome, outcome != lastSearchOutcome else { return }
+        switch outcome {
+        case .noStops: searchAnnouncement = Announcement(noResultsText)
+        case let .problem(problem): searchAnnouncement = Announcement(problem)
         }
     }
 
@@ -294,7 +326,7 @@ final class MapModel {
         selected = stop
         sheetExpanded = false
         pendingSelection?.cancel()
-        pendingSelection = Task { await refreshSelection() }
+        pendingSelection = Task { await refreshSelection(byRider: true) }
     }
 
     func closeSelection() {
@@ -339,14 +371,19 @@ final class MapModel {
         return rows.filter { $0.route == selectedFilter }
     }
 
-    private func refreshSelection() async {
+    /// `byRider`: the rider asked (tapped the stop), so a problem is said
+    /// even if it was said before.
+    private func refreshSelection(byRider: Bool = false) async {
         guard let stop = selected else { return }
         let asOf = now()
         do {
             let board = try await service.arrivals(stopID: stop.id, now: asOf, windowMinutes: ArrivalWindow.minutes)
             show(board, forSelected: stop.id, asOf: asOf)
         } catch {
-            showSelectionProblem(error, forSelected: stop.id, asOf: asOf)
+            // Replaced by a newer tap (or the map went away): that one says
+            // how it went, not this.
+            guard !Task.isCancelled else { return }
+            showSelectionProblem(error, forSelected: stop.id, asOf: asOf, byRider: byRider)
         }
     }
 
@@ -366,9 +403,13 @@ final class MapModel {
         selectionProblem = nil
     }
 
-    private func showSelectionProblem(_ error: any Error, forSelected id: String, asOf: Date) {
+    private func showSelectionProblem(_ error: any Error, forSelected id: String, asOf: Date, byRider: Bool = false) {
         guard selected?.id == id, asOf >= selectionAsOf else { return }
-        selectionProblem = riderMessage(for: error, locale: locale)
+        let problem = riderMessage(for: error, locale: locale)
+        if byRider || problem != selectionProblem {
+            selectionAnnouncement = Announcement(problem, priority: byRider ? .normal : .low)
+        }
+        selectionProblem = problem
     }
 
     // MARK: My Stops
@@ -526,6 +567,8 @@ final class MapModel {
                 await refreshSelection()
             }
         case let .failure(error):
+            // The map went away mid-refresh: nothing to say.
+            guard !Task.isCancelled else { return }
             showSelectionProblem(error, forSelected: selectedID, asOf: asOf)
         }
     }

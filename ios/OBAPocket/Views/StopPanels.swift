@@ -209,7 +209,6 @@ struct SelectedStopPanel: View {
         } content: {
             content
         }
-        .announces(map.selectionProblem)
     }
 
     private var header: some View {

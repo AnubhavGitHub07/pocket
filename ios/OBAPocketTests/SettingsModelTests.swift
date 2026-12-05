@@ -98,4 +98,28 @@ struct SettingsModelTests {
         await settings.updateNow()
         #expect(settings.updateStatus == "Couldn’t connect. Check your internet connection and try again.")
     }
+
+    @Test func aReloadThatFailsLikeTheUpdateIsntSaidTwice() async {
+        service.state.withLock { $0.savedConfig = seattlePreset() }
+        service.setupScript.withLock { [service] in
+            $0 = { _, _ in
+                service.state.withLock { $0.failure = .Offline(detail: "down") }
+                throw PocketError.Offline(detail: "down")
+            }
+        }
+        let settings = settings()
+        await settings.updateNow()
+        #expect(settings.announcement?.text == "Couldn’t connect. Check your internet connection and try again.")
+        #expect(settings.problem == settings.updateFailure)
+        #expect(settings.problemAnnouncement == nil)
+    }
+
+    @Test func aReloadThatFailsAfterTheMapIsReadyDoesntCutItOff() async {
+        service.state.withLock { $0.savedConfig = seattlePreset() }
+        let settings = settings()
+        settings.onUpdated = { [service] in service.state.withLock { $0.failure = .Offline(detail: "down") } }
+        await settings.updateNow()
+        #expect(settings.announcement?.text == "Your map is ready.")
+        #expect(settings.problemAnnouncement?.priority == .low)
+    }
 }

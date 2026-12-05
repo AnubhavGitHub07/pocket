@@ -182,6 +182,45 @@ struct MapModelTests {
         #expect(map.noResults)
     }
 
+    @Test func noMatchesIsSaidOnceWhileTheRiderKeepsTyping() async {
+        let map = model()
+        map.query = "zeb"
+        await map.pendingSearch?.value
+        let said = map.searchAnnouncement
+        #expect(said != nil)
+        #expect(said?.text == "No stops match “zeb”.")
+        map.query = "zebr"
+        await map.pendingSearch?.value
+        // Still none: nothing new to say.
+        #expect(map.searchAnnouncement == said)
+        map.query = "pike"
+        await map.pendingSearch?.value
+        map.query = "pikez"
+        await map.pendingSearch?.value
+        // From some stops to none: said again.
+        #expect(map.searchAnnouncement != said)
+        #expect(map.searchAnnouncement?.text == "No stops match “pikez”.")
+    }
+
+    @Test func aStopThatKeepsFailingIsSaidOnceAndQuietly() async {
+        let map = model()
+        map.select(pike)
+        await map.pendingSelection?.value
+        service.state.withLock { $0.failure = .Offline(detail: "down") }
+        await map.refresh()
+        let said = map.selectionAnnouncement
+        #expect(said != nil)
+        #expect(said?.text == "Couldn’t connect. Check your internet connection and try again.")
+        // Found by a refresh, not something the rider did: it waits its turn.
+        #expect(said?.priority == .low)
+        await map.refresh()
+        #expect(map.selectionAnnouncement == said)
+        // The rider tries again: said again.
+        map.select(pike)
+        await map.pendingSelection?.value
+        #expect(map.selectionAnnouncement != said)
+    }
+
     @Test func clearingTheSearchClearsResults() async {
         let map = model()
         map.query = "pike"

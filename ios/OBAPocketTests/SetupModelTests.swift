@@ -234,6 +234,7 @@ struct SetupModelTests {
         #expect(setup.announcement == nil)
         setup.apply(.downloading(bytes: 1_000_000, totalBytes: 10_000_000))
         #expect(setup.announcement?.text == "Downloading the schedule")
+        #expect(setup.announcement?.priority == .normal)
         let first = setup.announcement
         setup.apply(.downloading(bytes: 5_000_000, totalBytes: 10_000_000))
         #expect(setup.announcement == first)
@@ -251,6 +252,8 @@ struct SetupModelTests {
         let setup = model()
         await setup.run()
         #expect(setup.announcement?.text == "Your map is ready.")
+        // Not cut off by anything said after it.
+        #expect(setup.announcement?.priority == .high)
     }
 
     @Test func voiceOverHearsWhySetupFailed() async {
@@ -258,6 +261,7 @@ struct SetupModelTests {
         let setup = model()
         await setup.run()
         #expect(setup.announcement?.text == "That link didn’t download a GTFS schedule. Check that it points to the agency’s GTFS .zip file.")
+        #expect(setup.announcement?.priority == .high)
     }
 
     @Test func coreMessagesAreTranslated() {

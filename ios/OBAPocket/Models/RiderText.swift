@@ -27,6 +27,32 @@ extension Locale {
     }
 }
 
+/// Something for VoiceOver to say. Each has its own id, so the same words
+/// said again (a second failure) are said again.
+struct Announcement: Equatable, Sendable {
+    enum Priority: Sendable {
+        /// Waits for whatever VoiceOver is saying: what a refresh found.
+        case low
+        case normal
+        /// Not cut off by what's said next: how setup ended, or a failure
+        /// VoiceOver's move to a new focus would otherwise talk over.
+        case high
+    }
+
+    let id: Int
+    let text: String
+    let priority: Priority
+
+    @MainActor init(_ text: String, priority: Priority = .normal) {
+        Self.lastID += 1
+        id = Self.lastID
+        self.text = text
+        self.priority = priority
+    }
+
+    @MainActor private static var lastID = 0
+}
+
 /// What to tell a rider when something fails.
 func riderMessage(for error: any Error, locale: Locale = .current) -> String {
     guard let error = error as? PocketError else {
