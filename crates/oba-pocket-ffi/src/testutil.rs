@@ -97,6 +97,8 @@ pub struct Reply {
     pub pause: Duration,
     /// Sent as `Location`, for a redirect.
     pub location: Option<String>,
+    /// Sent as `ETag`; a request with `If-None-Match` naming it gets 304.
+    pub etag: Option<String>,
 }
 
 impl Reply {
@@ -107,6 +109,7 @@ impl Reply {
             pieces: 1,
             pause: Duration::ZERO,
             location: None,
+            etag: None,
         }
     }
 
@@ -125,6 +128,7 @@ impl Reply {
             pieces: 1,
             pause: Duration::ZERO,
             location: None,
+            etag: None,
         }
     }
 
@@ -136,6 +140,7 @@ impl Reply {
             pieces,
             pause,
             location: None,
+            etag: None,
         }
     }
 }
@@ -200,7 +205,10 @@ impl Server {
             }
             headers.push(h.trim().to_lowercase());
         }
-        self.requests.lock().unwrap().push((path.clone(), headers));
+        self.requests
+            .lock()
+            .unwrap()
+            .push((path.clone(), headers.clone()));
         let reply = self
             .replies
             .lock()
@@ -208,12 +216,26 @@ impl Server {
             .get(&path)
             .cloned()
             .unwrap_or(Reply::status(404));
+        let reply = match &reply.etag {
+            Some(etag) if headers.contains(&format!("if-none-match: {}", etag.to_lowercase())) => {
+                Reply {
+                    body: Vec::new(),
+                    ..Reply::status(304)
+                }
+            }
+            _ => reply,
+        };
         let mut out = conn;
         let location = reply
             .location
             .as_deref()
             .map(|l| format!("Location: {l}\r\n"))
-            .unwrap_or_default();
+            .unwrap_or_default()
+            + &reply
+                .etag
+                .as_deref()
+                .map(|e| format!("ETag: {e}\r\n"))
+                .unwrap_or_default();
         let head = format!(
             "HTTP/1.1 {} X\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n",
             reply.status,

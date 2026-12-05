@@ -38,6 +38,11 @@ pub use location::{Bounds, LocationQuery, Stop, StopsForLocation};
 /// rather than misread.
 const SCHEMA_VERSION: i64 = 1;
 
+/// Bumped whenever [`import`] writes the same feed differently (a fix to
+/// how stops or trips are read), so a caller that skips re-importing an
+/// unchanged feed knows to import it again.
+pub const IMPORT_VERSION: i64 = 1;
+
 /// What an import recorded about the feed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FeedMeta {
@@ -54,6 +59,9 @@ pub struct FeedMeta {
     pub routes: u64,
     pub trips: u64,
     pub stop_times: u64,
+    /// The [`IMPORT_VERSION`] that wrote the database (0 from before
+    /// versions were recorded).
+    pub import_version: i64,
 }
 
 /// An imported feed, open for reading.
@@ -172,6 +180,7 @@ fn read_meta(conn: &Connection) -> Result<FeedMeta, Error> {
         routes: int(take("routes"))? as u64,
         trips: int(take("trips"))? as u64,
         stop_times: int(take("stop_times"))? as u64,
+        import_version: int(take("import_version")).unwrap_or(0),
     })
 }
 

@@ -444,8 +444,9 @@ fn write_db<R: Read + Seek>(
         .map_or(0, |d| d.as_secs() as i64);
     let one = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, rusqlite::types::Value>(0));
     let served = "FROM stops WHERE id IN (SELECT stop FROM stop_routes)";
-    let meta: [(&str, rusqlite::types::Value); 11] = [
+    let meta: [(&str, rusqlite::types::Value); 12] = [
         ("imported_at", imported_at.into()),
+        ("import_version", crate::IMPORT_VERSION.into()),
         ("source_hash", hash.to_owned().into()),
         ("timezone", timezone.into()),
         (

@@ -134,6 +134,7 @@ mod tests {
         Body {
             reader: Box::new(std::io::Cursor::new(bytes)),
             len,
+            validators: Default::default(),
         }
     }
 

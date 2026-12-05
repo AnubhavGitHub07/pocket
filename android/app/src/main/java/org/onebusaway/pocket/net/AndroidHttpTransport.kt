@@ -52,6 +52,10 @@ class AndroidHttpTransport : HttpTransport {
                         connection.setRequestProperty(header.name, header.value)
                     }
                 }
+                // If-None-Match and the like: nothing secret, so every hop.
+                for (header in request.conditionalHeaders) {
+                    connection.setRequestProperty(header.name, header.value)
+                }
                 val status = connection.responseCode
                 if (status in REDIRECT_STATUSES && redirects < MAX_REDIRECTS) {
                     // A Location that won't parse is the server's fault: its
@@ -98,6 +102,9 @@ class AndroidHttpTransport : HttpTransport {
         override fun status(): UShort = status
 
         override fun contentLength(): ULong? = length
+
+        // The core asks only of a 2xx response, whose connection is still open.
+        override fun header(name: String): String? = connection.getHeaderField(name)
 
         override fun read(maxBytes: UInt): ByteArray {
             val input = stream ?: return ByteArray(0)

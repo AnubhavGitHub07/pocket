@@ -908,6 +908,7 @@ dependencies = [
  "http",
  "oba-pocket-core",
  "oba-pocket-db",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

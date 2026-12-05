@@ -47,5 +47,6 @@ workspace = true
 
 [dev-dependencies]
 chrono = { version = "0.4.45", default-features = false }
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
 tempfile = "3.27.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

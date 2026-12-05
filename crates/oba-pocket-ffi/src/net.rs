@@ -85,6 +85,51 @@ fn percent_decode(s: &str) -> String {
 pub struct Body {
     pub reader: Box<dyn Read + Send>,
     pub len: Option<u64>,
+    /// What to ask the server, next time, whether the body has changed.
+    pub validators: Validators,
+}
+
+/// A response's `ETag` and `Last-Modified`: sent back (as `If-None-Match`
+/// and `If-Modified-Since`), they let the server answer 304 Not Modified
+/// instead of sending an unchanged file again.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Validators {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_modified: Option<String>,
+}
+
+impl Validators {
+    /// From a response's headers, `get` giving each one's value.
+    pub fn from_headers(get: impl Fn(&str) -> Option<String>) -> Validators {
+        let get = |name| get(name).filter(|v| !v.trim().is_empty());
+        Validators {
+            etag: get("ETag"),
+            last_modified: get("Last-Modified"),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.etag.is_none() && self.last_modified.is_none()
+    }
+
+    /// The request headers asking whether the body changed since. With an
+    /// `ETag`, only `If-None-Match`: a date alone can call a different,
+    /// older file (a rollback, or a redirect now leading elsewhere)
+    /// unchanged, and servers ignore it beside `If-None-Match` anyway.
+    pub fn conditional_headers(&self) -> Vec<Header> {
+        let header = |name: &str, value: &Option<String>| {
+            value.clone().map(|value| Header {
+                name: name.into(),
+                value,
+            })
+        };
+        header("If-None-Match", &self.etag)
+            .or_else(|| header("If-Modified-Since", &self.last_modified))
+            .into_iter()
+            .collect()
+    }
 }
 
 impl std::fmt::Debug for Body {
@@ -118,8 +163,15 @@ pub fn check_headers(headers: &[Header]) -> Result<(), PocketError> {
     }
 }
 
-/// Opens `source` with `headers` for reading.
-pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Body, PocketError> {
+/// Opens `source` for reading, with `headers` (API keys: sent only to the
+/// link's own server) and `conditional` (asking whether the file changed:
+/// nothing secret, so sent wherever a redirect leads).
+pub fn open(
+    source: &Source,
+    headers: &[Header],
+    conditional: &[Header],
+    timeout: Timeout,
+) -> Result<Body, PocketError> {
     match source {
         Source::File(path) => {
             let file = File::open(path).map_err(|e| PocketError::Storage {
@@ -129,6 +181,7 @@ pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Bod
             Ok(Body {
                 reader: Box::new(std::io::BufReader::new(file)),
                 len,
+                validators: Validators::default(),
             })
         }
         Source::Http(url) => {
@@ -142,24 +195,35 @@ pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Bod
                 let request = HttpRequest {
                     url: url.clone(),
                     headers: headers.to_vec(),
+                    conditional_headers: conditional.to_vec(),
                     realtime: matches!(timeout, Timeout::Realtime),
                 };
                 return transport::open(transport.as_ref(), request);
             }
-            open_with_ureq(url, headers, timeout)
+            open_with_ureq(url, headers, conditional, timeout)
         }
     }
 }
 
 #[cfg(target_os = "android")]
-fn open_with_ureq(_url: &str, _headers: &[Header], _timeout: Timeout) -> Result<Body, PocketError> {
+fn open_with_ureq(
+    _url: &str,
+    _headers: &[Header],
+    _conditional: &[Header],
+    _timeout: Timeout,
+) -> Result<Body, PocketError> {
     Err(PocketError::Offline {
         detail: "the app set no HTTP transport (set_http_transport)".into(),
     })
 }
 
 #[cfg(not(target_os = "android"))]
-fn open_with_ureq(url: &str, headers: &[Header], timeout: Timeout) -> Result<Body, PocketError> {
+fn open_with_ureq(
+    url: &str,
+    headers: &[Header],
+    conditional: &[Header],
+    timeout: Timeout,
+) -> Result<Body, PocketError> {
     let invalid = || PocketError::InvalidUrl {
         url: url.to_owned(),
     };
@@ -185,13 +249,10 @@ fn open_with_ureq(url: &str, headers: &[Header], timeout: Timeout) -> Result<Bod
             }
             _ => req,
         };
-        let req = if hops.send_headers() {
-            headers
-                .iter()
-                .fold(req, |req, h| req.header(&h.name, &h.value))
-        } else {
-            req
-        };
+        let secret = headers.iter().filter(|_| hops.send_headers());
+        let req = secret
+            .chain(conditional)
+            .fold(req, |req, h| req.header(&h.name, &h.value));
         let res = req.call().map_err(|e| match (e, last_redirect) {
             // A redirect to a URL ureq won't take is the server's fault,
             // not the link's.
@@ -224,11 +285,16 @@ fn open_with_ureq(url: &str, headers: &[Header], timeout: Timeout) -> Result<Bod
     // Content-Length counts the encoded bytes; the reader yields
     // decoded ones, so with an encoding the length is unknown.
     let encoded = res.headers().contains_key("content-encoding");
+    let validators = Validators::from_headers(|name| {
+        let value = res.headers().get(name)?;
+        value.to_str().ok().map(str::to_owned)
+    });
     let body = res.into_body();
     let len = body.content_length().filter(|_| !encoded);
     Ok(Body {
         reader: Box::new(body.into_reader()),
         len,
+        validators,
     })
 }
 
@@ -325,7 +391,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("f");
         std::fs::write(&path, b"hello").unwrap();
-        let mut body = open(&Source::File(path), &[], Timeout::Download).unwrap();
+        let mut body = open(&Source::File(path), &[], &[], Timeout::Download).unwrap();
         assert_eq!(body.len, Some(5));
         let mut text = String::new();
         body.reader.read_to_string(&mut text).unwrap();
@@ -336,7 +402,7 @@ mod tests {
     fn a_missing_file_is_a_storage_error() {
         let missing = Source::File("/nonexistent/gtfs.zip".into());
         assert!(matches!(
-            open(&missing, &[], Timeout::Download),
+            open(&missing, &[], &[], Timeout::Download),
             Err(PocketError::Storage { .. })
         ));
     }
@@ -350,7 +416,7 @@ mod tests {
             value: "k".into(),
         }];
         let source = Source::parse(&server.url("/feed")).unwrap();
-        let mut body = open(&source, &headers, Timeout::Realtime).unwrap();
+        let mut body = open(&source, &headers, &[], Timeout::Realtime).unwrap();
         assert_eq!(body.len, Some(3));
         let mut bytes = Vec::new();
         body.reader.read_to_end(&mut bytes).unwrap();
@@ -367,7 +433,7 @@ mod tests {
     }
 
     fn read(source: &Source) -> Result<Vec<u8>, PocketError> {
-        let mut body = open(source, &key(), Timeout::Realtime)?;
+        let mut body = open(source, &key(), &[], Timeout::Realtime)?;
         let mut bytes = Vec::new();
         body.reader.read_to_end(&mut bytes).unwrap();
         Ok(bytes)
@@ -390,6 +456,35 @@ mod tests {
         let source = Source::parse(&feed.url("/a")).unwrap();
         assert_eq!(read(&source).unwrap(), b"abc");
         assert_eq!(sent_key(&feed), [true, true]);
+        assert_eq!(sent_key(&cdn), [false]);
+    }
+
+    #[test]
+    fn redirects_keep_the_conditional_headers_on_every_server() {
+        let (feed, cdn) = (Server::start(), Server::start());
+        feed.reply("/a", Reply::redirect(302, &cdn.url("/c")));
+        cdn.reply(
+            "/c",
+            Reply {
+                etag: Some("\"v1\"".into()),
+                ..Reply::ok(b"abc".to_vec())
+            },
+        );
+        let source = Source::parse(&feed.url("/a")).unwrap();
+        let tag = Validators {
+            etag: Some("\"v1\"".into()),
+            last_modified: None,
+        };
+        let not_modified = open(
+            &source,
+            &key(),
+            &tag.conditional_headers(),
+            Timeout::Download,
+        );
+        assert!(matches!(
+            not_modified,
+            Err(PocketError::ServerError { status: 304 })
+        ));
         assert_eq!(sent_key(&cdn), [false]);
     }
 
@@ -425,7 +520,7 @@ mod tests {
         let server = Server::start();
         let source = Source::parse(&server.url("/missing")).unwrap();
         assert!(matches!(
-            open(&source, &[], Timeout::Realtime),
+            open(&source, &[], &[], Timeout::Realtime),
             Err(PocketError::ServerError { status: 404 })
         ));
     }
@@ -434,7 +529,7 @@ mod tests {
     fn links_ureq_cannot_send_are_invalid() {
         let source = Source::parse("https://example.com/my feed.zip").unwrap();
         assert!(matches!(
-            open(&source, &[], Timeout::Realtime),
+            open(&source, &[], &[], Timeout::Realtime),
             Err(PocketError::InvalidUrl { url }) if url == "https://example.com/my feed.zip"
         ));
     }
@@ -449,7 +544,7 @@ mod tests {
             }];
             assert!(
                 matches!(
-                    open(&source, &headers, Timeout::Realtime),
+                    open(&source, &headers, &[], Timeout::Realtime),
                     Err(PocketError::InvalidHeader { name: n }) if n == name
                 ),
                 "{name:?}: {value:?}"
@@ -462,7 +557,7 @@ mod tests {
         // Nothing listens on port 9 (discard) of localhost.
         let source = Source::parse("http://127.0.0.1:9/feed").unwrap();
         assert!(matches!(
-            open(&source, &[], Timeout::Realtime),
+            open(&source, &[], &[], Timeout::Realtime),
             Err(PocketError::Offline { .. })
         ));
     }

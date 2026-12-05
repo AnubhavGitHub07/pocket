@@ -454,6 +454,83 @@ fn my_stops_keeps_a_stop_without_coordinates() {
 }
 
 #[test]
+fn update_now_skips_an_unchanged_schedule() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let server = Server::start();
+    let tagged = |etag: &str| Reply {
+        etag: Some(etag.into()),
+        ..Reply::ok(gtfs_zip())
+    };
+    server.reply("/gtfs.zip", tagged("\"v1\""));
+    let config = FeedConfig {
+        static_url: server.url("/gtfs.zip"),
+        trip_updates_url: None,
+        headers: Vec::new(),
+    };
+    let first = pocket.setup(config.clone(), quiet()).unwrap();
+    let sent = |n: usize| server.requests.lock().unwrap()[n].1.clone();
+    assert!(!sent(0).iter().any(|h| h.starts_with("if-none-match")));
+
+    // Unchanged: the server says so, and the schedule stays as it was.
+    let progress = Arc::new(Recorder::default());
+    let again = pocket.setup(config.clone(), progress.clone()).unwrap();
+    assert!(sent(1).contains(&"if-none-match: \"v1\"".to_owned()));
+    assert_eq!(again.imported_at, first.imported_at);
+    let seen = progress.seen();
+    assert!(
+        !seen.iter().any(|p| matches!(
+            p,
+            SetupProgress::Downloading { .. } | SetupProgress::Building { .. }
+        )),
+        "{seen:?}"
+    );
+    assert!(
+        seen.contains(&SetupProgress::Built {
+            stops: first.stop_count
+        }),
+        "{seen:?}"
+    );
+    assert!(
+        !pocket
+            .arrivals("1000".into(), MONDAY_2PM, 35)
+            .unwrap()
+            .arrivals
+            .is_empty()
+    );
+
+    // Changed: downloaded and imported again, and its tag kept, across a
+    // relaunch.
+    server.reply("/gtfs.zip", tagged("\"v2\""));
+    std::thread::sleep(Duration::from_millis(1100));
+    let changed = pocket.setup(config.clone(), quiet()).unwrap();
+    assert!(changed.imported_at > first.imported_at);
+    drop(pocket);
+    open(&dir).setup(config.clone(), quiet()).unwrap();
+    assert!(sent(3).contains(&"if-none-match: \"v2\"".to_owned()));
+
+    // Another agency's link never sends the last one's tag.
+    server.reply("/other.zip", tagged("\"v2\""));
+    let other = FeedConfig {
+        static_url: server.url("/other.zip"),
+        ..config
+    };
+    open(&dir).setup(other.clone(), quiet()).unwrap();
+    assert!(!sent(4).iter().any(|h| h.starts_with("if-none-match")));
+
+    // A schedule imported by an older version's rules is downloaded and
+    // imported again, so an app update's import fixes reach it.
+    open(&dir).setup(other.clone(), quiet()).unwrap();
+    assert!(sent(5).contains(&"if-none-match: \"v2\"".to_owned()));
+    rusqlite::Connection::open(dir.path().join("data").join(DB_FILE))
+        .unwrap()
+        .execute("UPDATE meta SET value = 0 WHERE key = 'import_version'", [])
+        .unwrap();
+    open(&dir).setup(other, quiet()).unwrap();
+    assert!(!sent(6).iter().any(|h| h.starts_with("if-none-match")));
+}
+
+#[test]
 fn updating_the_schedule_swaps_in_the_new_one() {
     let dir = tempfile::tempdir().unwrap();
     let pocket = open(&dir);

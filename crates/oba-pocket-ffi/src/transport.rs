@@ -17,7 +17,12 @@ use crate::{Header, PocketError};
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HttpRequest {
     pub url: String,
+    /// The feed's custom headers (API keys): only for the link's own
+    /// server, as [`redirect_keeps_headers`] says.
     pub headers: Vec<Header>,
+    /// Headers asking whether the file changed (`If-None-Match`): nothing
+    /// secret, so sent on every request, redirects included.
+    pub conditional_headers: Vec<Header>,
     /// A real-time feed (a rider is waiting: give up after about 20
     /// seconds), not the static zip (big, on a slow connection: no overall
     /// limit, but fail when a read stalls for a minute).
@@ -81,6 +86,8 @@ pub trait HttpResponse: Send + Sync {
     fn status(&self) -> u16;
     /// The body's length (after any decoding), if known.
     fn content_length(&self) -> Option<u64>;
+    /// The response header `name` (any case), if the server sent it.
+    fn header(&self, name: String) -> Option<String>;
     /// The body's next bytes: at most `max_bytes`, and none at its end.
     fn read(&self, max_bytes: u32) -> Result<Vec<u8>, TransportError>;
 }
@@ -112,6 +119,7 @@ pub(crate) fn open(
     }
     Ok(crate::net::Body {
         len: response.content_length(),
+        validators: crate::net::Validators::from_headers(|name| response.header(name.into())),
         reader: Box::new(ResponseReader {
             response,
             chunk: Vec::new(),
@@ -216,6 +224,9 @@ mod tests {
         fn content_length(&self) -> Option<u64> {
             Some(self.body.len() as u64)
         }
+        fn header(&self, name: String) -> Option<String> {
+            name.eq_ignore_ascii_case("etag").then(|| "\"fake\"".into())
+        }
         fn read(&self, max_bytes: u32) -> Result<Vec<u8>, TransportError> {
             let mut state = self.state.lock().unwrap();
             let (pos, reads) = &mut *state;
@@ -242,6 +253,7 @@ mod tests {
                 name: "X-Api-Key".into(),
                 value: "k".into(),
             }],
+            conditional_headers: Vec::new(),
             realtime: false,
         }
     }
@@ -251,6 +263,8 @@ mod tests {
         let fake = Fake::new(200, b"hello, world");
         let mut body = open(&fake, request()).unwrap();
         assert_eq!(body.len, Some(12));
+        assert_eq!(body.validators.etag.as_deref(), Some("\"fake\""));
+        assert_eq!(body.validators.last_modified, None);
         let mut text = String::new();
         body.reader.read_to_string(&mut text).unwrap();
         assert_eq!(text, "hello, world");

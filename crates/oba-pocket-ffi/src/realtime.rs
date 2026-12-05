@@ -67,7 +67,7 @@ pub fn fetch(link: &str, headers: &[Header]) -> Fetched {
 fn fetch_capped(link: &str, headers: &[Header], max: u64) -> Fetched {
     let rider = |e: PocketError| e.to_string();
     let source = Source::parse(link).map_err(rider)?;
-    let mut body = net::open(&source, headers, Timeout::Realtime).map_err(rider)?;
+    let mut body = net::open(&source, headers, &[], Timeout::Realtime).map_err(rider)?;
     read_capped(&mut body.reader, max).map(Arc::from)
 }
 

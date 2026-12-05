@@ -33,7 +33,7 @@ use oba_pocket_core::{Index, Realtime, StopFilter};
 use oba_pocket_db::{Bounds, FeedDb};
 
 use crate::config::State;
-use crate::net::{self, Source, Timeout};
+use crate::net::{self, Source, Timeout, Validators};
 use crate::secret::SecretStore;
 use crate::view::{ArrivalItem, StopArrivals, StopList, StopSummary};
 use crate::{FeedConfig, PocketError, RealtimeCheck, RealtimeStatus, realtime, setup};
@@ -46,6 +46,22 @@ const LOCK_FILE: &str = "setup.lock";
 /// Where `move_file` copies `DB_FILE` into the shared directory when it
 /// can't rename it there (a different volume).
 const COPYING_FILE: &str = "feed.sqlite.copying";
+
+/// Where setup's schedule comes from.
+enum Schedule {
+    /// A zip to import: the link's file, or a download (deleted once
+    /// imported), with what identifies the download.
+    Zip {
+        path: PathBuf,
+        downloaded: bool,
+        validators: Validators,
+    },
+    /// The server said the installed schedule hasn't changed.
+    Unchanged {
+        validators: Validators,
+        db: Box<FeedDb>,
+    },
+}
 
 /// Told how setup is going. Called on the thread running `setup`.
 #[uniffi::export(with_foreign)]
@@ -278,7 +294,8 @@ impl Pocket {
         let setup_file = lock_file(&self.work)?;
         setup_file.lock()?;
 
-        let (zip, downloaded) = match source {
+        let installed = self.shared.join(DB_FILE);
+        let schedule = match source {
             Source::File(path) => {
                 let size = std::fs::metadata(&path)
                     .map_err(|e| PocketError::Storage {
@@ -289,35 +306,92 @@ impl Pocket {
                     bytes: size,
                     total_bytes: Some(size),
                 });
-                (path, false)
+                Schedule::Zip {
+                    path,
+                    downloaded: false,
+                    validators: Validators::default(),
+                }
             }
             Source::Http(_) => {
-                let dest = self.work.join(DOWNLOAD_FILE);
-                let body = net::open(&source, &config.headers, Timeout::Download)?;
-                setup::download(body, &dest, &canceled, |bytes, total_bytes| {
-                    listener.on_progress(SetupProgress::Downloading { bytes, total_bytes });
-                })?;
-                (dest, true)
+                // Update Now: ask the server whether the schedule changed
+                // since it was downloaded.
+                let saved = self.saved_schedule(&config.static_url);
+                let conditional = saved
+                    .as_ref()
+                    .map(|(validators, _)| validators.conditional_headers())
+                    .unwrap_or_default()
+                    .into_iter()
+                    // A header the feed itself sets (its own If-None-Match)
+                    // wins, rather than being sent twice.
+                    .filter(|c| {
+                        !config
+                            .headers
+                            .iter()
+                            .any(|h| h.name.eq_ignore_ascii_case(&c.name))
+                    })
+                    .collect::<Vec<_>>();
+                match (
+                    net::open(&source, &config.headers, &conditional, Timeout::Download),
+                    saved,
+                ) {
+                    (Err(PocketError::ServerError { status: 304 }), Some((validators, db))) => {
+                        // Canceled while the server answered: stop, as a
+                        // download would have.
+                        if canceled() {
+                            return Err(PocketError::Canceled);
+                        }
+                        Schedule::Unchanged {
+                            validators,
+                            db: Box::new(db),
+                        }
+                    }
+                    (body, saved) => {
+                        // Not held open through the download.
+                        drop(saved);
+                        let body = body?;
+                        let validators = body.validators.clone();
+                        let path = self.work.join(DOWNLOAD_FILE);
+                        setup::download(body, &path, &canceled, |bytes, total_bytes| {
+                            listener.on_progress(SetupProgress::Downloading { bytes, total_bytes });
+                        })?;
+                        Schedule::Zip {
+                            path,
+                            downloaded: true,
+                            validators,
+                        }
+                    }
+                }
             }
         };
-        // Built in the work directory, then moved whole into the shared one.
-        let built = self.work.join(DB_FILE);
-        let imported = setup::import(&zip, &built, &canceled, |fraction| {
-            listener.on_progress(SetupProgress::Building { fraction });
+        let (db, schedule_validators) = match schedule {
+            Schedule::Zip {
+                path,
+                downloaded,
+                validators,
+            } => {
+                // Built in the work directory, then moved whole into the
+                // shared one.
+                let built = self.work.join(DB_FILE);
+                let imported = setup::import(&path, &built, &canceled, |fraction| {
+                    listener.on_progress(SetupProgress::Building { fraction });
+                });
+                if downloaded {
+                    let _ = std::fs::remove_file(&path);
+                }
+                imported?;
+                if built != installed {
+                    move_file(&built, &installed)?;
+                }
+                (FeedDb::open(&installed)?, validators)
+            }
+            Schedule::Unchanged { validators, db } => (*db, validators),
+        };
+        listener.on_progress(SetupProgress::Built {
+            stops: db.meta().stops,
         });
-        if downloaded {
-            let _ = std::fs::remove_file(&zip);
-        }
-        let meta = imported?;
-        let installed = self.shared.join(DB_FILE);
-        if built != installed {
-            move_file(&built, &installed)?;
-        }
-        listener.on_progress(SetupProgress::Built { stops: meta.stops });
         // From here the new schedule is in place: finish setting it up even
         // if canceled, so the saved links always match the schedule. Queries
         // keep the previous schedule and links until both are swapped below.
-        let db = FeedDb::open(&installed)?;
         // Save the new links before the real-time check (up to 20 s), so an
         // app killed during it doesn't relaunch with the new schedule and
         // the previous agency's links.
@@ -327,6 +401,7 @@ impl Pocket {
             last_realtime: None,
             source_hash: source_hash.clone(),
             secret_headers: false,
+            schedule_validators: schedule_validators.clone(),
         }
         .save(&self.shared, self.secrets.as_deref())?;
 
@@ -358,6 +433,7 @@ impl Pocket {
             }),
             source_hash,
             secret_headers: false,
+            schedule_validators,
         };
         // The new links are already saved; failing to add the real-time
         // check to them mustn't leave the previous schedule in memory and
@@ -638,6 +714,28 @@ impl Pocket {
             }
         }
         f(db.as_ref().ok_or(PocketError::NotSetUp)?)
+    }
+
+    /// What identifies the schedule last downloaded from `link`, with that
+    /// schedule open, if the saved links are for `link` and the installed
+    /// database is that download, built by this version's import rules (a
+    /// schedule left by a setup that failed after its import isn't, nor
+    /// one an app update would import differently).
+    fn saved_schedule(&self, link: &str) -> Option<(Validators, FeedDb)> {
+        let saved = {
+            let mut state = lock(&self.state);
+            self.reload_state(&mut state);
+            state.clone()?
+        };
+        let validators = saved.schedule_validators;
+        if saved.config.static_url != link || validators.is_empty() {
+            return None;
+        }
+        let db = FeedDb::open(&self.shared.join(DB_FILE)).ok()?;
+        let meta = db.meta();
+        let current = saved.source_hash.as_deref() == Some(meta.source_hash.as_str())
+            && meta.import_version == oba_pocket_db::IMPORT_VERSION;
+        current.then_some((validators, db))
     }
 
     /// Reads `state.json` again if `state` is empty: it may have been

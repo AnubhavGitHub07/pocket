@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::PocketError;
+use crate::net::Validators;
 use crate::secret::SecretStore;
 
 /// The secret store's name for the headers' values: a [`SavedValues`], in
@@ -85,6 +86,10 @@ pub struct State {
     /// The headers' values are in the app's [`SecretStore`], and blank here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub secret_headers: bool,
+    /// What the server said identifies the schedule downloaded from
+    /// `config.static_url`, so Update Now can ask whether it changed.
+    #[serde(default, skip_serializing_if = "Validators::is_empty")]
+    pub schedule_validators: Validators,
 }
 
 impl State {
@@ -219,6 +224,7 @@ mod tests {
             }),
             source_hash: Some("abc".into()),
             secret_headers: false,
+            schedule_validators: Validators::default(),
         };
         state.save(dir.path(), None).unwrap();
         assert_eq!(State::load(dir.path(), None), Some(state));
@@ -236,6 +242,7 @@ mod tests {
             last_realtime: None,
             source_hash: Some("abc".into()),
             secret_headers: false,
+            schedule_validators: Validators::default(),
         }
     }
 
