@@ -81,6 +81,8 @@
     <string name="my_stops">ਮੇਰੇ ਸਟਾਪ</string>
     <string name="my_stops_none_saved">ਅਜੇ ਕੋਈ ਨਹੀਂ ਸੰਭਾਲਿਆ</string>
     <string name="my_stops_failed">ਸਮੇਂ ਪ੍ਰਾਪਤ ਨਹੀਂ ਹੋ ਸਕੇ</string>
+    <string name="my_stops_gone">ਹੁਣ ਇਸ ਏਜੰਸੀ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਵਿੱਚ ਨਹੀਂ ਹੈ</string>
+    <string name="remove_gone_stop">ਮੇਰੇ ਸਟਾਪਾਂ ਤੋਂ ਹਟਾਓ</string>
     <string name="my_stops_live">ਲਾਈਵ · %1$s</string>
     <string name="my_stops_scheduled">ਨਿਰਧਾਰਿਤ ਸਮੇਂ · %1$s</string>
     <string name="my_stops_expand">ਮੇਰੇ ਸਟਾਪ ਦਾ ਹੋਰ ਹਿੱਸਾ ਦਿਖਾਓ</string>

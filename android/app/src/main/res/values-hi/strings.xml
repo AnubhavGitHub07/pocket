@@ -81,6 +81,8 @@
     <string name="my_stops">मेरे स्टॉप</string>
     <string name="my_stops_none_saved">अभी कोई स्टॉप सहेजा नहीं गया</string>
     <string name="my_stops_failed">समय नहीं मिल सके</string>
+    <string name="my_stops_gone">अब इस एजेंसी की समय-सारणी में नहीं है</string>
+    <string name="remove_gone_stop">मेरे स्टॉप से हटाएँ</string>
     <string name="my_stops_live">लाइव · %1$s</string>
     <string name="my_stops_scheduled">निर्धारित समय · %1$s</string>
     <string name="my_stops_expand">मेरे स्टॉप का अधिक हिस्सा दिखाएं</string>

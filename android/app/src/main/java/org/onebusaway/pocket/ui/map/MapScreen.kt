@@ -161,6 +161,7 @@ fun MapScreen(app: AppModel, map: MapModel) {
                             state, located,
                             locate = ::locate,
                             open = { id -> scope.launch { map.open(id) } },
+                            remove = map::unsave,
                             openSettings = app::openSettings,
                             wantMore = { app.setWantMore(true) },
                         )

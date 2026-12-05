@@ -81,6 +81,8 @@
     <string name="my_stops">Dhaabbiiwwan Koo</string>
     <string name="my_stops_none_saved">Hanga ammaa homtuu hin olkaa\'amne</string>
     <string name="my_stops_failed">Yeroo argachuu hin dandeenye</string>
+    <string name="my_stops_gone">Kana booda sagantaa dhaabbata kanaa keessa hin jiru</string>
+    <string name="remove_gone_stop">Dhaabbiiwwan Koo irraa haqi</string>
     <string name="my_stops_live">Yeroo qabatamaa · %1$s</string>
     <string name="my_stops_scheduled">Yeroo sagantaa\'e · %1$s</string>
     <string name="my_stops_expand">Dhaabbiiwwan Koo dabalataan agarsiisi</string>

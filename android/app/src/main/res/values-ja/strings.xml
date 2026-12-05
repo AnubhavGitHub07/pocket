@@ -80,6 +80,8 @@
     <string name="my_stops">マイ停留所</string>
     <string name="my_stops_none_saved">まだ保存されていません</string>
     <string name="my_stops_failed">時刻を取得できませんでした</string>
+    <string name="my_stops_gone">この事業者の時刻表にはもうありません</string>
+    <string name="remove_gone_stop">マイ停留所から削除</string>
     <string name="my_stops_live">リアルタイム · %1$s</string>
     <string name="my_stops_scheduled">時刻表の時刻 · %1$s</string>
     <string name="my_stops_expand">マイ停留所を広げて表示</string>

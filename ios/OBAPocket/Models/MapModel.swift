@@ -16,6 +16,9 @@ struct BoardStop: Identifiable, Equatable {
     let title: String
     let subtitle: String
     let rows: [ArrivalRow]
+    /// Saved, but no longer in the schedule: the card says so, with a
+    /// button that removes it.
+    var isGone = false
 }
 
 /// The home screen: the stop map, search, the selected stop, and My Stops.
@@ -261,6 +264,15 @@ final class MapModel {
         Task { await refreshBoard() }
     }
 
+    /// Unsaves `id` (Remove, on a stop the schedule no longer has): its card
+    /// goes at once, and a second tap can't save it again as a toggle would.
+    func unsave(_ id: String) {
+        guard savedStops.contains(id) else { return }
+        savedStops.toggle(id)
+        board.removeAll { $0.id == id }
+        Task { await refreshBoard() }
+    }
+
     /// Two buses per stop, or four with the sheet expanded.
     func rows(for stop: BoardStop) -> [ArrivalRow] {
         Array(stop.rows.prefix(sheetExpanded ? 4 : 2))
@@ -285,13 +297,24 @@ final class MapModel {
             }
             return
         }
+        // A saved stop the schedule no longer has gets no board: it stays
+        // listed, in the order saved, so the rider can remove it.
+        let found = Dictionary(boards.map { ($0.stopId, $0) }, uniquingKeysWith: { first, _ in first })
         var entries: [BoardStop] = []
-        for arrivals in boards {
-            let summary = await summary(of: arrivals.stopId)
+        for id in ids {
+            guard let arrivals = found[id] else {
+                entries.append(BoardStop(
+                    id: id, title: stopNumber(id, locale: locale),
+                    subtitle: locale.text(Words("No longer in this agency’s schedule", comment: "My Stops: a saved stop that isn’t in the agency’s latest schedule.")),
+                    rows: [], isGone: true
+                ))
+                continue
+            }
+            let summary = await summary(of: id)
             entries.append(BoardStop(
-                id: arrivals.stopId,
+                id: id,
                 title: summary?.name ?? arrivals.stopName,
-                subtitle: summary.map { stopMeta($0, locale: locale) } ?? stopNumber(arrivals.stopId, locale: locale),
+                subtitle: summary.map { stopMeta($0, locale: locale) } ?? stopNumber(id, locale: locale),
                 rows: arrivals.arrivals.map(formatter.row)
             ))
         }

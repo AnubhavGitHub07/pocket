@@ -82,6 +82,8 @@
     <string name="my_stops">Mis paradas</string>
     <string name="my_stops_none_saved">Aún no hay paradas guardadas</string>
     <string name="my_stops_failed">No se pudieron obtener los horarios</string>
+    <string name="my_stops_gone">Ya no está en el horario de esta agencia</string>
+    <string name="remove_gone_stop">Quitar de Mis paradas</string>
     <string name="my_stops_live">En vivo · %1$s</string>
     <string name="my_stops_scheduled">Horas programadas · %1$s</string>
     <string name="my_stops_expand">Ver más de Mis paradas</string>

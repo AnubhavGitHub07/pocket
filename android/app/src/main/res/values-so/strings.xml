@@ -81,6 +81,8 @@
     <string name="my_stops">Joogsiyadayda</string>
     <string name="my_stops_none_saved">Wali waxba lama keydin</string>
     <string name="my_stops_failed">Wakhtiyada lama helin</string>
+    <string name="my_stops_gone">Kuma jiro jadwalka hay\'addan</string>
+    <string name="remove_gone_stop">Ka saar Joogsiyadayda</string>
     <string name="my_stops_live">Toos ah · %1$s</string>
     <string name="my_stops_scheduled">Wakhtiyada jadwalka · %1$s</string>
     <string name="my_stops_expand">Muuji in badan oo Joogsiyadayda ah</string>

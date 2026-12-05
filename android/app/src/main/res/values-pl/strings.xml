@@ -83,6 +83,8 @@
     <string name="my_stops">Moje przystanki</string>
     <string name="my_stops_none_saved">Brak zapisanych przystanków</string>
     <string name="my_stops_failed">Nie udało się pobrać godzin</string>
+    <string name="my_stops_gone">Nie ma go już w rozkładzie tego przewoźnika</string>
+    <string name="remove_gone_stop">Usuń z Moich przystanków</string>
     <string name="my_stops_live">Na żywo · %1$s</string>
     <string name="my_stops_scheduled">Godziny z rozkładu · %1$s</string>
     <string name="my_stops_expand">Pokaż więcej z listy Moje przystanki</string>

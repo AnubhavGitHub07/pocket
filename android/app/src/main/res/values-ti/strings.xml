@@ -81,6 +81,8 @@
     <string name="my_stops">መዕረፍታተይ</string>
     <string name="my_stops_none_saved">ገና ዝተዓቀበ የለን</string>
     <string name="my_stops_failed">ሰዓታት ክርከብ ኣይከኣለን</string>
+    <string name="my_stops_gone">ኣብ ሰሌዳ ግዜ ናይዚ ትካል የለን</string>
+    <string name="remove_gone_stop">ካብ መዕረፍታተይ ኣውጽእ</string>
     <string name="my_stops_live">ብቐጥታ · %1$s</string>
     <string name="my_stops_scheduled">ዝተመደበ ሰዓታት · %1$s</string>
     <string name="my_stops_expand">ዝያዳ ካብ መዕረፍታተይ ኣርኢ</string>

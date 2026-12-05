@@ -80,6 +80,8 @@
     <string name="my_stops">我的站点</string>
     <string name="my_stops_none_saved">尚未保存任何站点</string>
     <string name="my_stops_failed">无法获取到站时间</string>
+    <string name="my_stops_gone">已不在该公交机构的时刻表中</string>
+    <string name="remove_gone_stop">从我的站点中移除</string>
     <string name="my_stops_live">实时 · %1$s</string>
     <string name="my_stops_scheduled">计划时间 · %1$s</string>
     <string name="my_stops_expand">展开“我的站点”</string>

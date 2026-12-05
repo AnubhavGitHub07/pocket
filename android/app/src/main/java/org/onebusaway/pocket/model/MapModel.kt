@@ -22,7 +22,14 @@ import org.onebusaway.pocket.service.SavedStops
 data class MapFocus(val latitude: Double, val longitude: Double, val request: Int)
 
 /** A saved stop and its next buses, for My Stops. */
-data class BoardStop(val id: String, val title: String, val subtitle: String, val rows: List<ArrivalRow>)
+data class BoardStop(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val rows: List<ArrivalRow>,
+    /** Saved, but no longer in the schedule: the card says so, with a button that removes it. */
+    val isGone: Boolean = false,
+)
 
 /** The home screen: the stop map, search, the selected stop, and My Stops. */
 class MapModel(
@@ -255,6 +262,19 @@ class MapModel(
         scope.launch { refreshBoard() }
     }
 
+    /**
+     * Unsaves [id] (Remove, on a stop the schedule no longer has): its card
+     * goes at once, and a second tap can't save it again as a toggle would.
+     */
+    fun unsave(id: String) {
+        if (!savedStops.contains(id)) return
+        savedStops.toggle(id)
+        _state.update { current ->
+            current.copy(savedIds = savedStops.ids.value, board = current.board.filter { it.id != id })
+        }
+        scope.launch { refreshBoard() }
+    }
+
     suspend fun refreshBoard() {
         val ids = savedStops.ids.value
         _state.update { it.copy(savedIds = ids) }
@@ -281,12 +301,23 @@ class MapModel(
             }
             return
         }
-        val entries = boards.map { arrivals ->
-            val summary = summary(arrivals.stopId)
+        // A saved stop the schedule no longer has gets no board: it stays
+        // listed, in the order saved, so the rider can remove it.
+        val found = boards.associateBy { it.stopId }
+        val entries = ids.map { id ->
+            val arrivals = found[id]
+                ?: return@map BoardStop(
+                    id = id,
+                    title = stopNumber(id, strings),
+                    subtitle = strings.get(R.string.my_stops_gone),
+                    rows = emptyList(),
+                    isGone = true,
+                )
+            val summary = summary(id)
             BoardStop(
-                id = arrivals.stopId,
+                id = id,
                 title = summary?.name ?: arrivals.stopName,
-                subtitle = summary?.let { stopMeta(it, strings) } ?: stopNumber(arrivals.stopId, strings),
+                subtitle = summary?.let { stopMeta(it, strings) } ?: stopNumber(id, strings),
                 rows = arrivals.arrivals.map(formatter::row),
             )
         }

@@ -80,6 +80,8 @@
     <string name="my_stops">ປ້າຍຂອງຂ້ອຍ</string>
     <string name="my_stops_none_saved">ຍັງບໍ່ໄດ້ບັນທຶກ</string>
     <string name="my_stops_failed">ບໍ່ສາມາດໂຫລດເວລາໄດ້</string>
+    <string name="my_stops_gone">ບໍ່ມີໃນຕາຕະລາງເວລາຂອງອົງການນີ້ອີກແລ້ວ</string>
+    <string name="remove_gone_stop">ລຶບອອກຈາກປ້າຍຂອງຂ້ອຍ</string>
     <string name="my_stops_live">ເວລາຈິງ · %1$s</string>
     <string name="my_stops_scheduled">ເວລາຕາມກຳນົດ · %1$s</string>
     <string name="my_stops_expand">ສະແດງປ້າຍຂອງຂ້ອຍເພີ່ມເຕີມ</string>

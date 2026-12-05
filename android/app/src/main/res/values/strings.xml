@@ -130,6 +130,8 @@
     <string name="my_stops">My Stops</string>
     <string name="my_stops_none_saved">None saved yet</string>
     <string name="my_stops_failed">Couldn’t get times</string>
+    <string name="my_stops_gone">No longer in this agency’s schedule</string>
+    <string name="remove_gone_stop">Remove from My Stops</string>
     <!-- Times include real-time data, as of the time shown (8:52 PM). -->
     <string name="my_stops_live">Live · %1$s</string>
     <!-- Times are from the timetable only, as of the time shown (8:52 PM). -->

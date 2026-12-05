@@ -81,6 +81,8 @@
     <string name="my_stops">Aking mga Hintuan</string>
     <string name="my_stops_none_saved">Wala pang naka-save</string>
     <string name="my_stops_failed">Hindi makuha ang mga oras</string>
+    <string name="my_stops_gone">Wala na sa iskedyul ng ahensiyang ito</string>
+    <string name="remove_gone_stop">Alisin sa Aking mga Hintuan</string>
     <string name="my_stops_live">Live · %1$s</string>
     <string name="my_stops_scheduled">Mga oras sa iskedyul · %1$s</string>
     <string name="my_stops_expand">Ipakita ang higit pa sa Aking mga Hintuan</string>

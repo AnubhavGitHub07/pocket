@@ -80,6 +80,8 @@
     <string name="my_stops">我的站牌</string>
     <string name="my_stops_none_saved">尚未儲存任何站牌</string>
     <string name="my_stops_failed">無法取得到站時間</string>
+    <string name="my_stops_gone">已不在該客運業者的時刻表中</string>
+    <string name="remove_gone_stop">從我的站牌中移除</string>
     <string name="my_stops_live">即時 · %1$s</string>
     <string name="my_stops_scheduled">預定時間 · %1$s</string>
     <string name="my_stops_expand">展開「我的站牌」</string>

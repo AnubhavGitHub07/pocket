@@ -80,6 +80,8 @@
     <string name="my_stops">Arè Mwen yo</string>
     <string name="my_stops_none_saved">Poko gen arè anrejistre</string>
     <string name="my_stops_failed">Nou pa t ka jwenn lè yo</string>
+    <string name="my_stops_gone">Li pa nan orè ajans sa a ankò</string>
+    <string name="remove_gone_stop">Retire nan Arè Mwen yo</string>
     <string name="my_stops_live">An tan reyèl · %1$s</string>
     <string name="my_stops_scheduled">Lè pwograme · %1$s</string>
     <string name="my_stops_expand">Montre plis nan Arè Mwen yo</string>

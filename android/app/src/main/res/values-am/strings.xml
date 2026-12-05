@@ -81,6 +81,8 @@
     <string name="my_stops">የእኔ ማቆሚያዎች</string>
     <string name="my_stops_none_saved">እስካሁን ምንም አልተቀመጠም</string>
     <string name="my_stops_failed">ሰዓቶቹን ማግኘት አልተቻለም</string>
+    <string name="my_stops_gone">በዚህ ኤጀንሲ የጊዜ ሰሌዳ ውስጥ የለም</string>
+    <string name="remove_gone_stop">ከየእኔ ማቆሚያዎች አስወግድ</string>
     <string name="my_stops_live">በቀጥታ · %1$s</string>
     <string name="my_stops_scheduled">የታቀዱ ሰዓቶች · %1$s</string>
     <string name="my_stops_expand">ተጨማሪ የእኔ ማቆሚያዎችን አሳይ</string>

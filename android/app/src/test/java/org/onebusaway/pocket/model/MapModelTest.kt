@@ -290,12 +290,33 @@ class MapModelTest {
         assertEquals("Couldn’t get times", map.now.boardStatus)
     }
 
-    @Test fun savedStopsMissingFromTheScheduleAreLeftOut() = runTest {
+    @Test fun aSavedStopThatLeftTheScheduleSaysSoAndCanBeRemoved() = runTest {
         saved.toggle("gone")
         saved.toggle("431")
         val map = model()
         map.refreshBoard()
+        // Still listed, in the order saved, so the rider can remove it.
+        assertEquals(listOf("gone", "431"), map.now.board.map { it.id })
+        val gone = map.now.board[0]
+        assertTrue(gone.isGone)
+        assertFalse(map.now.board[1].isGone)
+        assertEquals("Stop gone", gone.title)
+        assertEquals("No longer in this agency’s schedule", gone.subtitle)
+        assertTrue(gone.rows.isEmpty())
+        map.unsave("gone")
+        // Gone at once; a second tap before the refresh doesn't save it again.
         assertEquals(listOf("431"), map.now.board.map { it.id })
+        map.unsave("gone")
+        advanceUntilIdle()
+        assertEquals(listOf("431"), map.now.board.map { it.id })
+        assertEquals(listOf("431"), saved.ids.value)
+    }
+
+    @Test fun myStopsIsntEmptyWhenItsOnlyStopLeftTheSchedule() = runTest {
+        saved.toggle("gone")
+        val map = model()
+        map.refreshBoard()
+        assertEquals(listOf("gone"), map.now.board.map { it.id })
     }
 
     // Refreshing

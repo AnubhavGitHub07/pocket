@@ -85,6 +85,8 @@
     <string name="my_stops">محطاتي</string>
     <string name="my_stops_none_saved">لا توجد محطات محفوظة بعد</string>
     <string name="my_stops_failed">تعذّر جلب المواعيد</string>
+    <string name="my_stops_gone">لم تعد في جدول هذه الوكالة</string>
+    <string name="remove_gone_stop">إزالة من محطاتي</string>
     <string name="my_stops_live">مباشر · %1$s</string>
     <string name="my_stops_scheduled">المواعيد المجدولة · %1$s</string>
     <string name="my_stops_expand">اعرض المزيد من محطاتي</string>

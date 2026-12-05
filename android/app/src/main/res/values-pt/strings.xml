@@ -82,6 +82,8 @@
     <string name="my_stops">Minhas paradas</string>
     <string name="my_stops_none_saved">Nenhuma salva ainda</string>
     <string name="my_stops_failed">Não foi possível obter os horários</string>
+    <string name="my_stops_gone">Não está mais nos horários desta empresa</string>
+    <string name="remove_gone_stop">Remover de Minhas paradas</string>
     <string name="my_stops_live">Em tempo real · %1$s</string>
     <string name="my_stops_scheduled">Horários programados · %1$s</string>
     <string name="my_stops_expand">Ver mais de Minhas paradas</string>

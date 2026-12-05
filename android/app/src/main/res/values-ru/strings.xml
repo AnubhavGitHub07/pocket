@@ -83,6 +83,8 @@
     <string name="my_stops">Мои остановки</string>
     <string name="my_stops_none_saved">Пока ничего не сохранено</string>
     <string name="my_stops_failed">Не удалось получить время прибытия</string>
+    <string name="my_stops_gone">Больше нет в расписании этого перевозчика</string>
+    <string name="remove_gone_stop">Удалить из «Моих остановок»</string>
     <string name="my_stops_live">Онлайн · %1$s</string>
     <string name="my_stops_scheduled">Время по расписанию · %1$s</string>
     <string name="my_stops_expand">Раскрыть «Мои остановки»</string>

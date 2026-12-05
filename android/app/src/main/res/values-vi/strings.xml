@@ -80,6 +80,8 @@
     <string name="my_stops">Trạm dừng của tôi</string>
     <string name="my_stops_none_saved">Chưa lưu trạm nào</string>
     <string name="my_stops_failed">Không lấy được giờ xe đến</string>
+    <string name="my_stops_gone">Không còn trong lịch trình của hãng này</string>
+    <string name="remove_gone_stop">Xóa khỏi Trạm dừng của tôi</string>
     <string name="my_stops_live">Trực tiếp · %1$s</string>
     <string name="my_stops_scheduled">Giờ theo lịch trình · %1$s</string>
     <string name="my_stops_expand">Hiện thêm Trạm dừng của tôi</string>

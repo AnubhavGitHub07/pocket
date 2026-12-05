@@ -81,6 +81,8 @@
     <string name="my_stops">ایستگاه‌های من</string>
     <string name="my_stops_none_saved">هنوز ایستگاهی ذخیره نشده است</string>
     <string name="my_stops_failed">دریافت زمان‌ها ممکن نشد</string>
+    <string name="my_stops_gone">دیگر در برنامهٔ زمانی این شرکت نیست</string>
+    <string name="remove_gone_stop">حذف از ایستگاه‌های من</string>
     <string name="my_stops_live">لحظه‌ای · %1$s</string>
     <string name="my_stops_scheduled">زمان‌های برنامه‌ریزی شده · %1$s</string>
     <string name="my_stops_expand">نمایش بخش بیشتری از ایستگاه‌های من</string>

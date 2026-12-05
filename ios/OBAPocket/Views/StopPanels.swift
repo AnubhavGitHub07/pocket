@@ -82,13 +82,18 @@ struct MyStopsPanel: View {
                 .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
             }
             ForEach(map.board) { stop in
-                BoardCard(stop: stop, rows: map.rows(for: stop)) {
-                    Task { await map.open(stop.id) }
+                if stop.isGone {
+                    GoneStopCard(stop: stop) { map.unsave(stop.id) }
+                } else {
+                    BoardCard(stop: stop, rows: map.rows(for: stop)) {
+                        Task { await map.open(stop.id) }
+                    }
                 }
             }
             if map.sheetExpanded {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !map.board.isEmpty {
+                    // Not if the widget's stop (the first) left the schedule.
+                    if map.board.first?.isGone == false {
                         Label {
                             Text("Your first stop is also a Home Screen widget.",
                                  comment: "My Stops: the first saved stop can be added to the Home Screen as a widget.")
@@ -159,6 +164,32 @@ private struct BoardCard: View {
                     .padding(.vertical, 2)
             }
         }
+        .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
+    }
+}
+
+/// A saved stop the schedule no longer has: nothing to open, only removed.
+private struct GoneStopCard: View {
+    let stop: BoardStop
+    let remove: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stop.title)
+                    .font(.headline)
+                Text(stop.subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondaryText)
+            }
+            .accessibilityElement(children: .combine)
+            Button(action: remove) {
+                Text("Remove from My Stops", comment: "Button on a saved stop that’s no longer in the schedule: unsave it.")
+            }
+            .accessibilityIdentifier("remove-stop-\(stop.id)")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
     }
 }

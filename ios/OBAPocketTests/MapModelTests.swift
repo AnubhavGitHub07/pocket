@@ -257,12 +257,32 @@ struct MapModelTests {
         #expect(map.boardStatus == "Scheduled times · \(ArrivalFormatter(timeZone: seattle, locale: us).time(evening))")
     }
 
-    @Test func savedStopsMissingFromTheScheduleAreLeftOut() async {
+    @Test func aSavedStopThatLeftTheScheduleSaysSoAndCanBeRemoved() async {
         saved.toggle("gone")
         saved.toggle("431")
         let map = model()
         await map.refreshBoard()
+        // Still listed, in the order saved, so the rider can remove it.
+        #expect(map.board.map(\.id) == ["gone", "431"])
+        let gone = map.board[0]
+        #expect(gone.isGone && !map.board[1].isGone)
+        #expect(gone.title == "Stop gone")
+        #expect(gone.subtitle == "No longer in this agency’s schedule")
+        #expect(gone.rows.isEmpty)
+        map.unsave("gone")
+        // Gone at once; a second tap before the refresh doesn't save it again.
         #expect(map.board.map(\.id) == ["431"])
+        map.unsave("gone")
+        await map.refreshBoard()
+        #expect(map.board.map(\.id) == ["431"])
+        #expect(saved.ids == ["431"])
+    }
+
+    @Test func myStopsIsntEmptyWhenItsOnlyStopLeftTheSchedule() async {
+        saved.toggle("gone")
+        let map = model()
+        await map.refreshBoard()
+        #expect(map.board.map(\.id) == ["gone"])
     }
 
     // MARK: Refreshing

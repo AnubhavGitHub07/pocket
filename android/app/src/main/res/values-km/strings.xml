@@ -80,6 +80,8 @@
     <string name="my_stops">ចំណតរបស់ខ្ញុំ</string>
     <string name="my_stops_none_saved">មិនទាន់បានរក្សាទុកទេ</string>
     <string name="my_stops_failed">មិនអាចទាញយកម៉ោងបានទេ</string>
+    <string name="my_stops_gone">លែងមាននៅក្នុងកាលវិភាគរបស់ទីភ្នាក់ងារនេះទៀតហើយ</string>
+    <string name="remove_gone_stop">ដកចេញពីចំណតរបស់ខ្ញុំ</string>
     <string name="my_stops_live">ពេលវេលាជាក់ស្តែង · %1$s</string>
     <string name="my_stops_scheduled">ម៉ោងតាមកាលវិភាគ · %1$s</string>
     <string name="my_stops_expand">បង្ហាញចំណតរបស់ខ្ញុំបន្ថែមទៀត</string>

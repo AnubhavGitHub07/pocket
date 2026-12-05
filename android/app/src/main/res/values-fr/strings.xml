@@ -82,6 +82,8 @@
     <string name="my_stops">Mes arrêts</string>
     <string name="my_stops_none_saved">Aucun arrêt enregistré</string>
     <string name="my_stops_failed">Impossible d’obtenir les horaires</string>
+    <string name="my_stops_gone">Ne figure plus dans les horaires de ce réseau</string>
+    <string name="remove_gone_stop">Retirer de Mes arrêts</string>
     <string name="my_stops_live">Temps réel · %1$s</string>
     <string name="my_stops_scheduled">Horaires prévus · %1$s</string>
     <string name="my_stops_expand">Agrandir Mes arrêts</string>
