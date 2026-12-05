@@ -1,6 +1,8 @@
 import CoreLocation
 import Foundation
+import MapKit
 import OBAPocketCore
+import SwiftUI
 import Testing
 @testable import OBAPocket
 
@@ -30,7 +32,26 @@ struct MapModelTests {
     @Test func startsOnTheAgencysRegion() async {
         let map = model()
         await map.load()
-        #expect(map.initialRegion == MapRegion(centerLat: 47.6097, centerLon: -122.3378, latSpan: 0.02, lonSpan: 0.02))
+        let region = map.position.region
+        #expect(region?.center.latitude == 47.6097 && region?.center.longitude == -122.3378)
+        #expect(region?.span.latitudeDelta == 0.02)
+    }
+
+    @Test func aReloadLeavesTheMapWhereTheRiderMovedIt() async {
+        let map = model()
+        await map.load()
+        let moved = MapCameraPosition.region(MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.62, longitude: -122.32), latitudinalMeters: 500, longitudinalMeters: 500
+        ))
+        map.position = moved
+        await map.load() // Update Now
+        #expect(map.position == moved)
+    }
+
+    @Test func centringOnTheRider() {
+        let map = model()
+        map.centre(on: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33))
+        #expect(map.position.region?.center.latitude == 47.61)
     }
 
     /// A few blocks inside the agency's area, and the camera over them.
@@ -46,7 +67,7 @@ struct MapModelTests {
         await next.load()
         // The camera as it was, so the panel and search bar don't shift or
         // shrink it each launch.
-        #expect(next.initialPlace == overBlocks)
+        #expect(next.position.place == overBlocks)
     }
 
     @Test func aPlaceOutsideTheAgencyOpensOnTheAgency() async {
@@ -57,8 +78,8 @@ struct MapModelTests {
                               camera: MapPlace(lat: 40.005, lon: -73.995, distance: 900))
         let map = model(defaults: defaults)
         await map.load()
-        #expect(map.initialPlace == nil)
-        #expect(map.initialRegion == MapRegion(centerLat: 47.6097, centerLon: -122.3378, latSpan: 0.02, lonSpan: 0.02))
+        #expect(map.position.camera == nil)
+        #expect(map.position.region?.center.latitude == 47.6097)
     }
 
     @Test func theMapsFirstMoveAtLaunchKeepsWhereItWasLeft() async {
@@ -71,7 +92,7 @@ struct MapModelTests {
         next.viewportChanged(Bounds(minLat: 20, maxLat: 50, minLon: -130, maxLon: -60),
                              camera: MapPlace(lat: 35, lon: -95, distance: 5_000_000))
         await next.load()
-        #expect(next.initialPlace == overBlocks)
+        #expect(next.position.place == overBlocks)
     }
 
     @Test func aForgottenPlaceIsntKeptByTheMapsLastMoves() async {
@@ -93,7 +114,7 @@ struct MapModelTests {
         first.viewportChanged(blocks, camera: turned)
         let next = model(defaults: defaults)
         await next.load()
-        #expect(next.initialPlace == turned)
+        #expect(next.position.place == turned)
     }
 
     @Test func movingTheMapLoadsItsStopsOnceItComesToRest() async {
@@ -161,8 +182,8 @@ struct MapModelTests {
         map.choose(fourth)
         #expect(map.selected == fourth)
         #expect(map.query == "")
-        #expect(map.focus?.latitude == fourth.lat)
-        #expect(map.focus?.longitude == fourth.lon)
+        #expect(map.position.region?.center.latitude == fourth.lat)
+        #expect(map.position.region?.center.longitude == fourth.lon)
     }
 
     // MARK: Selection
@@ -247,7 +268,7 @@ struct MapModelTests {
         let map = model()
         await map.open("1108")
         #expect(map.selected == fourth)
-        #expect(map.focus?.latitude == fourth.lat)
+        #expect(map.position.region?.center.latitude == fourth.lat)
         #expect(!map.sheetExpanded)
     }
 
@@ -317,6 +338,39 @@ struct MapModelTests {
         await map.pendingBoard?.value
         #expect(map.board.map(\.id) == ["431", "1108"])
         #expect(service.state.withLock { $0.multiArrivalCalls } == [["1108"]])
+    }
+
+    @Test func myStopsFollowsStopsSavedElsewhere() async {
+        let map = model()
+        await map.refreshBoard()
+        // Not through the map: elsewhere in the app.
+        saved.toggle("431")
+        await map.savedStopsChanged()
+        #expect(map.board.map(\.id) == ["431"])
+    }
+
+    @Test func theMapsOwnSavesArentRefreshedTwice() async {
+        saved.toggle("431")
+        let map = model()
+        await map.refreshBoard()
+        map.toggleSave(fourth.id)
+        await map.pendingBoard?.value
+        map.toggleSave(pike.id)
+        service.state.withLock { $0.multiArrivalCalls = [] }
+        await map.savedStopsChanged()
+        #expect(service.state.withLock { $0.multiArrivalCalls }.isEmpty)
+        #expect(map.board.map(\.id) == ["1108"])
+    }
+
+    @Test func aSaveOnTheMapDoesntHideAChangeMadeElsewhere() async {
+        saved.toggle(fourth.id)
+        let map = model()
+        await map.refreshBoard()
+        // Saved elsewhere, then the map unsaves another before hearing of it.
+        saved.toggle("431")
+        map.unsave(fourth.id)
+        await map.savedStopsChanged()
+        #expect(map.board.map(\.id) == ["431"])
     }
 
     @Test func unsavingTheLastStopSaysNoneSaved() async {
@@ -489,5 +543,12 @@ struct LocationPermissionTests {
         permission.waitForLocation(found: { _ in }, failed: { failed += 1 })
         permission.locationManager(CLLocationManager(), didFailWithError: CLError(.denied))
         #expect(failed == 0)
+    }
+}
+
+private extension MapCameraPosition {
+    /// The camera the map was placed with, as the model saves one.
+    var place: MapPlace? {
+        camera.map { MapPlace(lat: $0.centerCoordinate.latitude, lon: $0.centerCoordinate.longitude, distance: $0.distance, heading: $0.heading) }
     }
 }

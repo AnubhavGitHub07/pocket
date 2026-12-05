@@ -31,13 +31,15 @@ final class WalkthroughUITests: XCTestCase {
         XCTAssertEqual(pin.value as? String, "Eastbound · Stop 1108")
         pin.tap()
 
-        // The selected stop.
+        // The selected stop, its pin selected.
         XCTAssertTrue(app.staticTexts["Eastbound · Stop 1108"].waitForExistence(timeout: 5))
+        XCTAssertTrue(pin.isSelected)
         let capitolHill = app.otherElements.matching(NSPredicate(format: "label BEGINSWITH '10 to Capitol Hill, in 4 minutes'")).firstMatch
         XCTAssertTrue(capitolHill.waitForExistence(timeout: 5))
         app.buttons["Save Stop"].tap()
         XCTAssertTrue(app.buttons["Saved"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Saved"].isSelected)
+        XCTAssertEqual(pin.value as? String, "Eastbound · Stop 1108, saved")
 
         // Every bus on the panel, filtered to one route.
         XCTAssertTrue(app.staticTexts["Buses from 5 minutes ago to 35 minutes from now."].exists)
@@ -55,6 +57,9 @@ final class WalkthroughUITests: XCTestCase {
         app.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts["Pike St & 4th Ave"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["None saved yet"].exists)
+        // Its pin no longer selected, still saved.
+        XCTAssertFalse(pin.isSelected)
+        XCTAssertEqual(pin.value as? String, "Eastbound · Stop 1108, saved")
     }
 
     /// The whole walkthrough at the largest text size, auditing each screen.

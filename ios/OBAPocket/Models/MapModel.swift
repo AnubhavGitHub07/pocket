@@ -1,14 +1,8 @@
 import Foundation
+import MapKit
 import Observation
 import OBAPocketCore
-
-/// A point the map should move to (a search result the rider chose).
-struct MapFocus: Equatable {
-    let latitude: Double
-    let longitude: Double
-    /// Distinguishes two requests for the same point.
-    let request: Int
-}
+import SwiftUI
 
 /// A saved stop and its next buses, for My Stops.
 struct BoardStop: Identifiable, Equatable {
@@ -28,11 +22,14 @@ final class MapModel {
     /// The most pins drawn at once.
     static let maxPins: UInt32 = 150
 
-    /// The agency's whole area.
-    private(set) var initialRegion: MapRegion?
-    /// Where the map was left, if it's in the agency's area: the map starts
-    /// here instead.
-    private(set) var initialPlace: MapPlace?
+    /// The map's camera, which the map view binds to: placed when the map
+    /// first loads, then moved to a chosen stop or the rider, and by the
+    /// rider's own gestures.
+    var position: MapCameraPosition = .automatic
+    /// Moves without animating (Reduce Motion): the view keeps it current,
+    /// and it starts as the system's so a move before the view sets it
+    /// (a widget link on launch) still respects it.
+    @ObservationIgnored var reduceMotion = UIAccessibility.isReduceMotionEnabled
     /// Stops in the viewport.
     private(set) var stops: [StopSummary] = []
     /// More stops are in view than are drawn: zoom in to see them all.
@@ -45,7 +42,6 @@ final class MapModel {
     private(set) var noResults = false
     /// Why the search failed.
     private(set) var searchProblem: String?
-    private(set) var focus: MapFocus?
 
     private(set) var selected: StopSummary?
     /// Every bus at the selected stop in the arrival window; nil until
@@ -81,7 +77,9 @@ final class MapModel {
     @ObservationIgnored private let formatter: ArrivalFormatter
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private var focusRequests = 0
+    /// The saved stops as My Stops last loaded them or the map itself
+    /// changed them: anything else that changes them refreshes My Stops.
+    @ObservationIgnored private var knownSavedIDs: [String]
     /// The viewport last asked for, to reload its pins after Update Now.
     @ObservationIgnored private var lastBounds: Bounds?
     /// When the shown My Stops times were asked for: an older refresh that
@@ -107,6 +105,7 @@ final class MapModel {
         self.sleep = sleep
         self.now = now
         self.defaults = defaults
+        knownSavedIDs = savedStops.ids
         leftAt = Self.place(in: defaults)
         boardStatus = formatter.locale.text(Self.noneSaved)
     }
@@ -146,11 +145,12 @@ final class MapModel {
     /// area, else the whole area), and My Stops.
     func load() async {
         let agency = try? await service.mapRegion()
-        initialPlace = leftAt.flatMap { last in
-            agency?.contains(lat: last.lat, lon: last.lon) == true ? last : nil
+        // Only before it's placed: Update Now leaves the map where it is.
+        if position == .automatic, !position.positionedByUser, let agency {
+            let place = leftAt.flatMap { agency.contains(lat: $0.lat, lon: $0.lon) ? $0 : nil }
+            position = Self.start(at: place, or: agency)
         }
         if agency != nil { placed = true }
-        initialRegion = agency
         // The pins and the selected stop may be from the old schedule.
         if let lastBounds { viewportChanged(lastBounds) }
         await refreshBoard()
@@ -227,9 +227,34 @@ final class MapModel {
     /// The rider tapped a search result: centre on it and select it.
     func choose(_ stop: StopSummary) {
         query = ""
-        focusRequests += 1
-        focus = MapFocus(latitude: stop.lat, longitude: stop.lon, request: focusRequests)
+        move(to: CLLocationCoordinate2D(latitude: stop.lat, longitude: stop.lon), metres: 500)
         select(stop)
+    }
+
+    /// Centres on the rider, found by the locate button.
+    func centre(on rider: CLLocationCoordinate2D) {
+        move(to: rider, metres: 800)
+    }
+
+    private func move(to centre: CLLocationCoordinate2D, metres: CLLocationDistance) {
+        withAnimation(reduceMotion ? nil : .default) {
+            position = .region(MKCoordinateRegion(center: centre, latitudinalMeters: metres, longitudinalMeters: metres))
+        }
+    }
+
+    /// Where the map starts: where it was left, else the agency's whole area.
+    private static func start(at place: MapPlace?, or agency: MapRegion) -> MapCameraPosition {
+        if let place {
+            return .camera(MapCamera(
+                centerCoordinate: CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon),
+                distance: place.distance,
+                heading: place.heading
+            ))
+        }
+        return .region(MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: agency.centerLat, longitude: agency.centerLon),
+            span: MKCoordinateSpan(latitudeDelta: agency.latSpan, longitudeDelta: agency.lonSpan)
+        ))
     }
 
     // MARK: Selection
@@ -319,7 +344,11 @@ final class MapModel {
     /// Saves or unsaves `id`. Unsaving drops its card; saving fetches only
     /// its times, not every saved stop's again.
     func toggleSave(_ id: String) {
+        let wasKnown = savedStops.ids == knownSavedIDs
         savedStops.toggle(id)
+        // Not if something else changed them first: My Stops still needs
+        // to follow that change.
+        if wasKnown { knownSavedIDs = savedStops.ids }
         guard savedStops.contains(id) else { return removeFromBoard(id) }
         pendingBoard = Task { await addToBoard(id) }
     }
@@ -328,8 +357,27 @@ final class MapModel {
     /// goes at once, and a second tap can't save it again as a toggle would.
     func unsave(_ id: String) {
         guard savedStops.contains(id) else { return }
+        let wasKnown = savedStops.ids == knownSavedIDs
         savedStops.toggle(id)
+        if wasKnown { knownSavedIDs = savedStops.ids }
         removeFromBoard(id)
+    }
+
+    /// Refreshes My Stops when stops are saved or unsaved other than on the
+    /// map (anything else in the app holding the same `SavedStops`; the
+    /// widget runs apart and can't save), until canceled (the view's `.task`
+    /// does that).
+    func followSavedStops() async {
+        for await _ in Observations({ self.savedStops.ids }) {
+            await savedStopsChanged()
+        }
+    }
+
+    /// The saved stops may have changed: refreshes My Stops if something
+    /// other than the map changed them (its own saves update it already).
+    func savedStopsChanged() async {
+        guard savedStops.ids != knownSavedIDs else { return }
+        await refreshBoard()
     }
 
     private func removeFromBoard(_ id: String) {
@@ -368,6 +416,7 @@ final class MapModel {
     @discardableResult
     private func refreshBoard(alsoFetching extra: String?) async -> (Result<[StopArrivals], any Error>, Date)? {
         let ids = savedStops.ids
+        knownSavedIDs = ids
         if ids.isEmpty {
             board = []
             boardStatus = locale.text(Self.noneSaved)
