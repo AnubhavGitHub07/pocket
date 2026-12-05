@@ -136,14 +136,15 @@ final class AppModel {
         // Cancel is hidden once the map is built, but progress reaches the
         // screen a moment late and the core's final indexing can't be
         // interrupted, so a cancel can still come too late. The rider asked
-        // to stop: undo it, unless they've started another setup since
-        // (setup is only offered when not set up). A tap that lands just
-        // after the map is built doesn't cancel at all, and finishes too.
+        // to stop: undo it, even if they've started another setup since,
+        // which waits for this (that one may fail, and mustn't leave this
+        // agency installed). A tap that lands just after the map is built
+        // doesn't cancel at all, and finishes too.
         let running = setupTask
         cleanupTask = Task {
             await running?.value
             let finished = canceled.finishedDespiteCancel || canceled.phase == .finished
-            guard finished, setup == nil, screen != .map else { return }
+            guard finished, screen != .map else { return }
             try? await service.reset()
             reloadWidgets()
         }

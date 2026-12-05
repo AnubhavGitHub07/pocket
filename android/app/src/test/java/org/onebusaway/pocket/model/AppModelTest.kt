@@ -201,11 +201,22 @@ class AppModelTest {
         assertEquals(Screen.Welcome, app.state.value.screen)
     }
 
-    @Test fun aCanceledSetupIsNotUndoneOnceANewOneStarts() = runTest {
+    @Test fun aCanceledSetupIsUndoneEvenIfAnotherHasStarted() = runTest {
+        // The first setup finishes despite its cancel; the next one, started
+        // straight away, fails. The first agency mustn't stay installed:
+        // undone before the next one runs.
         val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        var resetsBeforeTheNext: Int? = null
         service.setupScript = { _, _ ->
-            gate.await()
-            FakePocketService.status()
+            calls += 1
+            if (calls == 1) {
+                gate.await()
+                FakePocketService.status()
+            } else {
+                resetsBeforeTheNext = service.resets
+                throw PocketException.Offline("Couldn't connect.")
+            }
         }
         val app = app()
         app.start()
@@ -215,8 +226,8 @@ class AppModelTest {
         app.trySeattle()
         gate.complete(Unit)
         advanceUntilIdle()
-        assertEquals(0, service.resets)
-        assertEquals(SetupModel.Phase.Finished, app.state.value.setup!!.phase)
+        assertEquals(1, resetsBeforeTheNext)
+        assertEquals(1, service.resets)
     }
 
     @Test fun tryAgainAfterAFailure() = runTest {

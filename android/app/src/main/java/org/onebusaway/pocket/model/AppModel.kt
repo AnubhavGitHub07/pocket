@@ -145,14 +145,17 @@ class AppModel(
         // Cancel is hidden once the map is built, but progress reaches the
         // screen a moment late and the core's final indexing can't be
         // interrupted, so a cancel can still come too late. The rider asked
-        // to stop: undo it, unless they've started another setup since.
+        // to stop: undo it, even if they've started another setup since,
+        // which waits for this (that one may fail, and mustn't leave this
+        // agency installed).
         val running = setupJob
         cleanupJob = scope.launch {
             running?.join()
             val state = canceled.state.value
             val finished = state.finishedDespiteCancel || state.phase == SetupModel.Phase.Finished
-            if (!finished || current.setup != null || current.screen == Screen.Map) return@launch
+            if (!finished || current.screen == Screen.Map) return@launch
             runCatching { service.reset() }
+            onScheduleChanged()
         }
     }
 

@@ -1,5 +1,6 @@
 import Foundation
 import OBAPocketCore
+import Synchronization
 import Testing
 @testable import OBAPocket
 
@@ -171,11 +172,19 @@ struct AppModelTests {
         #expect(app.screen == .welcome)
     }
 
-    @Test func aCanceledSetupIsNotUndoneOnceANewOneStarts() async {
+    @Test func aCanceledSetupIsUndoneEvenIfAnotherHasStarted() async {
+        // The first setup finishes despite its cancel; the next one, started
+        // straight away, fails. The first agency mustn't stay installed:
+        // undone before the next one runs.
+        let resetsBeforeTheNext = Mutex<Int?>(nil)
         service.setupScript.withLock {
             $0 = { [service] _, _ in
-                while service.cancels == 0 { await Task.yield() }
-                return FakePocketService.status()
+                if service.state.withLock({ $0.setupConfigs.count }) == 1 {
+                    while service.cancels == 0 { await Task.yield() }
+                    return FakePocketService.status()
+                }
+                resetsBeforeTheNext.withLock { $0 = service.state.withLock { $0.resets } }
+                throw PocketError.Offline(message: "Couldn't connect.")
             }
         }
         let app = app()
@@ -187,7 +196,9 @@ struct AppModelTests {
         app.trySeattle()
         await first?.value
         await app.cleanupTask?.value
-        #expect(service.state.withLock { $0.resets } == 0)
+        await app.setupTask?.value
+        #expect(resetsBeforeTheNext.withLock { $0 } == 1)
+        #expect(service.state.withLock { $0.resets } == 1)
     }
 
     @Test func tryAgainAfterAFailure() async {
