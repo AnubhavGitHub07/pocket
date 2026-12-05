@@ -141,7 +141,7 @@ struct MapScreen: View {
 
     @ViewBuilder private func panel(_ proxy: FloatingPanelProxy) -> some View {
         if let selected = map.selected {
-            SelectedStopPanel(map: map, stop: selected, proxy: proxy, headerHeight: $panelHeaderHeight, openSettings: app.openSettings) {
+            SelectedStopPanel(map: map, stop: selected.stop, proxy: proxy, headerHeight: $panelHeaderHeight, openSettings: app.openSettings) {
                 app.showsWantMore = true
             }
         } else {
@@ -217,9 +217,10 @@ private struct StopMap: View {
             UserAnnotation()
             // Each pin reads whether it's saved or selected itself: its
             // identity is the stop alone, so MapKit keeps its annotation.
-            ForEach(map.pins, id: \.id) { stop in
+            ForEach(map.pins) { pin in
+                let stop = pin.stop
                 Annotation(stop.name, coordinate: CLLocationCoordinate2D(latitude: stop.lat, longitude: stop.lon), anchor: .center) {
-                    StopPin(stop: stop, map: map)
+                    StopPin(pin: pin, map: map)
                         .accessibilityRotorEntry(id: stop.id, in: pinRotor)
                 }
                 .annotationTitles(.hidden)
@@ -229,8 +230,8 @@ private struct StopMap: View {
         // VoiceOver: the Stops rotor goes down the map through the stops in
         // view (MapKit has no view for a pin out of sight).
         .accessibilityRotor(Words("Stops", comment: "VoiceOver rotor on the map: jumps to each stop on it.")) {
-            ForEach(map.stopsInReadingOrder, id: \.id) { stop in
-                AccessibilityRotorEntry(Text(verbatim: stop.name), id: stop.id, in: pinRotor)
+            ForEach(map.stopsInReadingOrder) { listing in
+                AccessibilityRotorEntry(Text(verbatim: listing.stop.name), id: listing.id, in: pinRotor)
             }
         }
         // The keyboard covers the map rather than shrinking it.
@@ -257,10 +258,10 @@ private struct StopMap: View {
 
 /// A stop on the map: outlined, or filled green when saved or selected.
 private struct StopPin: View {
-    let stop: StopSummary
+    let pin: StopListing
     let map: MapModel
-    @Environment(\.locale) private var locale
 
+    private var stop: StopSummary { pin.stop }
     private var isSaved: Bool { map.isSaved(stop.id) }
     private var isSelected: Bool { map.selected?.id == stop.id }
 
@@ -285,14 +286,14 @@ private struct StopPin: View {
         .accessibilityLabel(Text(verbatim: stop.name))
         .accessibilityValue(accessibilityValue)
         .accessibilityHint(Text("Shows this stop’s next buses", comment: "VoiceOver hint for a stop on the map."))
-        .accessibilityInputLabels([Text(verbatim: stop.name), Text(stopNumber(stop.code ?? stop.id, locale: locale))])
+        .accessibilityInputLabels([Text(verbatim: stop.name), Text(verbatim: pin.number)])
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("stop-\(stop.id)")
     }
 
     /// "Southbound · Stop 431, saved".
     private var accessibilityValue: Text {
-        let meta = stopMeta(stop, locale: locale)
+        let meta = pin.meta
         return isSaved
             ? Text("\(meta), saved", comment: "VoiceOver, for a saved stop on the map. The variable is the stop’s direction and number (“Southbound · Stop 431”).")
             : Text(verbatim: meta)

@@ -31,7 +31,7 @@ final class MapModel {
     /// (a widget link on launch) still respects it.
     @ObservationIgnored var reduceMotion = UIAccessibility.isReduceMotionEnabled
     /// Stops in the viewport.
-    private(set) var stops: [StopSummary] = []
+    private(set) var stops: [StopListing] = []
     /// The map's heading when `stops` loaded: which way is up for them.
     private var stopsHeading: Double = 0
     /// More stops are in view than are drawn: zoom in to see them all.
@@ -40,7 +40,7 @@ final class MapModel {
     var query = "" {
         didSet { if query != oldValue { scheduleSearch() } }
     }
-    private(set) var searchResults: [StopSummary] = []
+    private(set) var searchResults: [StopListing] = []
     private(set) var noResults = false
     /// Why the search failed.
     private(set) var searchProblem: String?
@@ -54,7 +54,7 @@ final class MapModel {
     }
     @ObservationIgnored private var lastSearchOutcome: SearchOutcome?
 
-    private(set) var selected: StopSummary?
+    private(set) var selected: StopListing?
     /// Every bus at the selected stop in the arrival window; nil until
     /// they load.
     private(set) var selectedRows: [ArrivalRow]?
@@ -174,24 +174,26 @@ final class MapModel {
     // MARK: The viewport
 
     /// The pins to draw: the viewport's stops, plus the selected stop.
-    var pins: [StopSummary] {
+    var pins: [StopListing] {
         guard let selected, !stops.contains(where: { $0.id == selected.id }) else { return stops }
         return stops + [selected]
     }
 
     /// The stops in view from the top of the map down (left to right across
     /// it, allowing for a turned map): VoiceOver's Stops rotor goes through
-    /// them in this order.
-    var stopsInReadingOrder: [StopSummary] {
+    /// them in this order. Sorted once, as they load.
+    private(set) var stopsInReadingOrder: [StopListing] = []
+
+    private static func readingOrder(_ stops: [StopListing], heading: Double) -> [StopListing] {
         guard let first = stops.first else { return [] }
-        let h = stopsHeading * .pi / 180
-        let lonScale = cos(first.lat * .pi / 180)
+        let h = heading * .pi / 180
+        let lonScale = cos(first.stop.lat * .pi / 180)
         // Up and right on the screen, in (east, north) terms.
         func place(_ s: StopSummary) -> (up: Double, right: Double) {
             let east = s.lon * lonScale, north = s.lat
             return (east * sin(h) + north * cos(h), east * cos(h) - north * sin(h))
         }
-        return stops.map { ($0, place($0)) }
+        return stops.map { ($0, place($0.stop)) }
             .sorted { a, b in
                 if a.1.up != b.1.up { return a.1.up > b.1.up }
                 if a.1.right != b.1.right { return a.1.right < b.1.right }
@@ -216,7 +218,8 @@ final class MapModel {
                 let found = try await service.stops(in: bounds, maxCount: Self.maxPins)
                 try Task.checkCancellation()
                 stopsHeading = camera?.heading ?? stopsHeading
-                stops = found.stops
+                stops = found.stops.map { StopListing($0, locale: locale) }
+                stopsInReadingOrder = Self.readingOrder(stops, heading: stopsHeading)
                 showsZoomHint = found.limitExceeded
             } catch {
                 // Canceled, or failed: keep the pins already drawn.
@@ -247,7 +250,7 @@ final class MapModel {
                 try await sleep(.milliseconds(250))
                 let found = try await service.searchStops(query: text, limit: 5)
                 try Task.checkCancellation()
-                searchResults = found.stops
+                searchResults = found.stops.map { StopListing($0, locale: locale) }
                 noResults = found.stops.isEmpty
                 searchFinished(noResults ? .noStops : nil)
             } catch {
@@ -323,7 +326,7 @@ final class MapModel {
             selectedFilter = nil
             selectionAsOf = .distantPast
         }
-        selected = stop
+        selected = StopListing(stop, locale: locale)
         sheetExpanded = false
         pendingSelection?.cancel()
         pendingSelection = Task { await refreshSelection(byRider: true) }
@@ -345,8 +348,6 @@ final class MapModel {
         guard let stop = try? await service.stop(id: id) else { return }
         choose(stop)
     }
-
-    var selectedMeta: String { selected.map { stopMeta($0, locale: locale) } ?? "" }
 
     /// Each route at the selected stop, in the order its next bus comes.
     var selectedRoutes: [String] {

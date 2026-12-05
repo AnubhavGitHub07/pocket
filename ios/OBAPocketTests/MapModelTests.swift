@@ -144,6 +144,19 @@ struct MapModelTests {
         #expect(map.pins.map(\.id).contains("9999"))
     }
 
+    @Test func pinsCarryTheTextVoiceOverReads() async {
+        let map = model()
+        map.select(farAway)
+        map.viewportChanged(downtown)
+        await map.pendingViewport?.value
+        let pin = map.pins.first { $0.id == "431" }
+        #expect(pin?.meta == "Southbound · Stop 431")
+        #expect(pin?.number == "Stop 431")
+        // The selected stop panned out of view, too.
+        #expect(map.pins.first { $0.id == "9999" }?.meta == "Stop 9999")
+        #expect(map.selected?.meta == "Stop 9999")
+    }
+
     @Test func theStopsRotorGoesDownTheMapThroughTheStopsInView() async {
         let map = model()
         map.select(farAway)
@@ -171,6 +184,12 @@ struct MapModelTests {
         await map.pendingSearch?.value
         #expect(service.state.withLock { $0.searches } == ["pike"])
         #expect(map.searchResults.map(\.id) == ["431", "575", "1108"])
+        // Each result's line under its name, made once, not on each redraw.
+        #expect(map.searchResults.map(\.detail) == [
+            "Southbound · Stop 431 · E Line, 21",
+            "Northbound · Stop 575 · E Line",
+            "Eastbound · Stop 1108 · 10, 11",
+        ])
         #expect(map.isSearching)
         #expect(!map.noResults)
     }
@@ -236,7 +255,7 @@ struct MapModelTests {
         map.query = "4th"
         await map.pendingSearch?.value
         map.choose(fourth)
-        #expect(map.selected == fourth)
+        #expect(map.selected?.stop == fourth)
         #expect(map.query == "")
         #expect(map.position.region?.center.latitude == fourth.lat)
         #expect(map.position.region?.center.longitude == fourth.lon)
@@ -251,10 +270,10 @@ struct MapModelTests {
         let map = model()
         map.select(pike)
         await map.pendingSelection?.value
-        #expect(map.selected == pike)
+        #expect(map.selected?.stop == pike)
         #expect(map.selectedRows?.count == 5)
         #expect(map.selectedRows?.first?.minutes == "now")
-        #expect(map.selectedMeta == "Southbound · Stop 431")
+        #expect(map.selected?.meta == "Southbound · Stop 431")
         #expect(map.selectedRealtimeNote == nil)
     }
 
@@ -343,7 +362,7 @@ struct MapModelTests {
     @Test func openingASavedStopCentresAndSelectsIt() async {
         let map = model()
         await map.open("1108")
-        #expect(map.selected == fourth)
+        #expect(map.selected?.stop == fourth)
         #expect(map.position.region?.center.latitude == fourth.lat)
         #expect(!map.sheetExpanded)
     }

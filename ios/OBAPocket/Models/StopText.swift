@@ -11,6 +11,32 @@ enum ArrivalWindow {
     }
 }
 
+/// A stop with the text shown and read for it, made once in the rider's
+/// language when the stop arrives rather than on each redraw.
+struct StopListing: Identifiable, Equatable, Sendable {
+    let stop: StopSummary
+    /// "Southbound · Stop 431".
+    let meta: String
+    /// "Stop 431": what a rider might say to Voice Control.
+    let number: String
+    /// "Southbound · Stop 431 · E Line, 21": a search result's line.
+    let detail: String
+
+    var id: String { stop.id }
+
+    init(_ stop: StopSummary, locale: Locale) {
+        self.stop = stop
+        meta = stopMeta(stop, locale: locale)
+        number = stopNumber(stop.code ?? stop.id, locale: locale)
+        if stop.routes.isEmpty {
+            detail = meta
+        } else {
+            let routes = stop.routes.formatted(.list(type: .and, width: .narrow).locale(locale))
+            detail = locale.text(Words("\(meta) · \(routes)", comment: "A search result: the stop’s direction and number, then the routes that stop there."))
+        }
+    }
+}
+
 /// "Southbound · Stop 431".
 func stopMeta(_ stop: StopSummary, locale: Locale = .current) -> String {
     stopMeta(number: stop.code ?? stop.id, direction: stop.direction, locale: locale)

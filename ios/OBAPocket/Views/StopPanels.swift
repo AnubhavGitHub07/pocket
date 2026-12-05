@@ -217,7 +217,7 @@ struct SelectedStopPanel: View {
                 Text(stop.name)
                     .font(.title3.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text(map.selectedMeta)
+                Text(map.selected?.meta ?? "")
                     .font(.subheadline)
                     // Not grey: on the glass, over a bright map, grey falls
                     // short of readable contrast.

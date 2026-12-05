@@ -89,7 +89,6 @@ struct SearchArea: View {
 struct SearchResults: View {
     let map: MapModel
     let dismissKeyboard: () -> Void
-    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -102,7 +101,8 @@ struct SearchResults: View {
                     .foregroundStyle(Color.secondaryText)
                     .padding(16)
             }
-            ForEach(Array(map.searchResults.enumerated()), id: \.element.id) { index, stop in
+            ForEach(Array(map.searchResults.enumerated()), id: \.element.id) { index, result in
+                let stop = result.stop
                 if index > 0 { Divider().padding(.leading, 16) }
                 Button {
                     dismissKeyboard()
@@ -111,7 +111,7 @@ struct SearchResults: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(stop.name)
                             .foregroundStyle(.primary)
-                        Text(resultDetail(stop))
+                        Text(verbatim: result.detail)
                             .font(.footnote)
                             .foregroundStyle(Color.secondaryText)
                     }
@@ -128,13 +128,5 @@ struct SearchResults: View {
         .compositingGroup()
         .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
         .announces(map.searchAnnouncement)
-    }
-
-    /// "Southbound · Stop 431 · E Line, D Line, 21".
-    private func resultDetail(_ stop: StopSummary) -> String {
-        let meta = stopMeta(stop, locale: locale)
-        guard !stop.routes.isEmpty else { return meta }
-        let routes = stop.routes.formatted(.list(type: .and, width: .narrow).locale(locale))
-        return locale.text(Words("\(meta) · \(routes)", comment: "A search result: the stop’s direction and number, then the routes that stop there."))
     }
 }
