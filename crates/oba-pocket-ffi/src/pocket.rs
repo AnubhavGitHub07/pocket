@@ -33,7 +33,7 @@ use oba_pocket_core::{Index, Realtime, StopFilter};
 use oba_pocket_db::{Bounds, FeedDb};
 
 use crate::config::State;
-use crate::net::{self, Source, Timeout, Validators};
+use crate::net::{self, Source, Validators};
 use crate::secret::SecretStore;
 use crate::view::{ArrivalItem, StopArrivals, StopList, StopSummary};
 use crate::{FeedConfig, PocketError, RealtimeCheck, RealtimeStatus, realtime, setup};
@@ -292,7 +292,17 @@ impl Pocket {
         // Held until setup returns: keeps another process's `Pocket::new`
         // from deleting this setup's download and database as leftovers.
         let setup_file = lock_file(&self.work)?;
-        setup_file.lock()?;
+        // Polled, so a cancel stops a setup waiting for another process's.
+        loop {
+            match setup_file.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if canceled() => {
+                    return Err(PocketError::Canceled);
+                }
+                Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(setup::CANCEL_POLL),
+                Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+            }
+        }
 
         let installed = self.shared.join(DB_FILE);
         let schedule = match source {
@@ -331,7 +341,7 @@ impl Pocket {
                     })
                     .collect::<Vec<_>>();
                 match (
-                    net::open(&source, &config.headers, &conditional, Timeout::Download),
+                    setup::open(&source, &config.headers, &conditional, &canceled),
                     saved,
                 ) {
                     (Err(PocketError::ServerError { status: 304 }), Some((validators, db))) => {

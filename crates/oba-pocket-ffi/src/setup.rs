@@ -1,14 +1,20 @@
-//! Setup's slow steps: downloading the schedule and building the stop map,
-//! both cancelable.
+//! Setup's slow steps: asking for and downloading the schedule and building
+//! the stop map, all cancelable.
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
 
 use oba_pocket_db::FeedMeta;
 
-use crate::PocketError;
-use crate::net::Body;
+use crate::net::{self, Body, Source, Timeout};
+use crate::{Header, PocketError};
+
+/// How often a setup waiting on something it can't interrupt checks for a
+/// cancel.
+pub const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// Report download progress at most this often, in bytes.
 const REPORT_EVERY: u64 = 256 * 1024;
@@ -61,6 +67,42 @@ pub fn download(
         let _ = std::fs::remove_file(dest);
     }
     result
+}
+
+/// [`net::open`](crate::net::open) for the schedule, stopping with
+/// [`PocketError::Canceled`] once `canceled()` while it waits to connect or
+/// for the server to answer (a server that accepts and then stalls can take
+/// over a minute to time out). The abandoned request finishes on its own
+/// thread and is dropped.
+pub fn open(
+    source: &Source,
+    headers: &[Header],
+    conditional: &[Header],
+    canceled: &dyn Fn() -> bool,
+) -> Result<Body, PocketError> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (source, headers, conditional) = (source.clone(), headers.to_vec(), conditional.to_vec());
+    let request = std::thread::spawn(move || {
+        let _ = tx.send(net::open(
+            &source,
+            &headers,
+            &conditional,
+            Timeout::Download,
+        ));
+    });
+    loop {
+        match rx.recv_timeout(CANCEL_POLL) {
+            Ok(opened) => return opened,
+            Err(RecvTimeoutError::Timeout) if canceled() => return Err(PocketError::Canceled),
+            Err(RecvTimeoutError::Timeout) => {}
+            // Only if the request panicked: pass the panic on, as a call
+            // made on this thread would have.
+            Err(RecvTimeoutError::Disconnected) => match request.join() {
+                Err(panic) => std::panic::resume_unwind(panic),
+                Ok(()) => unreachable!("the request sends before it ends"),
+            },
+        }
+    }
 }
 
 /// Imports the zip at `zip` into the database at `db`, reporting the

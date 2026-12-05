@@ -997,3 +997,49 @@ fn start_over_without_keys_does_not_need_the_store() {
     pocket.reset().unwrap();
     assert!(!pocket.is_set_up());
 }
+
+/// Runs `setup` on another thread, cancels it after a moment, and returns
+/// its result and how long it took to stop once canceled.
+fn cancel_soon(
+    pocket: &Arc<Pocket>,
+    config: FeedConfig,
+) -> (Result<FeedStatus, PocketError>, Duration) {
+    let running = pocket.clone();
+    let setup = std::thread::spawn(move || running.setup(config, quiet()));
+    std::thread::sleep(Duration::from_millis(300));
+    let canceled_at = Instant::now();
+    pocket.cancel_setup();
+    let result = setup.join().unwrap();
+    (result, canceled_at.elapsed())
+}
+
+#[test]
+fn cancel_stops_a_setup_waiting_for_another_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    // Another process's setup holds the lock.
+    let held = lock_file(&dir.path().join("data")).unwrap();
+    held.lock().unwrap();
+    let (result, took) = cancel_soon(&pocket, file_config(&dir));
+    assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+#[test]
+fn cancel_stops_a_setup_waiting_for_a_silent_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    // Accepts the connection, then never answers.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/gtfs.zip", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let _conns: Vec<_> = listener.incoming().collect();
+    });
+    let config = FeedConfig {
+        static_url: url,
+        ..file_config(&dir)
+    };
+    let (result, took) = cancel_soon(&pocket, config);
+    assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
