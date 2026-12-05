@@ -15,6 +15,7 @@ import org.junit.Test
 import org.onebusaway.pocket.core.ArrivalStatus
 import org.onebusaway.pocket.core.MapRegion
 import org.onebusaway.pocket.core.PocketException
+import org.onebusaway.pocket.core.RealtimeProblem
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.service.Bounds
 import org.onebusaway.pocket.service.KeyValueStore
@@ -141,7 +142,7 @@ class MapModelTest {
         val map = model()
         map.viewportChanged(downtown)
         advanceUntilIdle()
-        service.failure = PocketException.Storage("Couldn't save to this device: x.")
+        service.failure = PocketException.Storage("disk full")
         map.viewportChanged(Bounds(0.0, 1.0, 0.0, 1.0))
         advanceUntilIdle()
         assertEquals(3, map.now.stops.size)
@@ -180,7 +181,7 @@ class MapModelTest {
         val map = model()
         map.setQuery("pike")
         advanceUntilIdle()
-        service.failure = PocketException.NotSetUp("OneBusAway Pocket isn't set up yet. Choose your transit agency to start.")
+        service.failure = PocketException.NotSetUp()
         map.setQuery("pike st")
         advanceUntilIdle()
         assertTrue(map.now.searchResults.isEmpty())
@@ -224,11 +225,11 @@ class MapModelTest {
 
     @Test fun withoutRealtimeTheSelectedStopSaysWhy() = runTest {
         service.arrivals["431"] = listOf(item(minutes = 4))
-        service.realtime = RealtimeStatus.Unavailable("Live times aren’t available right now.")
+        service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         val map = model()
         map.select(pike)
         advanceUntilIdle()
-        assertEquals("Live times aren’t available right now.", map.now.selectedRealtimeNote)
+        assertEquals("Couldn't connect. Check your internet connection and try again.", map.now.selectedRealtimeNote)
     }
 
     @Test fun theSelectedStopsRoutesInOrderOfArrivalAndFilteringByOne() = runTest {
@@ -285,10 +286,10 @@ class MapModelTest {
         val map = model()
         map.select(pike)
         advanceUntilIdle()
-        service.failure = PocketException.Offline("Couldn't connect.")
+        service.failure = PocketException.Offline("dns error")
         map.refresh()
         assertEquals(1, map.now.selectedRows!!.size)
-        assertEquals("Couldn't connect.", map.now.selectionProblem)
+        assertEquals("Couldn't connect. Check your internet connection and try again.", map.now.selectionProblem)
     }
 
     @Test fun openingASavedStopCentresAndSelectsIt() = runTest {
@@ -414,10 +415,10 @@ class MapModelTest {
         saved.toggle("431")
         map.refreshBoard()
         assertEquals("Live · 8:52 PM", map.now.boardStatus)
-        service.realtime = RealtimeStatus.Unavailable("down")
+        service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         map.refreshBoard()
         assertEquals("Scheduled times · 8:52 PM", map.now.boardStatus)
-        service.failure = PocketException.Offline("down")
+        service.failure = PocketException.Offline("dns error")
         map.refreshBoard()
         assertEquals("Couldn’t get times", map.now.boardStatus)
     }

@@ -324,8 +324,8 @@ final class MapModel {
         selectionAsOf = asOf
         selectedRows = board.arrivals.map(formatter.row)
         if let selectedFilter, !selectedRoutes.contains(selectedFilter) { self.selectedFilter = nil }
-        if case let .unavailable(message) = board.realtime {
-            selectedRealtimeNote = realtimeProblem(message, locale: locale)
+        if case let .unavailable(reason) = board.realtime {
+            selectedRealtimeNote = realtimeProblem(reason, locale: locale)
         } else {
             selectedRealtimeNote = nil
         }

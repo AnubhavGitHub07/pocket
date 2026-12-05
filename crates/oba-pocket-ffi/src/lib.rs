@@ -26,8 +26,10 @@ mod testutil;
 mod transport;
 mod view;
 
-pub use config::{FeedConfig, Header, RealtimeCheck, RealtimeStatus, seattle_preset};
-pub use error::PocketError;
+pub use config::{
+    FeedConfig, Header, RealtimeCheck, RealtimeProblem, RealtimeStatus, seattle_preset,
+};
+pub use error::{PocketError, realtime_problem_message, rider_message};
 pub use pocket::{FeedStatus, MapRegion, Pocket, SetupListener, SetupProgress};
 pub use secret::{SecretError, SecretStore};
 pub use transport::{HttpRequest, HttpResponse, HttpTransport, TransportError, set_http_transport};

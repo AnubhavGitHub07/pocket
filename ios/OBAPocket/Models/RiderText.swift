@@ -35,9 +35,9 @@ func riderMessage(for error: any Error, locale: Locale = .current) -> String {
     return error.problem.text(locale: locale)
 }
 
-/// A real-time feed's `unavailable` reason, in the rider's language.
-func realtimeProblem(_ message: String, locale: Locale = .current) -> String {
-    RiderProblem(message: message).text(locale: locale)
+/// Why real-time is unavailable, in the rider's language.
+func realtimeProblem(_ reason: RealtimeProblem, locale: Locale = .current) -> String {
+    reason.problem.text(locale: locale)
 }
 
 extension RiderProblem {
@@ -48,13 +48,11 @@ extension RiderProblem {
             locale.text("OneBusAway Pocket isn’t set up yet. Choose your transit agency to start.")
         case .offline:
             locale.text("Couldn’t connect. Check your internet connection and try again.")
-        case let .serverError(status?):
+        case let .serverError(status):
             locale.text(Words(
                 "The server answered with an error (HTTP \(String(status))). Check the link and try again.",
                 comment: "A feed download failed. The variable is the HTTP status code, such as 404."
             ))
-        case .serverError(nil):
-            locale.text("The server answered with an error. Check the link and try again.")
         case let .invalidURL(url):
             locale.text(Words(
                 "“\(url)” isn’t a web address. Links start with https://.",
@@ -86,8 +84,6 @@ extension RiderProblem {
             ))
         case .realtimeUnreadable:
             locale.text("The real-time feed couldn’t be read.")
-        case let .other(message):
-            message
         }
     }
 }

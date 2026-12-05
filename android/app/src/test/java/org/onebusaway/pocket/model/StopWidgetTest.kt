@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.onebusaway.pocket.core.ArrivalStatus
 import org.onebusaway.pocket.core.PocketException
+import org.onebusaway.pocket.core.RealtimeProblem
 import org.onebusaway.pocket.core.RealtimeStatus
 
 class StopWidgetTest {
@@ -43,7 +44,7 @@ class StopWidgetTest {
     @Test fun aFailedReadIsUnavailableAndStillLinksToTheStop() = runTest {
         val service = FakePocketService(listOf(pike), setUp = true)
         service.isSetUp = true
-        service.failure = PocketException.Storage("Couldn’t read the schedule.")
+        service.failure = PocketException.Storage("disk full")
         val content = timeline(service, listOf("431")).content(null, now)
         // isSetUp isn't scripted to fail, arrivals is.
         assertEquals(StopWidgetContent.Unavailable("431"), content)
@@ -59,7 +60,7 @@ class StopWidgetTest {
         assertEquals("4 min", content.board.rows.single().minutes)
         assertEquals("obapocket://stop?id=431", content.link)
 
-        service.realtime = RealtimeStatus.Unavailable("down")
+        service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         val scheduled = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
         assertFalse(scheduled.board.isLive)
     }

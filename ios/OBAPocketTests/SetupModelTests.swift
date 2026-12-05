@@ -19,7 +19,7 @@ struct SetupModelTests {
         service.setupScript.withLock { $0 = { _, _ in
             if attempts.increment() == 1 {
                 await background.expire()
-                throw PocketError.Offline(message: "The network connection was lost.")
+                throw PocketError.Offline(detail: "The network connection was lost.")
             }
             return FakePocketService.status()
         } }
@@ -33,7 +33,7 @@ struct SetupModelTests {
 
     @Test func aFailureWithoutASuspensionIsAFailure() async {
         let background = FakeBackgroundTime()
-        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "down") } }
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(detail: "down") } }
         let setup = SetupModel(config: seattlePreset(), service: service, locale: us, backgroundTime: background.time)
         await setup.run()
         #expect(service.state.withLock { $0.setupConfigs.count } == 1)
@@ -48,7 +48,7 @@ struct SetupModelTests {
         let background = FakeBackgroundTime()
         service.setupScript.withLock { $0 = { _, _ in
             await background.expire()
-            throw PocketError.ServerError(message: "The server said 404.")
+            throw PocketError.ServerError(status: 404)
         } }
         let setup = SetupModel(config: seattlePreset(), service: service, locale: us, backgroundTime: background.time)
         await setup.run()
@@ -63,7 +63,7 @@ struct SetupModelTests {
         let background = FakeBackgroundTime()
         service.setupScript.withLock { $0 = { _, _ in
             await background.expire()
-            throw PocketError.Offline(message: "down")
+            throw PocketError.Offline(detail: "down")
         } }
         let setup = SetupModel(config: seattlePreset(), service: service, locale: us, backgroundTime: background.time)
         await setup.run()
@@ -134,8 +134,8 @@ struct SetupModelTests {
         setup.apply(.realtimeChecked(status: .available))
         #expect(setup.steps[2].state == .done(detail: "Live updates are coming in"))
 
-        setup.apply(.realtimeChecked(status: .unavailable(message: "The real-time feed didn't answer.")))
-        #expect(setup.steps[2].state == .unavailable(detail: "The real-time feed didn't answer."))
+        setup.apply(.realtimeChecked(status: .unavailable(reason: .unreadable)))
+        #expect(setup.steps[2].state == .unavailable(detail: "The real-time feed couldn’t be read."))
 
         setup.apply(.realtimeChecked(status: .notConfigured))
         #expect(setup.steps[2].state == .skipped(detail: "No real-time link, so times will come from the schedule"))
@@ -157,7 +157,7 @@ struct SetupModelTests {
         service.setupScript.withLock {
             $0 = { _, report in
                 report(.downloading(bytes: 0, totalBytes: nil))
-                throw PocketError.Offline(message: "Couldn't connect. Check your internet connection and try again.")
+                throw PocketError.Offline(detail: "Couldn't connect. Check your internet connection and try again.")
             }
         }
         let setup = model()
@@ -168,16 +168,16 @@ struct SetupModelTests {
     @Test func unexpectedErrorsGetAGenericMessage() {
         struct Weird: Error {}
         #expect(riderMessage(for: Weird()) == "Something went wrong. Try again.")
-        #expect(riderMessage(for: PocketError.NotAGtfsZip(message: "Not a schedule.")) == "That link didn’t download a GTFS schedule. Check that it points to the agency’s GTFS .zip file.")
+        #expect(riderMessage(for: PocketError.NotAGtfsZip) == "That link didn’t download a GTFS schedule. Check that it points to the agency’s GTFS .zip file.")
     }
 
     @Test func tryAgainStartsOver() async {
         service.setupScript.withLock {
-            $0 = { _, _ in throw PocketError.ServerError(message: "Server error.") }
+            $0 = { _, _ in throw PocketError.ServerError(status: 500) }
         }
         let setup = model()
         await setup.run()
-        #expect(setup.phase == .failed(message: "The server answered with an error. Check the link and try again."))
+        #expect(setup.phase == .failed(message: "The server answered with an error (HTTP 500). Check the link and try again."))
         service.setupScript.withLock {
             $0 = { _, report in
                 report(.built(stops: 1))
@@ -197,7 +197,7 @@ struct SetupModelTests {
                 report(.downloading(bytes: 100, totalBytes: 1000))
                 started.continuation.yield()
                 while service.cancels == 0 { await Task.yield() }
-                throw PocketError.Canceled(message: "Setup was canceled.")
+                throw PocketError.Canceled
             }
         }
         let setup = model()
@@ -254,7 +254,7 @@ struct SetupModelTests {
     }
 
     @Test func voiceOverHearsWhySetupFailed() async {
-        service.setupScript.withLock { $0 = { _, _ in throw PocketError.NotAGtfsZip(message: "") } }
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.NotAGtfsZip } }
         let setup = model()
         await setup.run()
         #expect(setup.announcement?.text == "That link didn’t download a GTFS schedule. Check that it points to the agency’s GTFS .zip file.")
@@ -262,15 +262,15 @@ struct SetupModelTests {
 
     @Test func coreMessagesAreTranslated() {
         let japanese = Locale(identifier: "ja_JP")
-        let english = riderMessage(for: PocketError.Offline(message: "Couldn't connect."), locale: us)
-        let translated = riderMessage(for: PocketError.Offline(message: "Couldn't connect."), locale: japanese)
+        let english = riderMessage(for: PocketError.Offline(detail: "Couldn't connect."), locale: us)
+        let translated = riderMessage(for: PocketError.Offline(detail: "Couldn't connect."), locale: japanese)
         #expect(english == "Couldn’t connect. Check your internet connection and try again.")
         #expect(translated != english)
         #expect(!translated.contains("connect"))
         // Details the core gives survive translation.
-        let stop = riderMessage(for: PocketError.UnknownStop(message: "Stop 431 isn't in this agency's schedule."), locale: japanese)
+        let stop = riderMessage(for: PocketError.UnknownStop(stopId: "431"), locale: japanese)
         #expect(stop.contains("431"))
-        #expect(realtimeProblem("The real-time feed couldn't be read.", locale: japanese) != "The real-time feed couldn’t be read.")
+        #expect(realtimeProblem(.unreadable, locale: japanese) != "The real-time feed couldn’t be read.")
     }
 
     @Test func setupReadsInTheRidersLanguage() {

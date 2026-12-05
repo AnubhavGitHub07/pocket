@@ -57,7 +57,7 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
 
     private suspend fun pause() {
         delay(stepDelayMs)
-        if (canceled) throw PocketException.Canceled("Setup was canceled.")
+        if (canceled) throw PocketException.Canceled()
     }
 
     override fun cancelSetup() {
@@ -82,7 +82,7 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
 
     override suspend fun arrivals(stopId: String, now: Instant, windowMinutes: UInt): StopArrivals {
         val (stop, buses) = STOPS.firstOrNull { it.first.id == stopId }
-            ?: throw PocketException.UnknownStop("Stop $stopId isn't in this agency's schedule.")
+            ?: throw PocketException.UnknownStop(stopId)
         return StopArrivals(
             stop.id,
             stop.name,

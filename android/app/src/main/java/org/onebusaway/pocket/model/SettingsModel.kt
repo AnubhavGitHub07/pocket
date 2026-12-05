@@ -111,9 +111,9 @@ class SettingsModel(
                 strings.get(R.string.settings_realtime_working, elapsed)
             }
             is RealtimeStatus.Unavailable -> if (justNow) {
-                strings.get(R.string.settings_realtime_problem_just_now, status.message)
+                strings.get(R.string.settings_realtime_problem_just_now, realtimeProblem(status.reason))
             } else {
-                strings.get(R.string.settings_realtime_problem, status.message, elapsed)
+                strings.get(R.string.settings_realtime_problem, realtimeProblem(status.reason), elapsed)
             }
             RealtimeStatus.NotConfigured -> strings.get(R.string.settings_realtime_none)
         }

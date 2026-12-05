@@ -3,7 +3,7 @@ use std::time::Duration;
 use super::*;
 use crate::config::{LEGACY_DB_FILE, is_db_file};
 use crate::testutil::{MONDAY_2PM, Reply, Server, gtfs_zip, gtfs_zip_file, trip_updates};
-use crate::{ArrivalStatus, Header};
+use crate::{ArrivalStatus, Header, RealtimeProblem};
 
 /// Records every progress report.
 #[derive(Debug, Default)]
@@ -203,10 +203,13 @@ fn a_realtime_failure_falls_back_to_the_schedule() {
     lock(&pocket.realtime).clear();
 
     let board = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
-    let RealtimeStatus::Unavailable { message } = &board.realtime else {
-        panic!("{:?}", board.realtime);
-    };
-    assert!(message.contains("503"), "{message}");
+    // Why, as data the apps put in the rider's language.
+    assert_eq!(
+        board.realtime,
+        RealtimeStatus::Unavailable {
+            reason: RealtimeProblem::ServerError { status: 503 }
+        }
+    );
     let e1 = board.arrivals.iter().find(|a| a.trip_id == "E-1").unwrap();
     assert_eq!(e1.status, ArrivalStatus::Scheduled);
     assert_eq!(e1.predicted_time, None);

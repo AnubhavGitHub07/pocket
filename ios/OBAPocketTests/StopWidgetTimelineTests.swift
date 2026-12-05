@@ -107,12 +107,12 @@ struct StopWidgetTimelineTests {
         #expect(live.isLive)
         #expect(live.asOf == ArrivalFormatter(timeZone: seattle, locale: us).time(evening))
         #expect(live.asOf.hasPrefix("8:52"))
-        service.state.withLock { $0.realtime = .unavailable(message: "down") }
+        service.state.withLock { $0.realtime = .unavailable(reason: .offline) }
         #expect(try board(await timeline().entries(stopID: nil, now: now).first).isLive == false)
     }
 
     @Test func dataUnavailableWhenTheTimesFail() async {
-        service.state.withLock { $0.failure = .Offline(message: "offline") }
+        service.state.withLock { $0.failure = .Offline(detail: "offline") }
         let entries = await timeline().entries(stopID: nil, now: now)
         #expect(entries.map(\.content) == [.unavailable(stopID: "431")])
     }

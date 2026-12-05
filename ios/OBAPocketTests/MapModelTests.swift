@@ -205,12 +205,12 @@ struct MapModelTests {
     @Test func withoutRealtimeTheSelectedStopSaysWhy() async {
         service.state.withLock {
             $0.arrivals["431"] = [item(minutes: 4)]
-            $0.realtime = .unavailable(message: "Live times aren’t available right now.")
+            $0.realtime = .unavailable(reason: .offline)
         }
         let map = model()
         map.select(pike)
         await map.pendingSelection?.value
-        #expect(map.selectedRealtimeNote == "Live times aren’t available right now.")
+        #expect(map.selectedRealtimeNote == "Couldn’t connect. Check your internet connection and try again.")
     }
 
     @Test func theSelectedStopsRoutesInOrderOfArrivalAndFilteringByOne() async {
@@ -433,7 +433,7 @@ struct MapModelTests {
         saved.toggle("431")
         await map.refreshBoard()
         #expect(map.boardStatus == "Live · \(ArrivalFormatter(timeZone: seattle, locale: us).time(evening))")
-        service.state.withLock { $0.realtime = .unavailable(message: "down") }
+        service.state.withLock { $0.realtime = .unavailable(reason: .offline) }
         await map.refreshBoard()
         #expect(map.boardStatus == "Scheduled times · \(ArrivalFormatter(timeZone: seattle, locale: us).time(evening))")
     }

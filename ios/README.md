@@ -162,9 +162,9 @@ the catalog, then translate it. `LocalizationTests` fails while any language
 is missing a string or has the wrong placeholders. The product name stays
 "OneBusAway Pocket" or "OBA Pocket" in every language.
 
-The core's errors reach Swift as English text; `RiderProblem` (in
-`OBAPocketCore`) recognises each one so the app can say it in the rider's
-language.
+The core's errors (and why real-time is unavailable) reach Swift as data,
+with their details; `RiderProblem` (in `OBAPocketCore`) maps each one so
+the app can say it in the rider's language.
 
 `WalkthroughUITests` runs Apple's accessibility audit on every screen in
 English, in Arabic (right to left) and at the largest text size; the few

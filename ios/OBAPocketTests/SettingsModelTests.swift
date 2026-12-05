@@ -25,9 +25,9 @@ struct SettingsModelTests {
 
     @Test func realtimeLines() async {
         let settings = settings()
-        service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening - 120, status: .unavailable(message: "Live times aren’t available right now.")) }
+        service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening - 120, status: .unavailable(reason: .serverError(status: 503))) }
         await settings.load()
-        #expect(settings.realtimeLine == "Live times aren’t available right now. · checked 2 minutes ago")
+        #expect(settings.realtimeLine == "The server answered with an error (HTTP 503). Check the link and try again. · checked 2 minutes ago")
         service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening, status: .notConfigured) }
         await settings.load()
         #expect(settings.realtimeLine == "No real-time: times come from the schedule")
@@ -93,7 +93,7 @@ struct SettingsModelTests {
 
     @Test func aFailedUpdateSaysWhy() async {
         service.state.withLock { $0.savedConfig = seattlePreset() }
-        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "Couldn't connect.") } }
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(detail: "Couldn't connect.") } }
         let settings = settings()
         await settings.updateNow()
         #expect(settings.updateStatus == "Couldn’t connect. Check your internet connection and try again.")

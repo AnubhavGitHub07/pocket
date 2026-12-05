@@ -2,11 +2,12 @@
 
 use std::fmt;
 
-/// Everything the app can be told went wrong. Each variant's message (its
-/// `Display`, and the `message` Swift sees) is written for riders: show it
-/// as is.
+use crate::RealtimeProblem;
+
+/// Everything the app can be told went wrong, with the details the apps
+/// need to say so in the rider's language. Its `Display` (and
+/// [`rider_message`]) says so in English.
 #[derive(Debug, uniffi::Error)]
-#[uniffi(flat_error)]
 pub enum PocketError {
     /// No agency is set up yet: run setup first.
     NotSetUp,
@@ -75,6 +76,53 @@ impl fmt::Display for PocketError {
 
 impl std::error::Error for PocketError {}
 
+/// `error` as the core tells riders in English. A Kotlin exception's
+/// `message` lists the error's fields instead.
+#[uniffi::export]
+pub fn rider_message(error: PocketError) -> String {
+    error.to_string()
+}
+
+/// `problem` as the core tells riders in English.
+#[uniffi::export]
+pub fn realtime_problem_message(problem: RealtimeProblem) -> String {
+    problem.to_string()
+}
+
+impl fmt::Display for RealtimeProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let error = match self {
+            RealtimeProblem::Unreadable => {
+                return write!(f, "The real-time feed couldn't be read.");
+            }
+            RealtimeProblem::Offline => PocketError::Offline {
+                detail: String::new(),
+            },
+            RealtimeProblem::ServerError { status } => PocketError::ServerError { status: *status },
+            RealtimeProblem::InvalidUrl { url } => PocketError::InvalidUrl { url: url.clone() },
+            RealtimeProblem::InvalidHeader { name } => {
+                PocketError::InvalidHeader { name: name.clone() }
+            }
+        };
+        error.fmt(f)
+    }
+}
+
+impl From<PocketError> for RealtimeProblem {
+    /// What riders are told when a Trip Updates download fails with `e`.
+    fn from(e: PocketError) -> Self {
+        match e {
+            PocketError::Offline { .. } => RealtimeProblem::Offline,
+            PocketError::ServerError { status } => RealtimeProblem::ServerError { status },
+            PocketError::InvalidUrl { url } => RealtimeProblem::InvalidUrl { url },
+            PocketError::InvalidHeader { name } => RealtimeProblem::InvalidHeader { name },
+            // A local file that can't be read (for testing), and errors a
+            // download can't give.
+            _ => RealtimeProblem::Unreadable,
+        }
+    }
+}
+
 impl From<std::io::Error> for PocketError {
     fn from(e: std::io::Error) -> Self {
         PocketError::Storage {
@@ -134,6 +182,48 @@ mod tests {
             PocketError::NotSetUp
                 .to_string()
                 .contains("OneBusAway Pocket")
+        );
+    }
+
+    #[test]
+    fn the_apps_get_the_rider_message_by_asking() {
+        // Kotlin's exception message is the fields, not this sentence.
+        assert_eq!(
+            rider_message(PocketError::UnknownStop {
+                stop_id: "431".into()
+            }),
+            "Stop 431 isn't in this agency's schedule."
+        );
+        assert_eq!(
+            realtime_problem_message(RealtimeProblem::Unreadable),
+            "The real-time feed couldn't be read."
+        );
+        assert_eq!(
+            realtime_problem_message(RealtimeProblem::ServerError { status: 503 }),
+            PocketError::ServerError { status: 503 }.to_string()
+        );
+    }
+
+    #[test]
+    fn realtime_failures_keep_what_riders_are_told() {
+        let problem = |e| RealtimeProblem::from(e);
+        assert_eq!(
+            problem(PocketError::ServerError { status: 404 }),
+            RealtimeProblem::ServerError { status: 404 }
+        );
+        assert_eq!(
+            problem(PocketError::Offline {
+                detail: "dns".into()
+            }),
+            RealtimeProblem::Offline
+        );
+        assert_eq!(
+            problem(PocketError::InvalidHeader {
+                name: "x key".into()
+            }),
+            RealtimeProblem::InvalidHeader {
+                name: "x key".into()
+            }
         );
     }
 

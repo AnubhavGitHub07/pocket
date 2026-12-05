@@ -314,7 +314,7 @@ class MapModel(
             current.copy(
                 selectedRows = rows,
                 selectedFilter = current.selectedFilter?.takeIf { it in routes },
-                selectedRealtimeNote = (realtime as? RealtimeStatus.Unavailable)?.message,
+                selectedRealtimeNote = (realtime as? RealtimeStatus.Unavailable)?.let { realtimeProblem(it.reason) },
                 selectionProblem = null,
             )
         }

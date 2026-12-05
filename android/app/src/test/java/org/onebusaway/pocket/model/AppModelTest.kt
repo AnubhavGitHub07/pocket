@@ -161,7 +161,7 @@ class AppModelTest {
         val gate = CompletableDeferred<Unit>()
         service.setupScript = { _, _ ->
             gate.await()
-            throw PocketException.Canceled("Setup was canceled.")
+            throw PocketException.Canceled()
         }
         val app = app()
         app.start()
@@ -215,7 +215,7 @@ class AppModelTest {
                 FakePocketService.status()
             } else {
                 resetsBeforeTheNext = service.resets
-                throw PocketException.Offline("Couldn't connect.")
+                throw PocketException.Offline("dns error")
             }
         }
         val app = app()
@@ -233,14 +233,14 @@ class AppModelTest {
     @Test fun tryAgainAfterAFailure() = runTest {
         var fail = true
         service.setupScript = { _, _ ->
-            if (fail) throw PocketException.NotAGtfsZip("That link didn't download a GTFS schedule.")
+            if (fail) throw PocketException.NotAGtfsZip()
             FakePocketService.status()
         }
         val app = app()
         app.start()
         app.trySeattle()
         advanceUntilIdle()
-        assertEquals(SetupModel.Phase.Failed("That link didn't download a GTFS schedule."), app.state.value.setup!!.phase)
+        assertEquals(SetupModel.Phase.Failed("That link didn't download a GTFS schedule. Check that it points to the agency's GTFS .zip file."), app.state.value.setup!!.phase)
         fail = false
         app.retrySetup()
         advanceUntilIdle()
@@ -276,7 +276,7 @@ class AppModelTest {
         val app = app()
         app.start()
         val failing = object : org.onebusaway.pocket.service.PocketService by service {
-            override suspend fun reset() = throw PocketException.Storage("Couldn't save to this device: disk full.")
+            override suspend fun reset() = throw PocketException.Storage("disk full")
         }
         val stuck = AppModel(failing, saved, XmlStrings, RiderFormats.US, modelScope(), now = { eveningInstant })
         stuck.start()

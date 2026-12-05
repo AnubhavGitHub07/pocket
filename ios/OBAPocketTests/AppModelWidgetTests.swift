@@ -31,7 +31,7 @@ struct AppModelWidgetTests {
     }
 
     @Test func aFailedSetupDoesNot() async {
-        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "offline") } }
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(detail: "offline") } }
         let app = app()
         await app.start()
         app.trySeattle()

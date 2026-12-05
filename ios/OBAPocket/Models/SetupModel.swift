@@ -209,8 +209,8 @@ final class SetupModel {
             switch status {
             case .available:
                 set(.realtime, .done(detail: locale.text(Words("Live updates are coming in", comment: "Setup: the real-time feed works."))))
-            case let .unavailable(message):
-                set(.realtime, .unavailable(detail: realtimeProblem(message, locale: locale)))
+            case let .unavailable(reason):
+                set(.realtime, .unavailable(detail: realtimeProblem(reason, locale: locale)))
             case .notConfigured:
                 set(.realtime, .skipped(detail: locale.text(Words("No real-time link, so times will come from the schedule", comment: "Setup: the agency gave no real-time feed."))))
             }

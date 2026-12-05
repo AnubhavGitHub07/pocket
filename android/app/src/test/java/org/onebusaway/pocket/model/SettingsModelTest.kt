@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.onebusaway.pocket.core.PocketException
 import org.onebusaway.pocket.core.RealtimeCheck
+import org.onebusaway.pocket.core.RealtimeProblem
 import org.onebusaway.pocket.core.RealtimeStatus
 
 class SettingsModelTest {
@@ -26,9 +27,9 @@ class SettingsModelTest {
 
     @Test fun realtimeLines() = runTest {
         val settings = settings()
-        service.feedStatus = service.feedStatus.copy(lastRealtime = RealtimeCheck(EVENING - 120, RealtimeStatus.Unavailable("Live times aren’t available right now.")))
+        service.feedStatus = service.feedStatus.copy(lastRealtime = RealtimeCheck(EVENING - 120, RealtimeStatus.Unavailable(RealtimeProblem.Offline)))
         settings.load()
-        assertEquals("Live times aren’t available right now. · checked 2 minutes ago", settings.realtimeLine())
+        assertEquals("Couldn't connect. Check your internet connection and try again. · checked 2 minutes ago", settings.realtimeLine())
         service.feedStatus = service.feedStatus.copy(lastRealtime = RealtimeCheck(EVENING - 7_200, RealtimeStatus.Available))
         settings.load()
         assertEquals("Real-time working · fetched 2 hours ago", settings.realtimeLine())
@@ -75,7 +76,7 @@ class SettingsModelTest {
     }
 
     @Test fun anUnreadableFeedSaysWhy() = runTest {
-        service.failure = PocketException.NotSetUp("OneBusAway Pocket isn't set up yet. Choose your transit agency to start.")
+        service.failure = PocketException.NotSetUp()
         val settings = settings()
         settings.load()
         assertEquals("OneBusAway Pocket isn't set up yet. Choose your transit agency to start.", settings.state.value.problem)
@@ -96,7 +97,7 @@ class SettingsModelTest {
 
     @Test fun aFailedUpdateSaysWhy() = runTest {
         service.savedConfig = SEATTLE_PRESET
-        service.setupScript = { _, _ -> throw PocketException.Offline("Couldn't connect. Check your internet connection and try again.") }
+        service.setupScript = { _, _ -> throw PocketException.Offline("dns error") }
         val settings = settings()
         var updated = 0
         settings.onUpdated = { updated += 1 }

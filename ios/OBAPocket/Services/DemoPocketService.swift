@@ -104,7 +104,7 @@ final class DemoPocketService: PocketService {
     private func pause() async throws {
         try await Task.sleep(for: stepDelay)
         if state.withLock({ $0.canceled }) {
-            throw PocketError.Canceled(message: "Setup was canceled.")
+            throw PocketError.Canceled
         }
     }
 
@@ -136,7 +136,7 @@ final class DemoPocketService: PocketService {
 
     func arrivals(stopID: String, now: Date, windowMinutes: UInt32) async throws -> StopArrivals {
         guard let (stop, buses) = Self.stops.first(where: { $0.0.id == stopID }) else {
-            throw PocketError.UnknownStop(message: "Stop \(stopID) isn't in this agency's schedule.")
+            throw PocketError.UnknownStop(stopId: stopID)
         }
         return StopArrivals(
             stopId: stop.id, stopName: stop.name, stopCode: stop.code, direction: stop.direction,

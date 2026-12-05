@@ -108,8 +108,8 @@ final class SettingsModel {
             return justNow
                 ? locale.text(Words("Real-time working · fetched just now", comment: "Settings: the real-time feed works, fetched a moment ago."))
                 : locale.text(Words("Real-time working · fetched \(elapsed)", comment: "Settings: the real-time feed works. The variable says when it was fetched, such as “2 minutes ago”."))
-        case let .unavailable(message):
-            let problem = realtimeProblem(message, locale: locale)
+        case let .unavailable(reason):
+            let problem = realtimeProblem(reason, locale: locale)
             return justNow
                 ? locale.text(Words("\(problem) · checked just now", comment: "Settings: why real-time isn’t working (a sentence), checked a moment ago."))
                 : locale.text(Words("\(problem) · checked \(elapsed)", comment: "Settings: why real-time isn’t working (a sentence), then when it was checked, such as “2 minutes ago”."))

@@ -132,7 +132,7 @@ struct AppModelTests {
         service.setupScript.withLock {
             $0 = { [service] _, _ in
                 while service.cancels == 0 { await Task.yield() }
-                throw PocketError.Canceled(message: "Setup was canceled.")
+                throw PocketError.Canceled
             }
         }
         let app = app()
@@ -184,7 +184,7 @@ struct AppModelTests {
                     return FakePocketService.status()
                 }
                 resetsBeforeTheNext.withLock { $0 = service.state.withLock { $0.resets } }
-                throw PocketError.Offline(message: "Couldn't connect.")
+                throw PocketError.Offline(detail: "Couldn't connect.")
             }
         }
         let app = app()
@@ -202,7 +202,7 @@ struct AppModelTests {
     }
 
     @Test func tryAgainAfterAFailure() async {
-        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "Couldn't connect.") } }
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(detail: "Couldn't connect.") } }
         let app = app()
         await app.start()
         app.trySeattle()

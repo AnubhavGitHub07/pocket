@@ -58,9 +58,32 @@ pub enum RealtimeStatus {
     NotConfigured,
     /// Trip Updates downloaded and decoded.
     Available,
-    /// Trip Updates failed; times fall back to the schedule. `message` is
-    /// for riders.
-    Unavailable { message: String },
+    /// Trip Updates failed; times fall back to the schedule.
+    Unavailable {
+        /// Missing from a check saved before reasons were data (it was a
+        /// sentence then): read as the most general one.
+        #[serde(default)]
+        reason: RealtimeProblem,
+    },
+}
+
+/// Why Trip Updates are unavailable, for the apps to tell riders in their
+/// language (or in English, with [`realtime_problem_message`]).
+///
+/// [`realtime_problem_message`]: crate::error::realtime_problem_message
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum RealtimeProblem {
+    /// The feed downloaded but is too big or isn't GTFS-realtime.
+    #[default]
+    Unreadable,
+    /// The phone couldn't reach the server.
+    Offline,
+    /// The server answered with an error status.
+    ServerError { status: u16 },
+    /// The Trip Updates link isn't a web address.
+    InvalidUrl { url: String },
+    /// A custom header can't be sent.
+    InvalidHeader { name: String },
 }
 
 /// The most recent real-time fetch.
@@ -244,6 +267,20 @@ mod tests {
     use std::sync::atomic::Ordering::Relaxed;
 
     #[test]
+    fn an_older_unavailable_check_still_loads() {
+        // Saved as a sentence before the reason was data: kept, as the
+        // most general reason, until the next fetch replaces it.
+        let old: RealtimeStatus =
+            serde_json::from_str(r#"{"Unavailable":{"message":"Couldn't connect."}}"#).unwrap();
+        assert_eq!(
+            old,
+            RealtimeStatus::Unavailable {
+                reason: RealtimeProblem::Unreadable
+            }
+        );
+    }
+
+    #[test]
     fn state_round_trips() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(State::load(dir.path(), None), None);
@@ -258,7 +295,7 @@ mod tests {
             last_realtime: Some(RealtimeCheck {
                 checked_at: 1_796_076_000,
                 status: RealtimeStatus::Unavailable {
-                    message: "down".into(),
+                    reason: RealtimeProblem::Offline,
                 },
             }),
             source_hash: Some("abc".into()),
