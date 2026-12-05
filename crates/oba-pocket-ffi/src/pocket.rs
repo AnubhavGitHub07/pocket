@@ -5,17 +5,21 @@
 //! holds only finished files, each replaced whole by a rename, and is never
 //! locked:
 //!
-//! - `feed.sqlite`: the imported feed (`oba-pocket-db`), for the map,
+//! - `feed-<id>.sqlite`: the imported feed (`oba-pocket-db`), for the map,
 //!   search, and arrivals. Opened immutable, so reading takes no locks.
-//! - `state.json`: the feed links and setup's real-time check. Written once
-//!   setup succeeds: with the database, it means the app is set up.
+//!   Each setup imports to a new one; earlier versions used `feed.sqlite`.
+//! - `state.json`: the feed links, setup's real-time check, and which
+//!   database is theirs. Written once setup succeeds: with the database, it
+//!   means the app is set up. Saving it switches to a new schedule, whose
+//!   predecessor is then deleted.
 //!
 //! The work directory (the app's own) holds setup's files:
 //!
 //! - `schedule.zip.part`: the schedule while it downloads; deleted once
 //!   imported.
-//! - `feed.sqlite.importing`: the database while it's built; renamed to
-//!   `feed.sqlite` once complete, then moved into the shared directory.
+//! - `feed-<id>.sqlite.importing`: the database while it's built; renamed
+//!   to `feed-<id>.sqlite` once complete, then moved into the shared
+//!   directory.
 //! - `setup.lock`: locked for the whole of a setup, so a `Pocket` opening
 //!   the directory leaves its files alone. iOS kills a suspended app that
 //!   holds a lock in a shared container, hence keeping it here.
@@ -32,19 +36,19 @@ use oba_pocket_core::arrivals::Query;
 use oba_pocket_core::{Index, Realtime, StopFilter};
 use oba_pocket_db::{Bounds, FeedDb};
 
-use crate::config::State;
+use crate::config::{State, is_db_file};
 use crate::net::{self, Source, Validators};
 use crate::secret::SecretStore;
 use crate::view::{ArrivalItem, StopArrivals, StopList, StopSummary};
 use crate::{FeedConfig, PocketError, RealtimeCheck, RealtimeStatus, realtime, setup};
 
-const DB_FILE: &str = "feed.sqlite";
 const DOWNLOAD_FILE: &str = "schedule.zip.part";
-/// Where `oba_pocket_db::import` builds `DB_FILE`.
-const IMPORTING_FILE: &str = "feed.sqlite.importing";
+/// What `oba_pocket_db::import` adds to a database's name while building
+/// it.
+const IMPORTING: &str = ".importing";
 const LOCK_FILE: &str = "setup.lock";
-/// Where `move_file` copies `DB_FILE` into the shared directory when it
-/// can't rename it there (a different volume).
+/// Where `move_file` copies a schedule database into the shared directory
+/// when it can't rename it there (a different volume).
 const COPYING_FILE: &str = "feed.sqlite.copying";
 
 /// Where setup's schedule comes from.
@@ -60,6 +64,8 @@ enum Schedule {
     Unchanged {
         validators: Validators,
         db: Box<FeedDb>,
+        /// Its file's name.
+        name: String,
     },
 }
 
@@ -201,8 +207,15 @@ impl Pocket {
         if let Ok(file) = lock_file(&work)
             && file.try_lock().is_ok()
         {
+            // Schedules the links don't name (left by a setup whose links
+            // couldn't be saved) only if the links could be read.
+            let state = State::load(&shared, secrets.as_deref());
+            let keep = match state.as_ref().map(State::db_file) {
+                Some(Some(name)) => Keep::Only(name),
+                Some(None) | None => Keep::All,
+            };
             // The links' temp file too: only setup saves them.
-            for leftover in work_files(&work, &shared)
+            for leftover in leftovers(&work, &shared, keep)
                 .into_iter()
                 .chain([State::tmp_path(&shared)])
             {
@@ -247,13 +260,12 @@ impl Pocket {
     ///
     /// Blocks until done; one setup runs at a time (a second call waits).
     /// [`cancel_setup`](Self::cancel_setup) stops it with
-    /// [`PocketError::Canceled`]. A failed or canceled setup leaves the
-    /// previous agency and schedule as they were, with one exception: if
-    /// saving fails (a full disk) or the app is killed in the moment
-    /// between the new schedule replacing the old and its links being
-    /// saved, the next launch isn't set up, and
-    /// [`saved_config`](Self::saved_config) has the previous links to set
-    /// up again with.
+    /// [`PocketError::Canceled`]. A failed or canceled setup, or one the
+    /// app is killed during before the new links are saved, leaves the
+    /// previous agency and schedule as they were, with one exception: with
+    /// a secret store, if the app is killed in the moment between the new
+    /// keys being stored and the new links being saved, the previous links
+    /// no longer find their keys, and the next launch isn't set up.
     pub fn setup(
         &self,
         config: FeedConfig,
@@ -304,7 +316,12 @@ impl Pocket {
             }
         }
 
-        let installed = self.shared.join(DB_FILE);
+        // The schedule now in use, kept until the new one's links are saved.
+        let previous = {
+            let mut state = lock(&self.state);
+            self.reload_state(&mut state);
+            state.as_ref().and_then(|s| s.db_file().map(str::to_owned))
+        };
         let schedule = match source {
             Source::File(path) => {
                 let size = std::fs::metadata(&path)
@@ -328,7 +345,7 @@ impl Pocket {
                 let saved = self.saved_schedule(&config.static_url);
                 let conditional = saved
                     .as_ref()
-                    .map(|(validators, _)| validators.conditional_headers())
+                    .map(|(validators, ..)| validators.conditional_headers())
                     .unwrap_or_default()
                     .into_iter()
                     // A header the feed itself sets (its own If-None-Match)
@@ -344,7 +361,10 @@ impl Pocket {
                     setup::open(&source, &config.headers, &conditional, &canceled),
                     saved,
                 ) {
-                    (Err(PocketError::ServerError { status: 304 }), Some((validators, db))) => {
+                    (
+                        Err(PocketError::ServerError { status: 304 }),
+                        Some((validators, db, name)),
+                    ) => {
                         // Canceled while the server answered: stop, as a
                         // download would have.
                         if canceled() {
@@ -353,6 +373,7 @@ impl Pocket {
                         Schedule::Unchanged {
                             validators,
                             db: Box::new(db),
+                            name,
                         }
                     }
                     (body, saved) => {
@@ -373,47 +394,68 @@ impl Pocket {
                 }
             }
         };
-        let (db, schedule_validators) = match schedule {
+        let (db, schedule_validators, db_file) = match schedule {
             Schedule::Zip {
                 path,
                 downloaded,
                 validators,
             } => {
-                // Built in the work directory, then moved whole into the
-                // shared one.
-                let built = self.work.join(DB_FILE);
+                // Built in the work directory under a name of its own, then
+                // moved whole into the shared one, beside the schedule in use.
+                let name = new_db_file(&self.work, &self.shared);
+                let built = self.work.join(&name);
+                let installed = self.shared.join(&name);
                 let imported = setup::import(&path, &built, &canceled, |fraction| {
                     listener.on_progress(SetupProgress::Building { fraction });
                 });
                 if downloaded {
                     let _ = std::fs::remove_file(&path);
                 }
+                // A database built but then unreadable is in place under
+                // its new name: nothing will use it.
+                if imported.is_err() {
+                    let _ = std::fs::remove_file(&built);
+                }
                 imported?;
                 if built != installed {
                     move_file(&built, &installed)?;
                 }
-                (FeedDb::open(&installed)?, validators)
+                let db = FeedDb::open(&installed).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&installed);
+                })?;
+                (db, validators, name)
             }
-            Schedule::Unchanged { validators, db } => (*db, validators),
+            Schedule::Unchanged {
+                validators,
+                db,
+                name,
+            } => (*db, validators, name),
         };
         listener.on_progress(SetupProgress::Built {
             stops: db.meta().stops,
         });
-        // From here the new schedule is in place: finish setting it up even
-        // if canceled, so the saved links always match the schedule. Queries
-        // keep the previous schedule and links until both are swapped below.
-        // Save the new links before the real-time check (up to 20 s), so an
-        // app killed during it doesn't relaunch with the new schedule and
-        // the previous agency's links.
+        // Saving the new links switches to the new schedule: until then the
+        // previous links and schedule stay in use, on disk and in memory
+        // (swapped below). Saved before the real-time check (up to 20 s), so
+        // an app killed during it relaunches with the new agency. From here,
+        // setup finishes even if canceled.
         let source_hash = Some(db.meta().source_hash.clone());
-        State {
+        let saved = State {
             config: config.clone(),
             last_realtime: None,
             source_hash: source_hash.clone(),
             secret_headers: false,
             schedule_validators: schedule_validators.clone(),
+            db_file: Some(db_file.clone()),
         }
-        .save(&self.shared, self.secrets.as_deref())?;
+        .save(&self.shared, self.secrets.as_deref());
+        if let Err(e) = saved {
+            if previous.as_deref() != Some(db_file.as_str()) {
+                drop(db);
+                let _ = std::fs::remove_file(self.shared.join(&db_file));
+            }
+            return Err(e);
+        }
 
         listener.on_progress(SetupProgress::CheckingRealtime);
         // The first arrivals after setup use this fetch.
@@ -440,6 +482,7 @@ impl Pocket {
             source_hash,
             secret_headers: false,
             schedule_validators,
+            db_file: Some(db_file.clone()),
         };
         // The new links are already saved; failing to add the real-time
         // check to them mustn't leave the previous schedule in memory and
@@ -449,6 +492,11 @@ impl Pocket {
             let mut db_slot = lock(&self.db);
             *db_slot = Some(db);
             *lock(&self.state) = Some(state);
+        }
+        // The previous schedule, no longer in use here. A widget reading it
+        // keeps its open copy; one opening it now reads the new links.
+        if let Some(previous) = previous.filter(|p| *p != db_file) {
+            let _ = std::fs::remove_file(self.shared.join(previous));
         }
         // Cached once the new links are in, so a board still on the previous
         // ones (shown during setup's last step) can't replace it.
@@ -641,14 +689,10 @@ impl Pocket {
         *db = None;
         lock(&self.realtime).clear();
         // The links first: without them, a reader isn't set up.
-        let shared = [
-            State::tmp_path(&self.shared),
-            State::path(&self.shared),
-            self.shared.join(DB_FILE),
-        ];
+        let shared = [State::tmp_path(&self.shared), State::path(&self.shared)];
         for file in shared
             .into_iter()
-            .chain(work_files(&self.work, &self.shared))
+            .chain(leftovers(&self.work, &self.shared, Keep::None))
         {
             match std::fs::remove_file(&file) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
@@ -733,21 +777,22 @@ impl Pocket {
     /// database is that download, built by this version's import rules (a
     /// schedule left by a setup that failed after its import isn't, nor
     /// one an app update would import differently).
-    fn saved_schedule(&self, link: &str) -> Option<(Validators, FeedDb)> {
+    fn saved_schedule(&self, link: &str) -> Option<(Validators, FeedDb, String)> {
         let saved = {
             let mut state = lock(&self.state);
             self.reload_state(&mut state);
             state.clone()?
         };
+        let name = saved.db_file()?.to_owned();
         let validators = saved.schedule_validators;
         if saved.config.static_url != link || validators.is_empty() {
             return None;
         }
-        let db = FeedDb::open(&self.shared.join(DB_FILE)).ok()?;
+        let db = FeedDb::open(&self.shared.join(&name)).ok()?;
         let meta = db.meta();
         let current = saved.source_hash.as_deref() == Some(meta.source_hash.as_str())
             && meta.import_version == oba_pocket_db::IMPORT_VERSION;
-        current.then_some((validators, db))
+        current.then_some((validators, db, name))
     }
 
     /// Reads `state.json` again if `state` is empty: it may have been
@@ -843,7 +888,7 @@ impl Pocket {
 /// can't be read, and one left by a setup that failed after its import
 /// doesn't match the links: either way, set up again.
 fn open_db(dir: &std::path::Path, state: &State) -> Option<FeedDb> {
-    FeedDb::open(&dir.join(DB_FILE)).ok().filter(|db| {
+    FeedDb::open(&dir.join(state.db_file()?)).ok().filter(|db| {
         state
             .source_hash
             .as_ref()
@@ -851,19 +896,66 @@ fn open_db(dir: &std::path::Path, state: &State) -> Option<FeedDb> {
     })
 }
 
-/// Setup's files, all gone once a setup finishes: the download, the
-/// database being built, and (when `work` isn't `shared`, where it would be
-/// the installed one) the built database not yet moved, and its copy into
-/// `shared` under way.
-fn work_files(work: &Path, shared: &Path) -> Vec<PathBuf> {
-    let mut files = vec![work.join(DOWNLOAD_FILE), work.join(IMPORTING_FILE)];
+/// Which schedule databases [`leftovers`] leaves alone.
+#[derive(Debug, Clone, Copy)]
+enum Keep<'a> {
+    /// Every finished one (the links naming one couldn't be read).
+    All,
+    /// This one, named by the links.
+    Only(&'a str),
+    /// None (Start Over).
+    None,
+}
+
+/// Setup's files, all gone once a setup finishes (the download, a database
+/// being built, a copy into `shared` under way, and in a split install the
+/// built database not yet moved), and the schedule databases in `shared`
+/// that `keep` doesn't.
+fn leftovers(work: &Path, shared: &Path, keep: Keep<'_>) -> Vec<PathBuf> {
+    let mut files = vec![work.join(DOWNLOAD_FILE), shared.join(COPYING_FILE)];
     if work != shared {
-        files.push(work.join(DB_FILE));
-        files.push(shared.join(COPYING_FILE));
         // Left by an install from before the directories were split.
         files.push(State::tmp_path(work));
     }
+    let names = |dir: &Path| -> Vec<String> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .collect()
+    };
+    for name in names(work) {
+        let building = name.strip_suffix(IMPORTING).is_some_and(is_db_file);
+        // In a split install, any finished database in `work` is one not
+        // yet moved.
+        if building || (work != shared && is_db_file(&name)) {
+            files.push(work.join(name));
+        }
+    }
+    for name in names(shared) {
+        let kept = match keep {
+            Keep::All => true,
+            Keep::Only(kept) => name == kept,
+            Keep::None => false,
+        };
+        if is_db_file(&name) && !kept {
+            files.push(shared.join(name));
+        }
+    }
+    files.sort();
+    files.dedup();
     files
+}
+
+/// A name for a new schedule database, unused in `work` and `shared`.
+fn new_db_file(work: &Path, shared: &Path) -> String {
+    let start = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    (start..)
+        .map(|n| format!("feed-{n:x}.sqlite"))
+        .find(|name| !work.join(name).exists() && !shared.join(name).exists())
+        .expect("an unused name: the range is unbounded")
 }
 
 /// Moves `from` over `to` whole: a rename, or if they're on different

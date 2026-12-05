@@ -90,9 +90,33 @@ pub struct State {
     /// `config.static_url`, so Update Now can ask whether it changed.
     #[serde(default, skip_serializing_if = "Validators::is_empty")]
     pub schedule_validators: Validators,
+    /// The schedule's database, a file in the same directory. Each setup
+    /// imports to a new one and switches to it by saving these links, so
+    /// the previous schedule stays usable until they're saved. Links saved
+    /// before that have none: their schedule is [`LEGACY_DB_FILE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db_file: Option<String>,
+}
+
+/// The schedule database's name before each setup got its own.
+pub const LEGACY_DB_FILE: &str = "feed.sqlite";
+
+/// Whether `name` is a schedule database's: `feed.sqlite`, or
+/// `feed-<something>.sqlite` with no path in it.
+pub fn is_db_file(name: &str) -> bool {
+    name == LEGACY_DB_FILE
+        || name
+            .strip_prefix("feed-")
+            .and_then(|rest| rest.strip_suffix(".sqlite"))
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 impl State {
+    /// The schedule database's name, if it's a valid one.
+    pub fn db_file(&self) -> Option<&str> {
+        Some(self.db_file.as_deref().unwrap_or(LEGACY_DB_FILE)).filter(|n| is_db_file(n))
+    }
+
     pub fn path(dir: &Path) -> PathBuf {
         dir.join("state.json")
     }
@@ -156,6 +180,9 @@ impl State {
         let tmp = Self::tmp_path(dir);
         let mut on_disk = self.clone();
         on_disk.secret_headers = false;
+        // What the store held, put back if the links can't be written: the
+        // links left on disk must still find their keys.
+        let before = secrets.and_then(|s| s.get(HEADER_VALUES.into()).ok());
         if let Some(secrets) = secrets {
             if self.config.headers.is_empty() {
                 // Best effort: with `secret_headers` false nothing reads a
@@ -184,17 +211,29 @@ impl State {
                 secrets.set(HEADER_VALUES.into(), json)?;
             }
         }
-        let json = serde_json::to_vec_pretty(&on_disk).map_err(|e| PocketError::Storage {
-            detail: e.to_string(),
-        })?;
-        // Synced before the rename, so a power loss can't leave an empty
-        // state.json in place of the previous one.
-        let mut file = std::fs::File::create(&tmp)?;
-        std::io::Write::write_all(&mut file, &json)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&tmp, &path)?;
-        Ok(())
+        let written = (|| -> Result<(), PocketError> {
+            let json = serde_json::to_vec_pretty(&on_disk).map_err(|e| PocketError::Storage {
+                detail: e.to_string(),
+            })?;
+            // Synced before the rename, so a power loss can't leave an empty
+            // state.json in place of the previous one.
+            let mut file = std::fs::File::create(&tmp)?;
+            std::io::Write::write_all(&mut file, &json)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, &path)?;
+            Ok(())
+        })();
+        if written.is_err()
+            && let (Some(secrets), Some(before)) = (secrets, before)
+        {
+            // Best effort: the error that stopped the save matters more.
+            let _ = match before {
+                Some(value) => secrets.set(HEADER_VALUES.into(), value),
+                None => secrets.remove(HEADER_VALUES.into()),
+            };
+        }
+        written
     }
 }
 
@@ -225,6 +264,7 @@ mod tests {
             source_hash: Some("abc".into()),
             secret_headers: false,
             schedule_validators: Validators::default(),
+            db_file: None,
         };
         state.save(dir.path(), None).unwrap();
         assert_eq!(State::load(dir.path(), None), Some(state));
@@ -243,6 +283,7 @@ mod tests {
             source_hash: Some("abc".into()),
             secret_headers: false,
             schedule_validators: Validators::default(),
+            db_file: None,
         }
     }
 
@@ -259,6 +300,32 @@ mod tests {
             State::load(dir.path(), Some(&store)).map(|s| s.config),
             Some(state.config)
         );
+    }
+
+    #[test]
+    fn links_that_cant_be_saved_leave_the_previous_ones_their_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        let before = with_key();
+        before.save(dir.path(), Some(&store)).unwrap();
+        // Another agency's links, with a key and without, that can't be
+        // written (as on a full disk).
+        std::fs::create_dir(State::tmp_path(dir.path())).unwrap();
+        let keyed = State {
+            source_hash: Some("def".into()),
+            ..with_key()
+        };
+        let keyless = State {
+            config: seattle_preset(),
+            ..keyed.clone()
+        };
+        for other in [keyed, keyless] {
+            assert!(other.save(dir.path(), Some(&store)).is_err());
+            assert_eq!(
+                State::load(dir.path(), Some(&store)).map(|s| s.config),
+                Some(before.config.clone())
+            );
+        }
     }
 
     #[test]

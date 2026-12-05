@@ -5,9 +5,10 @@ import Foundation
 /// - Application Support/Pocket, the app's own: setup's working files (the
 ///   download, the database while it's built, `setup.lock`).
 /// - Pocket in the App Group container, shared with the widget: only the
-///   finished schedule (`feed.sqlite`) and its links (`state.json`), each
-///   replaced whole. Nothing there is ever locked, since iOS kills a
-///   suspended app that holds a lock in a shared container (0xdead10cc).
+///   finished schedule (`feed-<id>.sqlite`, or `feed.sqlite` from earlier
+///   versions) and its links (`state.json`), each written whole. Nothing
+///   there is ever locked, since iOS kills a suspended app that holds a
+///   lock in a shared container (0xdead10cc).
 /// - Saved stops: the App Group's defaults.
 /// - Feed API keys: the Keychain, in the App Group's access group.
 enum StorageLocation {

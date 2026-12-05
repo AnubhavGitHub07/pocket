@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::config::{LEGACY_DB_FILE, is_db_file};
 use crate::testutil::{MONDAY_2PM, Reply, Server, gtfs_zip, gtfs_zip_file, trip_updates};
 use crate::{ArrivalStatus, Header};
 
@@ -522,7 +523,7 @@ fn update_now_skips_an_unchanged_schedule() {
     // imported again, so an app update's import fixes reach it.
     open(&dir).setup(other.clone(), quiet()).unwrap();
     assert!(sent(5).contains(&"if-none-match: \"v2\"".to_owned()));
-    rusqlite::Connection::open(dir.path().join("data").join(DB_FILE))
+    rusqlite::Connection::open(installed_db(&dir.path().join("data")))
         .unwrap()
         .execute("UPDATE meta SET value = 0 WHERE key = 'import_version'", [])
         .unwrap();
@@ -637,7 +638,7 @@ fn a_database_that_failed_to_open_at_launch_is_tried_again() {
     open(&dir).setup(file_config(&dir), quiet()).unwrap();
     // At launch the database can't be read (the phone not yet unlocked
     // since a restart, say)...
-    let db = dir.path().join("data").join(DB_FILE);
+    let db = installed_db(&dir.path().join("data"));
     let aside = dir.path().join("aside.sqlite");
     std::fs::rename(&db, &aside).unwrap();
     let pocket = open(&dir);
@@ -758,15 +759,15 @@ fn setup_keeps_its_working_files_out_of_the_shared_directory() {
     let seen = lock(&seen).clone();
     assert!(
         seen.iter()
-            .all(|n| n == DB_FILE || n.starts_with("state.json")),
+            .all(|n| is_db_file(n) || n.starts_with("state.json")),
         "{seen:?}"
     );
-    assert_eq!(names(&shared), [DB_FILE, "state.json"]);
+    assert_installed(&shared);
     assert_eq!(names(&dir.path().join("work")), [LOCK_FILE]);
     assert!(pocket.is_set_up());
     // An update swaps in the new schedule the same way.
     pocket.setup(config, quiet()).unwrap();
-    assert_eq!(names(&shared), [DB_FILE, "state.json"]);
+    assert_installed(&shared);
     assert!(
         !pocket
             .search_stops("pike".into(), 5)
@@ -872,11 +873,11 @@ fn launch_clears_a_schedule_left_between_directories() {
     std::fs::create_dir_all(&work).unwrap();
     // Killed after building the map, before moving it to the shared
     // directory.
-    std::fs::write(work.join(DB_FILE), b"built").unwrap();
+    std::fs::write(work.join(LEGACY_DB_FILE), b"built").unwrap();
     // And a save of the links cut short, from before the split.
     std::fs::write(State::tmp_path(&work), b"{").unwrap();
     let pocket = open_split(&dir);
-    assert!(!work.join(DB_FILE).exists());
+    assert!(!work.join(LEGACY_DB_FILE).exists());
     assert!(!State::tmp_path(&work).exists());
     assert!(!pocket.is_set_up());
 }
@@ -907,7 +908,7 @@ fn storage_counts_both_directories() {
     let dir = tempfile::tempdir().unwrap();
     let pocket = open_split(&dir);
     pocket.setup(file_config(&dir), quiet()).unwrap();
-    let db = std::fs::metadata(dir.path().join("shared").join(DB_FILE))
+    let db = std::fs::metadata(installed_db(&dir.path().join("shared")))
         .unwrap()
         .len();
     std::fs::write(dir.path().join("work").join("extra"), vec![0u8; 1000]).unwrap();
@@ -1066,5 +1067,104 @@ fn the_first_board_after_setup_uses_setups_realtime_fetch() {
         new.hits("/tu.pb"),
         1,
         "fetched again instead of using setup's"
+    );
+}
+
+/// The schedule databases in `dir`.
+fn schedule_files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| is_db_file(n))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_schedule_whose_links_couldnt_be_saved_leaves_the_previous_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let pocket = open(&dir);
+    let before = pocket.setup(file_config(&dir), quiet()).unwrap();
+    // Another schedule, whose links can't be saved (as on a full disk).
+    let other = dir.path().join("other.zip");
+    std::fs::write(
+        &other,
+        crate::testutil::gtfs_zip_with(|name, body| match name {
+            "routes.txt" => body.replace("E Line", "E"),
+            _ => body.to_owned(),
+        }),
+    )
+    .unwrap();
+    std::fs::create_dir(State::tmp_path(&data)).unwrap();
+    let config = FeedConfig {
+        static_url: format!("file://{}", other.display()),
+        ..file_config(&dir)
+    };
+    assert!(pocket.setup(config, quiet()).is_err());
+    std::fs::remove_dir(State::tmp_path(&data)).unwrap();
+    // Still set up with the previous agency, now and after a relaunch, and
+    // the unused schedule is cleared away.
+    for pocket in [pocket, open(&dir)] {
+        let status = pocket.feed_status().unwrap();
+        assert_eq!(status.config, before.config);
+        assert_eq!(status.imported_at, before.imported_at);
+        assert!(
+            !pocket
+                .arrivals("1000".into(), MONDAY_2PM, 35)
+                .unwrap()
+                .arrivals
+                .is_empty()
+        );
+    }
+    assert_eq!(
+        schedule_files(&data).len(),
+        1,
+        "{:?}",
+        schedule_files(&data)
+    );
+}
+
+/// The one schedule database in `shared`.
+fn installed_db(shared: &Path) -> PathBuf {
+    let files = schedule_files(shared);
+    assert_eq!(files.len(), 1, "{files:?}");
+    shared.join(&files[0])
+}
+
+/// `shared` holds just a schedule and its links.
+fn assert_installed(shared: &Path) {
+    let files = names(shared);
+    assert!(
+        files.len() == 2 && is_db_file(&files[0]) && files[1] == "state.json",
+        "{files:?}"
+    );
+}
+
+#[test]
+fn a_schedule_installed_before_named_files_still_loads_and_updates() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    open(&dir).setup(file_config(&dir), quiet()).unwrap();
+    // As an earlier version left it: `feed.sqlite`, links that don't name it.
+    std::fs::rename(installed_db(&data), data.join(LEGACY_DB_FILE)).unwrap();
+    let path = State::path(&data);
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    json.as_object_mut().unwrap().remove("db_file");
+    std::fs::write(&path, json.to_string()).unwrap();
+    let pocket = open(&dir);
+    assert!(pocket.is_set_up());
+    assert_eq!(schedule_files(&data), [LEGACY_DB_FILE]);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    let files = schedule_files(&data);
+    assert!(files.len() == 1 && files[0] != LEGACY_DB_FILE, "{files:?}");
+    assert!(
+        !pocket
+            .arrivals("1000".into(), MONDAY_2PM, 35)
+            .unwrap()
+            .arrivals
+            .is_empty()
     );
 }

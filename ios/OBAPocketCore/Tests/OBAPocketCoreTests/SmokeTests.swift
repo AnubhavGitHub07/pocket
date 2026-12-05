@@ -115,7 +115,10 @@ private func temporaryDirectory() throws -> URL {
     let config = FeedConfig(
         staticUrl: zip.absoluteString, tripUpdatesUrl: nil, headers: [])
     _ = try app.setup(config: config, listener: Recorder())
-    #expect(try FileManager.default.contentsOfDirectory(atPath: shared).sorted() == ["feed.sqlite", "state.json"])
+    // A schedule (`feed-<id>.sqlite`) and its links, nothing else.
+    let files = try FileManager.default.contentsOfDirectory(atPath: shared).sorted()
+    #expect(files.count == 2 && files[0].hasPrefix("feed-") && files[0].hasSuffix(".sqlite"))
+    #expect(files.last == "state.json")
 
     let widget = try Pocket.reader(sharedDir: shared)
     #expect(widget.isSetUp())

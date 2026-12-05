@@ -99,10 +99,10 @@ The app opens on Welcome until an agency is set up, then on the stop map.
   through the App Group `group.org.onebusaway.pocket`:
   - `Application Support/Pocket` (the app's own): setup's lock and its
     working files (the download, the half-built schedule).
-  - `<App Group>/Pocket`: only the finished `feed.sqlite` and `state.json`,
-    which setup moves in when it's done. The widget opens them read-only and
-    takes no locks, so iOS never kills the app for holding a lock in a
-    shared container while suspended.
+  - `<App Group>/Pocket`: only the finished schedule (`feed-<id>.sqlite`)
+    and `state.json`, which setup moves in when it's done. The widget opens
+    them read-only and takes no locks, so iOS never kills the app for
+    holding a lock in a shared container while suspended.
   - Saved stops: the App Group's `UserDefaults` suite.
   - Feed API keys (header values): the Keychain, in the App Group's access
     group, through `KeychainSecretStore` (in OBAPocketCore), which
