@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import OBAPocketCore
 import Testing
@@ -320,3 +321,16 @@ final class Counter: Sendable {
 }
 
 import Synchronization
+
+/// What the locate button can do, by the iPhone's location setting.
+@MainActor
+struct LocationPermissionTests {
+    @Test func restrictedIsntTheRidersToChange() {
+        // Screen Time or a managed device: the Settings switch is greyed out,
+        // so the advice differs from "you said no".
+        #expect(LocationPermission.status(of: .restricted) == .restricted)
+        #expect(LocationPermission.status(of: .denied) == .denied)
+        #expect(LocationPermission.status(of: .notDetermined) == .notAsked)
+        #expect(LocationPermission.status(of: .authorizedWhenInUse) == .allowed)
+    }
+}

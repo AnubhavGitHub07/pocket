@@ -15,6 +15,7 @@ struct MapScreen: View {
     @State private var location: LocationPermission?
     @State private var located = false
     @State private var showsLocationOff = false
+    @State private var showsLocationRestricted = false
     /// The screen's height between the safe areas, the panel's, and its
     /// header's (its smallest size).
     @State private var screenHeight: CGFloat = 800
@@ -81,6 +82,14 @@ struct MapScreen: View {
         } message: {
             Text("To see the stops near you, allow location in Settings.", comment: "Alert message. “Settings” is the iPhone’s Settings app.")
         }
+        // Screen Time or a managed iPhone: Settings can't turn it on.
+        .alert(Text("Location isn’t available on this iPhone", comment: "Alert title: Screen Time or the iPhone’s manager has turned location off, so the rider can’t allow it."), isPresented: $showsLocationRestricted) {
+            Button(role: .cancel) {} label: {
+                Text("OK", comment: "Alert button: dismiss.")
+            }
+        } message: {
+            Text("Find stops by moving the map or searching instead.", comment: "Alert message when location isn’t available on this iPhone.")
+        }
     }
 
     /// The map, its search bar and controls, and the panel over it.
@@ -142,7 +151,8 @@ struct MapScreen: View {
         } else {
             MyStopsPanel(
                 map: map,
-                located: located,
+                // Restricted: Show Stops Near Me can never work, so it isn't offered.
+                located: located || location?.status == .restricted,
                 proxy: proxy,
                 headerHeight: $panelHeaderHeight,
                 locate: locate,
@@ -179,9 +189,15 @@ struct MapScreen: View {
     /// Centres on the rider, asking for location the first time.
     private func locate() {
         guard let location else { return }
-        if location.status == .denied {
+        switch location.status {
+        case .denied:
             showsLocationOff = true
             return
+        case .restricted:
+            showsLocationRestricted = true
+            return
+        case .notAsked, .allowed:
+            break
         }
         location.locate { coordinate in
             located = true

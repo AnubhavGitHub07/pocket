@@ -6,7 +6,14 @@ import Observation
 @MainActor
 @Observable
 final class LocationPermission: NSObject, CLLocationManagerDelegate {
-    enum Status { case notAsked, allowed, denied }
+    enum Status {
+        case notAsked, allowed
+        /// The rider said no: they can allow it in Settings.
+        case denied
+        /// Screen Time or the device's manager turned it off: the rider
+        /// can't change it in Settings.
+        case restricted
+    }
 
     private(set) var status: Status
 
@@ -22,7 +29,7 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
 
     /// Finds the rider once, asking for permission first if needed, and
     /// calls `action` with where they are. Does nothing if the rider said
-    /// no (check `status` for that).
+    /// no or location is restricted (check `status` for that).
     func locate(_ action: @escaping (CLLocationCoordinate2D) -> Void) {
         switch status {
         case .allowed:
@@ -31,7 +38,7 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
         case .notAsked:
             onLocation = action
             manager.requestWhenInUseAuthorization()
-        case .denied:
+        case .denied, .restricted:
             break
         }
     }
@@ -44,7 +51,7 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
             status = Self.status(of: authorization)
             switch status {
             case .allowed where onLocation != nil: self.manager.requestLocation()
-            case .denied: onLocation = nil
+            case .denied, .restricted: onLocation = nil
             default: break
             }
         }
@@ -62,10 +69,11 @@ final class LocationPermission: NSObject, CLLocationManagerDelegate {
         MainActor.assumeIsolated { onLocation = nil }
     }
 
-    private static func status(of authorization: CLAuthorizationStatus) -> Status {
+    static func status(of authorization: CLAuthorizationStatus) -> Status {
         switch authorization {
         case .authorizedWhenInUse, .authorizedAlways: .allowed
-        case .denied, .restricted: .denied
+        case .denied: .denied
+        case .restricted: .restricted
         default: .notAsked
         }
     }
