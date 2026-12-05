@@ -153,6 +153,51 @@ impl Arrival<'_> {
     pub fn minutes_away(&self, now: i64) -> i64 {
         round_minutes(self.effective_time() - now)
     }
+
+    /// Whether the bus runs as scheduled, early or late: what the CLI's board
+    /// and the apps say next to the time, each in its own words.
+    pub fn punctuality(&self) -> Punctuality {
+        match self.status {
+            ArrivalStatus::Canceled => return Punctuality::Canceled,
+            ArrivalStatus::Skipped => return Punctuality::Skipped,
+            ArrivalStatus::Scheduled => {}
+        }
+        match self.deviation_secs().map(round_minutes) {
+            None => match self.frequency {
+                // Headway-based service: the time is only an estimate. A
+                // headway under half a minute still reads "every 1 min".
+                Some(f) if self.is_estimate() => Punctuality::Frequent {
+                    every_minutes: round_minutes(f.headway_secs.into()).max(1),
+                },
+                _ => Punctuality::Scheduled,
+            },
+            Some(0) => Punctuality::OnTime,
+            Some(m) if m > 0 => Punctuality::Late { minutes: m },
+            Some(m) => Punctuality::Early { minutes: -m },
+        }
+    }
+}
+
+/// An arrival's [`punctuality`](Arrival::punctuality). Minutes are whole and
+/// rounded to the nearest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Punctuality {
+    Canceled,
+    /// The bus won't stop here.
+    Skipped,
+    /// Headway-based service with no prediction: about every so often.
+    Frequent {
+        every_minutes: i64,
+    },
+    /// No prediction: the schedule's time.
+    Scheduled,
+    OnTime,
+    Late {
+        minutes: i64,
+    },
+    Early {
+        minutes: i64,
+    },
 }
 
 /// Rounds seconds to the nearest whole minute (halves away from zero).

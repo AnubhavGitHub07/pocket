@@ -1,6 +1,6 @@
 //! What the app's screens show: stops and arrivals, ready to display.
 
-use oba_pocket_core::arrivals::{Arrival, round_minutes};
+use oba_pocket_core::arrivals::Arrival;
 
 use crate::RealtimeStatus;
 
@@ -102,27 +102,22 @@ impl ArrivalItem {
     }
 }
 
-/// The same rules as the CLI's board (`render::status`).
+/// The core's rules ([`Arrival::punctuality`]), as the apps see them.
 fn status(a: &Arrival<'_>) -> ArrivalStatus {
-    use oba_pocket_core::ArrivalStatus as Core;
-    match a.status {
-        Core::Canceled => return ArrivalStatus::Canceled,
-        Core::Skipped => return ArrivalStatus::Skipped,
-        Core::Scheduled => {}
-    }
+    use oba_pocket_core::arrivals::Punctuality as P;
     let minutes = |m: i64| u32::try_from(m.unsigned_abs()).unwrap_or(u32::MAX);
-    match a.deviation_secs().map(round_minutes) {
-        None if a.is_estimate() => ArrivalStatus::Frequent {
-            every_minutes: a
-                .frequency
-                .map_or(0, |f| minutes(round_minutes(f.headway_secs.into()))),
+    match a.punctuality() {
+        P::Canceled => ArrivalStatus::Canceled,
+        P::Skipped => ArrivalStatus::Skipped,
+        P::Frequent { every_minutes } => ArrivalStatus::Frequent {
+            every_minutes: minutes(every_minutes),
         },
-        None => ArrivalStatus::Scheduled,
-        Some(0) => ArrivalStatus::OnTime,
-        Some(m) if m > 0 => ArrivalStatus::Late {
+        P::Scheduled => ArrivalStatus::Scheduled,
+        P::OnTime => ArrivalStatus::OnTime,
+        P::Late { minutes: m } => ArrivalStatus::Late {
             minutes: minutes(m),
         },
-        Some(m) => ArrivalStatus::Early {
+        P::Early { minutes: m } => ArrivalStatus::Early {
             minutes: minutes(m),
         },
     }
