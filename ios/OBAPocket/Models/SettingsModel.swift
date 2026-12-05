@@ -7,7 +7,9 @@ import OBAPocketCore
 @Observable
 final class SettingsModel {
     private(set) var agencyName = ""
-    private(set) var realtimeLine = ""
+    /// The last real-time fetch, as of load.
+    private var lastRealtime: RealtimeCheck?
+    private var loaded = false
     private(set) var scheduleLine = ""
     private(set) var storage = ""
     private(set) var problem: String?
@@ -44,6 +46,10 @@ final class SettingsModel {
 
     var isUpdating: Bool { update != nil }
 
+    /// "Real-time working · fetched 2 minutes ago", as of now: read it again
+    /// as time passes (the view does, each second) to keep it current.
+    var realtimeLine: String { loaded ? realtimeText(lastRealtime) : "" }
+
     /// Update Now's progress, or why it failed.
     var updateStatus: String? { update?.statusLine ?? updateFailure }
 
@@ -57,7 +63,8 @@ final class SettingsModel {
             agencyName = status.agencyName
                 ?? URL(string: status.config.staticUrl)?.host()
                 ?? locale.text(Words("Your agency", comment: "Settings: stands in for the agency’s name when the feed doesn’t give one."))
-            realtimeLine = realtimeText(status.lastRealtime)
+            lastRealtime = status.lastRealtime
+            loaded = true
             scheduleLine = updatedText(status.importedAt)
             storage = locale.fileSize(status.storageBytes)
             problem = nil

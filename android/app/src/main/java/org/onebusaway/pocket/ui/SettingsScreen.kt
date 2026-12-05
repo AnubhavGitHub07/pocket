@@ -30,6 +30,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,7 +49,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import org.onebusaway.pocket.R
 import org.onebusaway.pocket.model.AppModel
 import org.onebusaway.pocket.model.SettingsModel
@@ -90,7 +95,7 @@ fun SettingsScreen(app: AppModel, settings: SettingsModel) {
                 Section(R.string.settings_feed_header) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {
                         Text(state.agencyName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("agency-name"))
-                        Text(state.realtimeLine, style = MaterialTheme.typography.bodySmall, color = pocketColors.secondaryText)
+                        RealtimeLine(settings, state)
                     }
                     HorizontalDivider()
                     val update = state.update
@@ -160,6 +165,27 @@ fun SettingsScreen(app: AppModel, settings: SettingsModel) {
             WantMoreScreen(isSeattle = app.isSeattle) { showsWantMore = false }
         }
     }
+}
+
+/**
+ * "Real-time working · fetched 12 seconds ago", counting while Settings is
+ * on screen. Its own composable so each tick redraws only this line.
+ */
+@Composable
+private fun RealtimeLine(settings: SettingsModel, state: SettingsModel.State) {
+    var tick by remember { mutableLongStateOf(0L) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Only while the app is in view; ticks on the second, so "12 seconds" turns over when it should.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                tick++
+                delay(1_000 - System.currentTimeMillis() % 1_000)
+            }
+        }
+    }
+    val line = remember(state.lastRealtime, state.loaded, tick) { settings.realtimeLine() }
+    Text(line, style = MaterialTheme.typography.bodySmall, color = pocketColors.secondaryText)
 }
 
 @Composable

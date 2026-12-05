@@ -18,9 +18,13 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(settings.agencyName)
                             .font(.headline)
-                        Text(settings.realtimeLine)
-                            .font(.footnote)
-                            .foregroundStyle(Color.secondaryText)
+                        // "Fetched 12 seconds ago" keeps counting while open.
+                        // On the second, so "12 seconds" turns over when it should.
+                        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: Date.now.timeIntervalSinceReferenceDate.rounded(.down)), by: 1)) { _ in
+                            Text(settings.realtimeLine)
+                                .font(.footnote)
+                                .foregroundStyle(Color.secondaryText)
+                        }
                     }
                     .accessibilityElement(children: .combine)
 

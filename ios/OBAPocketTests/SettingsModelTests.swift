@@ -36,6 +36,17 @@ struct SettingsModelTests {
         #expect(settings.realtimeLine == "Real-time not checked yet")
     }
 
+    @Test func theFetchTimeKeepsCountingWhileSettingsIsOpen() async {
+        var clock = Date(unixTime: evening)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = seattle
+        let settings = SettingsModel(service: service, now: { clock }, locale: us, calendar: calendar)
+        await settings.load()
+        #expect(settings.realtimeLine == "Real-time working · fetched 12 seconds ago")
+        clock += 60
+        #expect(settings.realtimeLine == "Real-time working · fetched 1 minute ago")
+    }
+
     @Test func aFetchThisMomentIsJustNow() async {
         let settings = settings()
         // Even a moment ahead of the phone's clock.
