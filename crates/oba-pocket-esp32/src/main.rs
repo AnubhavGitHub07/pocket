@@ -140,7 +140,9 @@ fn main() -> Result<()> {
         if let Err(e) = net::ensure_connected(&mut wifi) {
             warn!("Wi-Fi: {e:#}");
         }
-        let mut realtime = net::fetch_realtime(&config.feeds, &index);
+        // The last poll's records go as the new poll replaces them, so the
+        // two polls' records are never both held in full.
+        let mut realtime = net::fetch_realtime(&config.feeds, &index, previous.as_mut());
         // After the download, which can take ~20 s, so the board's countdowns
         // are measured from when it's printed.
         let now = unix_now();

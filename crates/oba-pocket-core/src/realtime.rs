@@ -110,11 +110,27 @@ impl Realtime {
     /// since their age is unknown.
     pub fn merge_previous(&mut self, prev: Realtime, now: i64) {
         carry_forward(&mut self.trip_updates, prev.trip_updates, now, |t| {
-            (&t.trip_id, t.start_date, t.start_time, t.timestamp)
+            (t.instance(), t.timestamp)
         });
         carry_forward(&mut self.vehicles, prev.vehicles, now, |v| {
-            (&v.trip_id, v.start_date, v.start_time, v.timestamp)
+            (v.instance(), v.timestamp)
         });
+    }
+}
+
+/// A trip instance: a trip on one service day, and for a frequency-based
+/// trip, at one start time.
+type Instance<'a> = (&'a str, Option<NaiveDate>, Option<u32>);
+
+impl TripUpdate {
+    fn instance(&self) -> Instance<'_> {
+        (&self.trip_id, self.start_date, self.start_time)
+    }
+}
+
+impl VehiclePosition {
+    fn instance(&self) -> Instance<'_> {
+        (&self.trip_id, self.start_date, self.start_time)
     }
 }
 
@@ -124,15 +140,10 @@ fn carry_forward<T>(
     current: &mut Vec<T>,
     prev: Vec<T>,
     now: i64,
-    key: impl Fn(&T) -> (&str, Option<NaiveDate>, Option<u32>, Option<i64>),
+    key: impl Fn(&T) -> (Instance<'_>, Option<i64>),
 ) {
-    type Instance<'a> = (&'a str, Option<NaiveDate>, Option<u32>);
-    fn instance<'t, T>(
-        key: &impl Fn(&T) -> (&str, Option<NaiveDate>, Option<u32>, Option<i64>),
-        t: &'t T,
-    ) -> Instance<'t> {
-        let (trip, date, time, _) = key(t);
-        (trip, date, time)
+    fn instance<'t, T>(key: &impl Fn(&T) -> (Instance<'_>, Option<i64>), t: &'t T) -> Instance<'t> {
+        key(t).0
     }
     let mut have: Vec<usize> = (0..current.len()).collect();
     have.sort_unstable_by(|&a, &b| instance(&key, &current[a]).cmp(&instance(&key, &current[b])));
@@ -142,7 +153,7 @@ fn carry_forward<T>(
             // Both ways: a timestamp from the future (a clock behind the
             // feed's) mustn't keep a record alive indefinitely.
             let recent = key(t)
-                .3
+                .1
                 .is_some_and(|ts| (now - ts).abs() <= CARRY_FORWARD_SECS);
             recent
                 && have
@@ -188,7 +199,7 @@ impl Realtime {
         let (first_tu, first_vp) = (self.trip_updates.len(), self.vehicles.len());
         // A feed that fails partway contributes nothing, not a partial set
         // of trips.
-        let header_ts = match self.decode_stream(src, &wanted, &refine) {
+        let header_ts = match self.decode_stream(src, &wanted, &refine, None) {
             Ok(ts) => ts,
             Err(e) => {
                 self.trip_updates.truncate(first_tu);
@@ -196,6 +207,36 @@ impl Realtime {
                 return Err(e);
             }
         };
+        self.fill_timestamps(first_tu, first_vp, header_ts);
+        Ok(())
+    }
+
+    /// Like [`decode_feed_with`](Self::decode_feed_with), for a platform
+    /// that keeps the last poll for [`merge_previous`](Self::merge_previous):
+    /// each record decoded drops `prev`'s records for the same trip
+    /// instance at once, so the two polls' records are never both held in
+    /// full (only the old `Vec`s' spare capacity lingers until the merge).
+    /// Call `merge_previous` with what's left of `prev` afterwards.
+    ///
+    /// A feed that fails partway keeps the records decoded before the
+    /// failure, since `prev`'s records for those trips are gone; `prev`
+    /// still has the rest.
+    pub fn decode_feed_superseding(
+        &mut self,
+        src: impl ByteSource,
+        wanted: impl Fn(&str) -> bool,
+        refine: impl Fn(&mut TripUpdate),
+        prev: &mut Realtime,
+    ) -> Result<(), Error> {
+        let (first_tu, first_vp) = (self.trip_updates.len(), self.vehicles.len());
+        let header_ts = self.decode_stream(src, &wanted, &refine, Some(prev))?;
+        self.fill_timestamps(first_tu, first_vp, header_ts);
+        Ok(())
+    }
+
+    /// Gives the records decoded since `first_tu` and `first_vp` without a
+    /// timestamp of their own the header's, `header_ts`.
+    fn fill_timestamps(&mut self, first_tu: usize, first_vp: usize, header_ts: Option<i64>) {
         if let Some(ts) = header_ts {
             for tu in &mut self.trip_updates[first_tu..] {
                 tu.timestamp.get_or_insert(ts);
@@ -204,7 +245,6 @@ impl Realtime {
                 vp.timestamp.get_or_insert(ts);
             }
         }
-        Ok(())
     }
 
     /// Decodes the feed's entities onto `self` and returns the header's
@@ -214,6 +254,7 @@ impl Realtime {
         src: impl ByteSource,
         wanted: &impl Fn(&str) -> bool,
         refine: &impl Fn(&mut TripUpdate),
+        mut prev: Option<&mut Realtime>,
     ) -> Result<Option<i64>, Error> {
         let mut header_ts = None;
         let mut r = StreamPb::new(src);
@@ -227,7 +268,13 @@ impl Realtime {
                 }
                 (2, LEN) => {
                     if r.message(&mut entity)? {
-                        self.decode_entity(&entity, header_ts, wanted, refine)?;
+                        self.decode_entity(
+                            &entity,
+                            header_ts,
+                            wanted,
+                            refine,
+                            prev.as_deref_mut(),
+                        )?;
                     }
                 }
                 _ => r.skip(wire)?,
@@ -242,6 +289,7 @@ impl Realtime {
         header_ts: Option<i64>,
         wanted: &impl Fn(&str) -> bool,
         refine: &impl Fn(&mut TripUpdate),
+        mut prev: Option<&mut Realtime>,
     ) -> Result<(), Error> {
         let mut r = Pb::new(buf);
         while let Some((field, wire)) = r.key()? {
@@ -252,6 +300,10 @@ impl Realtime {
                         let mut tu = decode_trip_update(body)?;
                         tu.timestamp = tu.timestamp.or(header_ts);
                         refine(&mut tu);
+                        if let Some(prev) = prev.as_deref_mut() {
+                            let key = tu.instance();
+                            prev.trip_updates.retain(|p| p.instance() != key);
+                        }
                         self.trip_updates.push(tu);
                     }
                 }
@@ -260,6 +312,10 @@ impl Realtime {
                     if peek_trip_id(body)?.is_some_and(wanted) {
                         let mut vp = decode_vehicle(body)?;
                         vp.timestamp = vp.timestamp.or(header_ts);
+                        if let Some(prev) = prev.as_deref_mut() {
+                            let key = vp.instance();
+                            prev.vehicles.retain(|p| p.instance() != key);
+                        }
                         self.vehicles.push(vp);
                     }
                 }
@@ -1162,6 +1218,105 @@ mod tests {
         assert_eq!(trips(&fresh), ["T1"]);
         fresh.merge_previous(prev, now);
         assert_eq!(trips(&fresh), ["T1", "T2"]);
+    }
+
+    #[test]
+    fn decoding_superseding_drops_the_last_polls_records_for_the_new_trips() {
+        let entity = |trip: &str, date: &str| {
+            rt::trip_update_entity(
+                trip,
+                rt::TripUpdate {
+                    trip: Some(rt::trip(trip, Some(date))),
+                    ..Default::default()
+                },
+            )
+        };
+        let vehicle = |trip: &str| {
+            rt::vehicle_entity(
+                trip,
+                rt::VehiclePosition {
+                    trip: Some(rt::trip(trip, Some("20261130"))),
+                    ..Default::default()
+                },
+            )
+        };
+        let now = 10_000;
+        let mut prev = decode(&rt::encode(
+            now as u64 - 60,
+            vec![
+                entity("T1", "20261130"),
+                entity("T1", "20261130"), // a duplicate: both go
+                entity("T1", "20261129"), // another day's T1: stays
+                entity("T2", "20261130"),
+                vehicle("T1"),
+                vehicle("T2"),
+            ],
+        ));
+        let feed = rt::encode(now as u64, vec![entity("T1", "20261130"), vehicle("T2")]);
+        let mut fresh = Realtime::default();
+        fresh
+            .decode_feed_superseding(&feed[..], |t| t.starts_with('T'), |_| {}, &mut prev)
+            .unwrap();
+        let instances = |r: &Realtime| {
+            r.trip_updates
+                .iter()
+                .map(|t| (t.trip_id.clone(), t.start_date))
+                .collect::<Vec<_>>()
+        };
+        let vehicles = |r: &Realtime| {
+            r.vehicles
+                .iter()
+                .map(|v| v.trip_id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(instances(&fresh), [("T1".into(), date(2026, 11, 30))]);
+        assert_eq!(
+            instances(&prev),
+            [
+                ("T1".into(), date(2026, 11, 29)),
+                ("T2".into(), date(2026, 11, 30))
+            ]
+        );
+        assert_eq!(vehicles(&fresh), ["T2"]);
+        assert_eq!(vehicles(&prev), ["T1"]);
+
+        // What's left carries forward as before.
+        fresh.merge_previous(prev, now);
+        assert_eq!(fresh.trip_updates.len(), 3);
+        assert_eq!(vehicles(&fresh), ["T2", "T1"]);
+    }
+
+    #[test]
+    fn a_superseding_feed_that_fails_partway_keeps_what_it_decoded() {
+        // The last poll's records for the trips decoded so far are gone, so
+        // those trips keep their new records; the rest still carry forward.
+        let entity = |trip: &str| {
+            rt::trip_update_entity(
+                trip,
+                rt::TripUpdate {
+                    trip: Some(rt::trip(trip, None)),
+                    ..Default::default()
+                },
+            )
+        };
+        let mut prev = decode(&rt::encode(1, vec![entity("T1"), entity("T2")]));
+        let feed = rt::encode(2, vec![entity("T1"), entity("T2")]);
+        let cut = rt::encode(2, vec![entity("T1")]).len() + 3;
+        let mut fresh = Realtime::default();
+        assert!(
+            fresh
+                .decode_feed_superseding(&feed[..cut], |_| true, |_| {}, &mut prev)
+                .is_err()
+        );
+        let trips = |r: &Realtime| {
+            r.trip_updates
+                .iter()
+                .map(|t| t.trip_id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(trips(&fresh), ["T1"]);
+        assert_eq!(fresh.trip_updates[0].timestamp, Some(2));
+        assert_eq!(trips(&prev), ["T2"]);
     }
 
     #[test]

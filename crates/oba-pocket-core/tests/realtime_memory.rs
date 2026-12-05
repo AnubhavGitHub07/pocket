@@ -8,7 +8,7 @@
 use oba_pocket_core::{ByteSource, Error, Realtime};
 
 mod common;
-use common::{Counting, measure};
+use common::{Counting, len_field, measure, varint_field};
 
 #[global_allocator]
 static ALLOC: Counting = Counting;
@@ -23,25 +23,6 @@ impl ByteSource for Segments<'_> {
         self.0 = &self.0[n..];
         Ok(n)
     }
-}
-
-fn varint(out: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        out.push(v as u8 | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
-
-fn len_field(out: &mut Vec<u8>, field: u64, body: &[u8]) {
-    varint(out, field << 3 | 2);
-    varint(out, body.len() as u64);
-    out.extend_from_slice(body);
-}
-
-fn varint_field(out: &mut Vec<u8>, field: u64, v: u64) {
-    varint(out, field << 3);
-    varint(out, v);
 }
 
 /// A TripUpdates feed shaped like King County Metro's: `trips` entities, each

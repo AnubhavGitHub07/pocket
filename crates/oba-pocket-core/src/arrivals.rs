@@ -273,6 +273,23 @@ impl Realtime {
             |tu| retain_relevant_updates(tu, index),
         )
     }
+
+    /// [`decode_feed_for`](Self::decode_feed_for), dropping `prev`'s
+    /// records as they're replaced: see
+    /// [`decode_feed_superseding`](Self::decode_feed_superseding).
+    pub fn decode_feed_for_superseding(
+        &mut self,
+        src: impl ByteSource,
+        index: &Index,
+        prev: &mut Realtime,
+    ) -> Result<(), Error> {
+        self.decode_feed_superseding(
+            src,
+            |trip_id| index.trip_index(trip_id).is_some(),
+            |tu| retain_relevant_updates(tu, index),
+            prev,
+        )
+    }
 }
 
 /// The stop time updates the engine reads for one visit, as indices.
@@ -320,7 +337,7 @@ fn relevant_updates(updates: &[StopTimeUpdate], stop_sequence: u32, stop_id: &st
 
 /// Drops stop time updates that can't affect any of our stops' arrivals:
 /// everything [`relevant_updates`] doesn't select for one of the trip's
-/// visits to our stops.
+/// visits to our stops, and the stop IDs the engine doesn't read.
 fn retain_relevant_updates(tu: &mut TripUpdate, index: &Index) {
     let trip = index.trip_index(&tu.trip_id);
     let mut keep = alloc::vec![false; tu.stop_time_updates.len()];
@@ -335,6 +352,14 @@ fn retain_relevant_updates(tu: &mut TripUpdate, index: &Index) {
     tu.stop_time_updates
         .retain(|_| keep.next().unwrap_or(false));
     tu.stop_time_updates.shrink_to_fit();
+    // An update with a sequence is matched by it, never by its stop ID. The
+    // trip's vehicle ID stays: `apply_trip_update` falls back to it when
+    // there's no vehicle position.
+    for u in &mut tu.stop_time_updates {
+        if u.stop_sequence.is_some() {
+            u.stop_id = None;
+        }
+    }
 }
 
 /// True if `service` runs on `date`.
@@ -1090,6 +1115,26 @@ mod tests {
         );
         retain_relevant_updates(&mut u, &ix);
         assert_eq!(seqs(&u), vec![Some(1), Some(2), Some(3)]);
+    }
+
+    #[test]
+    fn pruning_drops_stop_ids_the_engine_does_not_read() {
+        // With a sequence, an update is matched by it, never by its stop
+        // ID. The vehicle ID is kept: it's the fallback when there's no
+        // vehicle position.
+        let ix = index();
+        let mut u = tu(
+            "T1",
+            vec![StopTimeUpdate {
+                stop_id: Some("S1".into()),
+                ..stu(1, Some(30), None)
+            }],
+        );
+        u.vehicle_id = Some("7001".into());
+        retain_relevant_updates(&mut u, &ix);
+        assert_eq!(u.stop_time_updates.len(), 1);
+        assert_eq!(u.stop_time_updates[0].stop_id, None);
+        assert_eq!(u.vehicle_id.as_deref(), Some("7001"));
     }
 
     #[test]

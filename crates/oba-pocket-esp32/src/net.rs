@@ -121,8 +121,15 @@ impl ByteSource for Body<'_> {
 }
 
 /// Downloads `url` and decodes it into `rt` as it arrives, following up to
-/// [`redirect::MAX_REDIRECTS`] redirects.
-fn fetch_into(url: &str, feeds: &Feeds, index: &Index, rt: &mut Realtime) -> Result<()> {
+/// [`redirect::MAX_REDIRECTS`] redirects. Records replaced from `prev` (the
+/// last poll, kept for carry-forward) are dropped as the new ones arrive.
+fn fetch_into(
+    url: &str,
+    feeds: &Feeds,
+    index: &Index,
+    rt: &mut Realtime,
+    prev: Option<&mut Realtime>,
+) -> Result<()> {
     let all_headers: Vec<(&str, &str)> = feeds
         .headers
         .iter()
@@ -157,22 +164,34 @@ fn fetch_into(url: &str, feeds: &Feeds, index: &Index, rt: &mut Realtime) -> Res
         if status != 200 {
             bail!("HTTP {status}");
         }
-        rt.decode_feed_for(Body(&mut conn), index)?;
+        match prev {
+            Some(prev) => rt.decode_feed_for_superseding(Body(&mut conn), index, prev)?,
+            None => rt.decode_feed_for(Body(&mut conn), index)?,
+        }
         return Ok(());
     }
 }
 
-/// Fetches the configured real-time feeds. A feed that fails contributes
-/// nothing (the core rolls it back), and the board falls back to the
-/// schedule for it.
-pub fn fetch_realtime(feeds: &Feeds, index: &Index) -> Realtime {
+/// Fetches the configured real-time feeds. Without `prev`, a feed that fails
+/// contributes nothing (the core rolls it back), and the board falls back
+/// to the schedule for it. With `prev`, the last poll kept for
+/// carry-forward, each new record drops `prev`'s for the same trip as it
+/// arrives; a feed that fails keeps what it decoded, and the caller merges
+/// what's left of `prev`.
+pub fn fetch_realtime(feeds: &Feeds, index: &Index, mut prev: Option<&mut Realtime>) -> Realtime {
     let mut rt = Realtime::default();
     for url in [&feeds.trip_updates, &feeds.vehicle_positions]
         .into_iter()
         .flatten()
     {
-        if let Err(e) = fetch_into(url, feeds, index, &mut rt).with_context(|| url.clone()) {
-            warn!("no real-time data, showing schedule: {e:#}");
+        if let Err(e) =
+            fetch_into(url, feeds, index, &mut rt, prev.as_deref_mut()).with_context(|| url.clone())
+        {
+            if prev.is_some() {
+                warn!("real-time feed failed, keeping what arrived and the last poll: {e:#}");
+            } else {
+                warn!("no real-time data, showing schedule: {e:#}");
+            }
         }
     }
     rt
