@@ -1,0 +1,357 @@
+package org.onebusaway.pocket.model
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.onebusaway.pocket.core.FeedConfig
+import org.onebusaway.pocket.core.PocketException
+import org.onebusaway.pocket.model.AppModel.Screen
+import org.onebusaway.pocket.service.KeyValueStore
+import org.onebusaway.pocket.service.MemoryStore
+import org.onebusaway.pocket.service.SavedStops
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppModelTest {
+    private val service = FakePocketService(listOf(pike, fourth))
+    private val saved = SavedStops(MemoryStore())
+
+    private fun TestScope.app(store: KeyValueStore? = null) = AppModel(
+        service, saved, XmlStrings, RiderFormats.US, modelScope(),
+        now = { eveningInstant }, deviceZone = SEATTLE, updateStore = store,
+    )
+
+    // Keeping the schedule current
+
+    private suspend fun TestScope.appOnTheMap(importedDaysAgo: Long, lastServiceDate: Long? = 20270301, store: KeyValueStore? = null): AppModel {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        service.feedStatus = service.feedStatus.copy(importedAt = EVENING - importedDaysAgo * 86_400, lastServiceDate = lastServiceDate)
+        val app = app(store)
+        app.start()
+        return app
+    }
+
+    @Test fun aWeekOldScheduleUpdatesByItselfAtMostHourly() = runTest {
+        val app = appOnTheMap(importedDaysAgo = 8)
+        app.updateScheduleIfOld()
+        assertEquals(listOf(SEATTLE_PRESET), service.setupConfigs)
+        // Still old (the fake doesn't change it): not again within the hour.
+        app.updateScheduleIfOld()
+        assertEquals(1, service.setupConfigs.size)
+    }
+
+    @Test fun theHourlyWaitOutlastsARelaunch() = runTest {
+        val store = MemoryStore()
+        repeat(2) {
+            val app = appOnTheMap(importedDaysAgo = 8, store = store)
+            app.updateScheduleIfOld()
+        }
+        assertEquals(1, service.setupConfigs.size)
+        assertEquals(eveningInstant.toEpochMilli(), store.getLong(AppModel.LAST_AUTOMATIC_UPDATE_KEY))
+    }
+
+    @Test fun anHourLaterItTriesAgain() = runTest {
+        var now = eveningInstant
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        service.feedStatus = service.feedStatus.copy(importedAt = EVENING - 8 * 86_400)
+        val app = AppModel(service, saved, XmlStrings, RiderFormats.US, modelScope(), now = { now }, deviceZone = SEATTLE)
+        app.start()
+        app.updateScheduleIfOld()
+        now = now.plusSeconds(3_599)
+        app.updateScheduleIfOld()
+        assertEquals(1, service.setupConfigs.size)
+        now = now.plusSeconds(1)
+        app.updateScheduleIfOld()
+        assertEquals(2, service.setupConfigs.size)
+    }
+
+    @Test fun aFreshScheduleIsLeftAlone() = runTest {
+        val app = appOnTheMap(importedDaysAgo = 1)
+        app.updateScheduleIfOld()
+        assertTrue(service.setupConfigs.isEmpty())
+        assertNull(app.state.value.map?.state?.value?.scheduleNote)
+    }
+
+    @Test fun settingsShowsTheUpdateItStartedByItself() = runTest {
+        val app = appOnTheMap(importedDaysAgo = 8)
+        val gate = CompletableDeferred<Unit>()
+        service.setupScript = { _, _ ->
+            gate.await()
+            FakePocketService.status()
+        }
+        val update = launch { app.updateScheduleIfOld() }
+        runCurrent()
+        assertEquals(1, service.setupConfigs.size)
+        app.openSettings()
+        assertTrue(app.state.value.settings?.isUpdating == true)
+        gate.complete(Unit)
+        update.join()
+    }
+
+    @Test fun aScheduleThatRanOutSaysSoUntilItsUpdated() = runTest {
+        val app = appOnTheMap(importedDaysAgo = 1, lastServiceDate = 20261130)
+        val map = app.state.value.map!!
+        assertEquals("This schedule ran out on Nov 30, so times may be wrong. Update it in Settings.", map.state.value.scheduleNote)
+        service.setupScript = { _, _ ->
+            service.feedStatus = service.feedStatus.copy(lastServiceDate = 20270301)
+            FakePocketService.status()
+        }
+        app.openSettings()
+        app.state.value.settings!!.updateNow()
+        assertNull(map.state.value.scheduleNote)
+    }
+
+    // Screens
+
+    @Test fun aNewInstallStartsOnWelcome() = runTest {
+        val app = app()
+        assertEquals(Screen.Launching, app.state.value.screen)
+        app.start()
+        assertEquals(Screen.Welcome, app.state.value.screen)
+        assertTrue(app.isSeattle)
+    }
+
+    @Test fun aSetUpAppOpensOnTheMap() = runTest {
+        service.isSetUp = true
+        val app = app()
+        app.start()
+        assertEquals(Screen.Map, app.state.value.screen)
+        assertEquals(service.region, app.state.value.map!!.state.value.initialRegion)
+    }
+
+    @Test fun tryingSeattleBuildsTheMap() = runTest {
+        val app = app()
+        app.start()
+        app.trySeattle()
+        assertEquals(Screen.Building, app.state.value.screen)
+        advanceUntilIdle()
+        assertEquals(SetupModel.Phase.Finished, app.state.value.setup!!.phase)
+        assertEquals(listOf(SEATTLE_PRESET), service.setupConfigs)
+        app.showMap()
+        assertEquals(Screen.Map, app.state.value.screen)
+        assertNull(app.state.value.setup)
+    }
+
+    @Test fun myFeedsNeedAValidForm() = runTest {
+        val app = app()
+        app.start()
+        app.showFeedForm()
+        assertEquals(Screen.Feeds, app.state.value.screen)
+        assertFalse(app.submitFeeds())
+        assertTrue(app.state.value.showsFeedErrors)
+        assertEquals(Screen.Feeds, app.state.value.screen)
+        app.updateFeedForm(FeedForm(staticUrl = "https://gtfs.example.org/feed.zip"))
+        assertTrue(app.submitFeeds())
+        assertEquals(Screen.Building, app.state.value.screen)
+        advanceUntilIdle()
+        assertEquals(listOf(FeedConfig("https://gtfs.example.org/feed.zip", null, null, emptyList())), service.setupConfigs)
+    }
+
+    @Test fun cancelingGoesBackWhereTheRiderCameFrom() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        service.setupScript = { _, _ ->
+            gate.await()
+            throw PocketException.Canceled("Setup was canceled.")
+        }
+        val app = app()
+        app.start()
+        app.showFeedForm()
+        app.updateFeedForm(FeedForm(staticUrl = "https://gtfs.example.org/feed.zip"))
+        app.submitFeeds()
+        runCurrent()
+        app.cancelSetup()
+        assertEquals(Screen.Feeds, app.state.value.screen)
+        assertEquals(1, service.cancels)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(0, service.resets)
+
+        app.backToWelcome()
+        service.setupScript = { _, _ -> CompletableDeferred<Unit>().await(); error("unreachable") }
+        app.trySeattle()
+        runCurrent()
+        app.cancelSetup()
+        assertEquals(Screen.Welcome, app.state.value.screen)
+    }
+
+    @Test fun aSetupThatFinishesDespiteCancelIsUndone() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        service.setupScript = { _, _ ->
+            gate.await()
+            FakePocketService.status()
+        }
+        val app = app()
+        app.start()
+        app.trySeattle()
+        runCurrent()
+        app.cancelSetup()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, service.resets)
+        assertEquals(Screen.Welcome, app.state.value.screen)
+    }
+
+    @Test fun aCanceledSetupIsNotUndoneOnceANewOneStarts() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        service.setupScript = { _, _ ->
+            gate.await()
+            FakePocketService.status()
+        }
+        val app = app()
+        app.start()
+        app.trySeattle()
+        runCurrent()
+        app.cancelSetup()
+        app.trySeattle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(0, service.resets)
+        assertEquals(SetupModel.Phase.Finished, app.state.value.setup!!.phase)
+    }
+
+    @Test fun tryAgainAfterAFailure() = runTest {
+        var fail = true
+        service.setupScript = { _, _ ->
+            if (fail) throw PocketException.NotAGtfsZip("That link didn't download a GTFS schedule.")
+            FakePocketService.status()
+        }
+        val app = app()
+        app.start()
+        app.trySeattle()
+        advanceUntilIdle()
+        assertEquals(SetupModel.Phase.Failed("That link didn't download a GTFS schedule."), app.state.value.setup!!.phase)
+        fail = false
+        app.retrySetup()
+        advanceUntilIdle()
+        assertEquals(SetupModel.Phase.Finished, app.state.value.setup!!.phase)
+    }
+
+    @Test fun changeAgencyStartsOver() = runTest {
+        service.isSetUp = true
+        saved.toggle("431")
+        val app = app()
+        app.start()
+        app.openSettings()
+        app.changeAgency()
+        assertEquals(Screen.Welcome, app.state.value.screen)
+        assertEquals(1, service.resets)
+        assertTrue(saved.ids.value.isEmpty())
+        assertNull(app.state.value.settings)
+        assertNull(app.state.value.map)
+    }
+
+    @Test fun aFailedChangeAgencySaysWhy() = runTest {
+        service.isSetUp = true
+        val app = app()
+        app.start()
+        val failing = object : org.onebusaway.pocket.service.PocketService by service {
+            override suspend fun reset() = throw PocketException.Storage("Couldn't save to this device: disk full.")
+        }
+        val stuck = AppModel(failing, saved, XmlStrings, RiderFormats.US, modelScope(), now = { eveningInstant })
+        stuck.start()
+        stuck.changeAgency()
+        assertEquals("Couldn't save to this device: disk full.", stuck.state.value.problem)
+        assertEquals(Screen.Map, stuck.state.value.screen)
+    }
+
+    @Test fun wantMoreKnowsWhenTheAgencyIsSeattle() = runTest {
+        service.isSetUp = true
+        service.feedStatus = service.feedStatus.copy(config = FeedConfig("https://gtfs.example.org/feed.zip", null, null, emptyList()))
+        val app = app()
+        app.start()
+        assertFalse(app.isSeattle)
+        service.feedStatus = FakePocketService.status()
+        val seattle = app()
+        seattle.start()
+        assertTrue(seattle.isSeattle)
+    }
+
+    @Test fun settingsReopensWhileUpdating() = runTest {
+        val app = appOnTheMap(importedDaysAgo = 1)
+        app.openSettings()
+        val first = app.state.value.settings!!
+        val gate = CompletableDeferred<Unit>()
+        service.setupScript = { _, _ ->
+            gate.await()
+            FakePocketService.status()
+        }
+        val update = launch { first.updateNow() }
+        runCurrent()
+        app.closeSettings()
+        app.openSettings()
+        assertTrue(app.state.value.settings === first)
+        gate.complete(Unit)
+        update.join()
+        app.closeSettings()
+        app.openSettings()
+        assertFalse(app.state.value.settings === first)
+    }
+
+    // The widget's link, and telling it about changes
+
+    @Test fun aLinkBeforeTheMapShowsOpensThatStopOnceItDoes() = runTest {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        val app = app()
+        app.openStop("1108")
+        app.start()
+        advanceUntilIdle()
+        assertEquals("1108", app.state.value.map?.state?.value?.selected?.id)
+    }
+
+    @Test fun aLinkOnTheMapOpensThatStopAndClosesSettings() = runTest {
+        val app = appOnTheMap(importedDaysAgo = 1)
+        app.openSettings()
+        app.openStop("431")
+        advanceUntilIdle()
+        assertNull(app.state.value.settings)
+        assertEquals("431", app.state.value.map?.state?.value?.selected?.id)
+    }
+
+    @Test fun theWidgetHearsWhenTheScheduleChanges() = runTest {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        var changes = 0
+        val app = AppModel(
+            service, saved, XmlStrings, RiderFormats.US, modelScope(),
+            now = { eveningInstant }, deviceZone = SEATTLE, onScheduleChanged = { changes += 1 },
+        )
+        app.start()
+        assertEquals(1, changes)
+        app.changeAgency()
+        assertEquals(2, changes)
+    }
+
+    @Test fun aNewLanguageRewritesTheTextAlreadyShown() = runTest {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        var spec = RiderFormats.Spec(java.util.Locale.US, "h:mm a", "MMM d", null)
+        var changes = 0
+        val app = AppModel(
+            service, saved, XmlStrings, RiderFormats { spec }, modelScope(),
+            now = { eveningInstant }, deviceZone = SEATTLE, onScheduleChanged = { changes += 1 },
+        )
+        app.start()
+        app.openSettings()
+        app.state.value.settings!!.load()
+        val before = app.state.value.settings!!.state.value.scheduleLine
+        spec = RiderFormats.Spec(java.util.Locale.US, "HH:mm", "d MMM", null)
+        app.languageChanged()
+        advanceUntilIdle()
+        val after = app.state.value.settings!!.state.value.scheduleLine
+        assertTrue(before, before.contains("PM") || before.contains("AM"))
+        assertFalse(after, after.contains("PM") || after.contains("AM"))
+        // The widget is redrawn in the new language too.
+        assertEquals(2, changes)
+    }
+}

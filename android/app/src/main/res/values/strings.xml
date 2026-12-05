@@ -1,0 +1,320 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  OneBusAway Pocket's words. The English matches the iPhone app's wherever
+  it has the same words. Keep "OneBusAway Pocket", "OBA Pocket", "OneBusAway",
+  "GTFS" and "GitHub" as they are in every language.
+-->
+<resources>
+    <!-- The launcher's name for the app. -->
+    <string name="app_name" translatable="false">OBA Pocket</string>
+    <string name="app_full_name" translatable="false">OneBusAway Pocket</string>
+
+    <!-- Startup -->
+    <!-- Shown if the app can't open its storage. -->
+    <string name="startup_failed">OneBusAway Pocket can’t start</string>
+    <!-- TalkBack: the app is starting. -->
+    <string name="loading">Loading</string>
+    <string name="error_generic">Something went wrong. Try again.</string>
+
+    <!-- Welcome -->
+    <!-- Welcome screen headline, on two lines. -->
+    <string name="welcome_headline">Where’s my bus?\nStraight from the source.</string>
+    <string name="welcome_body">Every stop in your city on a map, with real-time arrivals read directly from your transit agency’s public feeds. No account. No server.</string>
+    <!-- Welcome button: set up the app with Seattle's buses. -->
+    <string name="welcome_try_seattle">Try It with Seattle</string>
+    <!-- Under "Try It with Seattle". -->
+    <string name="welcome_try_seattle_detail">King County Metro, set up for you</string>
+    <!-- Welcome button: enter another agency's GTFS links. -->
+    <string name="welcome_use_my_feeds">Use My Agency’s Feeds</string>
+    <string name="welcome_already_have">Already have OneBusAway where you live?</string>
+    <!-- Welcome screen link to what the full OneBusAway app adds. -->
+    <string name="welcome_it_does_more">It does more.</string>
+    <!-- TalkBack: what "It does more." does. -->
+    <string name="welcome_it_does_more_action">Show what the full OneBusAway adds</string>
+
+    <!-- Your Agency's Feeds -->
+    <string name="feeds_title">Your Agency’s Feeds</string>
+    <string name="feeds_intro">Paste the links from your agency’s developer page. Search “GTFS” with your agency’s name, or look it up on Transitland or the Mobility Database.</string>
+    <string name="feeds_schedule_header">Schedule (required)</string>
+    <string name="feeds_static_label">Static GTFS (.zip)</string>
+    <string name="feeds_realtime_header">Real-time (recommended)</string>
+    <string name="feeds_trip_updates">Trip Updates</string>
+    <string name="feeds_vehicle_positions">Vehicle Positions (optional)</string>
+    <string name="feeds_realtime_footer">Without real-time, OBA Pocket shows scheduled times only.</string>
+    <string name="feeds_key_header">API key (optional)</string>
+    <!-- The name of the HTTP header that carries an API key. -->
+    <string name="feeds_key_name">Key name</string>
+    <!-- The API key itself. -->
+    <string name="feeds_key">Key</string>
+    <string name="feeds_key_placeholder">Your key</string>
+    <string name="feeds_key_footer">If your agency needs an API key, add it here. It’s sent with every request to these links.</string>
+    <string name="feeds_submit">Download and Build the Map</string>
+    <string name="feed_error_static_missing">Paste the link to your agency’s GTFS .zip file.</string>
+    <string name="feed_error_not_a_link">Links start with https:// or http://.</string>
+    <string name="feed_error_key_missing">Add the key, or clear its name.</string>
+    <!-- Keep "x-api-key" as is. -->
+    <string name="feed_error_key_name_missing">Add the key’s name, such as x-api-key.</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Building your map -->
+    <!-- The ready-made agency: the agency's name, then its city. -->
+    <string name="seattle_kicker">King County Metro · Seattle</string>
+    <string name="building_title">Building your map</string>
+    <string name="building_body">This happens once. To get the latest schedule later, use Update Now in Settings.</string>
+    <string name="show_map">Show the Map</string>
+    <string name="try_again">Try Again</string>
+    <string name="setup_step_download">Downloading the schedule</string>
+    <string name="setup_step_build">Building the stop map</string>
+    <string name="setup_step_realtime">Checking real-time</string>
+    <!-- A setup step that hasn't started yet. -->
+    <string name="setup_waiting">Waiting</string>
+    <!-- Download progress: "4.2 MB of 10.8 MB". -->
+    <string name="setup_download_progress">%1$s of %2$s</string>
+    <!-- The schedule's download size, such as "10.8 MB downloaded". -->
+    <string name="setup_downloaded_size">%1$s downloaded</string>
+    <string name="setup_downloaded">Downloaded</string>
+    <string name="setup_building_detail">Placing stops on the map</string>
+    <!-- How many stops the map has, such as 6,268 stops. -->
+    <plurals name="setup_stops">
+        <item quantity="one">%1$s stop</item>
+        <item quantity="other">%1$s stops</item>
+    </plurals>
+    <string name="setup_realtime_checking">Contacting the trip updates feed</string>
+    <string name="setup_realtime_available">Live updates are coming in</string>
+    <string name="setup_realtime_none">No real-time link, so times will come from the schedule</string>
+    <!-- Settings, while updating: the step under way, then its progress ("4.2 MB of 10.8 MB", "40%"). -->
+    <string name="setup_status_line">%1$s · %2$s</string>
+    <string name="setup_starting">Starting…</string>
+    <!-- TalkBack: a setup step under way. -->
+    <string name="setup_in_progress">In progress</string>
+    <string name="setup_finished">Finished</string>
+    <!-- TalkBack: real-time couldn't be used. -->
+    <string name="setup_not_available">Not available</string>
+    <string name="setup_skipped">Skipped</string>
+    <!-- TalkBack, when setup finishes. -->
+    <string name="setup_ready">Your map is ready.</string>
+
+    <!-- The map -->
+    <string name="search_placeholder">Stop name or number</string>
+    <!-- The search field's placeholder at very large text sizes. -->
+    <string name="search_placeholder_short">Search</string>
+    <!-- TalkBack name for the search field over the map. -->
+    <string name="search_label">Find a stop by name or number</string>
+    <string name="clear_search">Clear search</string>
+    <!-- Search found nothing. The variable is what the rider typed. -->
+    <string name="no_stops_match">No stops match “%1$s”.</string>
+    <!-- A search result: the stop's direction and number, then the routes that stop there. -->
+    <string name="search_result_detail">%1$s · %2$s</string>
+    <string name="settings">Settings</string>
+    <!-- Over the map, when there are too many stops to show. -->
+    <string name="zoom_in_hint">Zoom in to see more stops</string>
+    <string name="show_my_location">Show my location</string>
+    <!-- Alert title. -->
+    <string name="location_off_title">Location is off for OBA Pocket</string>
+    <!-- "Settings" is the phone's Settings app. -->
+    <string name="location_off_message">To see the stops near you, allow location in Settings.</string>
+    <string name="open_settings">Open Settings</string>
+    <string name="not_now">Not Now</string>
+    <!-- TalkBack: what tapping a stop on the map does. -->
+    <string name="stop_pin_action">Show this stop’s next buses</string>
+    <!-- TalkBack, for a saved stop on the map. The variable is its direction and number. -->
+    <string name="stop_pin_saved">%1$s, saved</string>
+    <!-- The map's credit, always shown. Keep "OpenStreetMap" as is. -->
+    <string name="map_attribution" translatable="false">© OpenStreetMap</string>
+    <string name="map_attribution_action">Show map credits</string>
+    <string name="map_credits_title">Map credits</string>
+    <string name="map_credits_body">Map tiles from OpenFreeMap, built with OpenMapTiles from OpenStreetMap data. © OpenStreetMap contributors.</string>
+    <string name="map_credits_link">OpenStreetMap copyright and license</string>
+    <string name="close">Close</string>
+
+    <!-- My Stops -->
+    <string name="my_stops">My Stops</string>
+    <string name="my_stops_none_saved">None saved yet</string>
+    <string name="my_stops_failed">Couldn’t get times</string>
+    <!-- Times include real-time data, as of the time shown (8:52 PM). -->
+    <string name="my_stops_live">Live · %1$s</string>
+    <!-- Times are from the timetable only, as of the time shown (8:52 PM). -->
+    <string name="my_stops_scheduled">Scheduled times · %1$s</string>
+    <string name="my_stops_expand">Show more of My Stops</string>
+    <string name="my_stops_collapse">Show the map</string>
+    <string name="my_stops_empty">Tap any stop on the map to see when its next bus comes. Save the ones you ride, and they’ll wait for you here.</string>
+    <string name="show_stops_near_me">Show Stops Near Me</string>
+    <string name="saved_stop_action">Show this stop on the map</string>
+    <string name="want_more_my_stops">Want trip planning, live bus maps and alerts?</string>
+    <string name="want_more_link">Get the full OneBusAway</string>
+    <!-- On the map, once the downloaded schedule's last day has passed. The variable is a date, such as Nov 30. -->
+    <string name="schedule_ran_out">This schedule ran out on %1$s, so times may be wrong. Update it in Settings.</string>
+
+    <!-- The selected stop -->
+    <string name="finding_buses">Finding the next buses…</string>
+    <!-- No arrivals at a stop soon. The variable is a number of minutes. -->
+    <string name="no_buses">No buses in the next %1$d minutes.</string>
+    <!-- Which buses the list covers. The variable is a number of minutes. -->
+    <string name="buses_window">Buses from 5 minutes ago to %1$d minutes from now.</string>
+    <string name="want_more_stop">Want to see where these buses are right now?</string>
+    <!-- Button: add the stop to My Stops. -->
+    <string name="save_stop">Save Stop</string>
+    <!-- Button: the stop is in My Stops; tap to remove it. -->
+    <string name="saved">Saved</string>
+    <string name="save_stop_action">Add this stop to My Stops</string>
+    <string name="unsave_stop_action">Remove this stop from My Stops</string>
+    <string name="close_stop_action">Show My Stops</string>
+    <string name="filter_by_route">Filter by route</string>
+    <!-- Route filter: show every route at the stop. -->
+    <string name="route_all">All</string>
+    <string name="route_all_spoken">All routes</string>
+    <!-- TalkBack name for a route filter. The variable is the route's name, such as E Line or 10. -->
+    <string name="route_spoken">Route %1$s</string>
+
+    <!-- Stops -->
+    <!-- Which way a stop's buses go, then its number: "Southbound · Stop 431". -->
+    <string name="stop_meta">%1$s · Stop %2$s</string>
+    <!-- A stop's number (or ID), as riders see it on the sign. -->
+    <string name="stop_number">Stop %1$s</string>
+    <string name="direction_n">Northbound</string>
+    <string name="direction_s">Southbound</string>
+    <string name="direction_e">Eastbound</string>
+    <string name="direction_w">Westbound</string>
+    <string name="direction_ne">Northeastbound</string>
+    <string name="direction_nw">Northwestbound</string>
+    <string name="direction_se">Southeastbound</string>
+    <string name="direction_sw">Southwestbound</string>
+
+    <!-- Arrivals -->
+    <!-- An arrival that won't come. The variable is the time it was due, such as 8:52 PM. -->
+    <string name="arrival_canceled">Canceled · was %1$s</string>
+    <!-- A bus that will skip this stop. The variable is the time it was due. -->
+    <string name="arrival_skipped">Not stopping here · was %1$s</string>
+    <!-- TalkBack, for a canceled bus. Variables: route name (E Line), where it goes (Downtown Seattle), the time it was due. -->
+    <string name="arrival_canceled_spoken">%1$s to %2$s, canceled, was due at %3$s</string>
+    <string name="arrival_skipped_spoken">%1$s to %2$s, not stopping here, was due at %3$s</string>
+    <!-- How early a bus is running, abbreviated. -->
+    <string name="status_early">%1$d min early</string>
+    <string name="status_late">%1$d min late</string>
+    <!-- A bus running on schedule, from real-time data. -->
+    <string name="status_on_time">on time</string>
+    <!-- A route that runs on a frequency rather than a timetable, abbreviated. -->
+    <string name="status_frequent">every %1$d min</string>
+    <!-- An arrival time from the timetable, with no real-time data. -->
+    <string name="status_scheduled">scheduled</string>
+    <plurals name="status_early_spoken">
+        <item quantity="one">%d minute early</item>
+        <item quantity="other">%d minutes early</item>
+    </plurals>
+    <plurals name="status_late_spoken">
+        <item quantity="one">%d minute late</item>
+        <item quantity="other">%d minutes late</item>
+    </plurals>
+    <plurals name="status_frequent_spoken">
+        <item quantity="one">every %d minute</item>
+        <item quantity="other">every %d minutes</item>
+    </plurals>
+    <!-- A bus arriving now (or that just left). -->
+    <string name="arrival_now">now</string>
+    <plurals name="arrival_in_minutes_spoken">
+        <item quantity="one">in %d minute</item>
+        <item quantity="other">in %d minutes</item>
+    </plurals>
+    <!-- An arrival's time, then how it's running: "8:52 PM · 3 min late". -->
+    <string name="arrival_detail">%1$s · %2$s</string>
+    <!-- Minutes until a bus comes, abbreviated. -->
+    <string name="arrival_minutes">%1$s min</string>
+    <!-- TalkBack, for one bus. Variables: route name (E Line), where it goes (Downtown Seattle), when ("in 4 minutes"), how it's running ("3 minutes late"). -->
+    <string name="arrival_spoken">%1$s to %2$s, %3$s, %4$s</string>
+
+    <!-- Settings -->
+    <string name="settings_feed_header">Feed</string>
+    <!-- Stands in for the agency's name when the feed doesn't give one. -->
+    <string name="settings_your_agency">Your agency</string>
+    <string name="settings_realtime_not_checked">Real-time not checked yet</string>
+    <string name="settings_realtime_working_just_now">Real-time working · fetched just now</string>
+    <!-- The variable says when it was fetched, such as "2 minutes ago". -->
+    <string name="settings_realtime_working">Real-time working · fetched %1$s</string>
+    <!-- Why real-time isn't working (a sentence), checked a moment ago. -->
+    <string name="settings_realtime_problem_just_now">%1$s · checked just now</string>
+    <string name="settings_realtime_problem">%1$s · checked %2$s</string>
+    <string name="settings_realtime_none">No real-time: times come from the schedule</string>
+    <!-- The downloaded schedule and stop map. -->
+    <string name="settings_schedule">Schedule and map</string>
+    <!-- When the schedule was downloaded. The variable is a time, such as 3:12 AM. -->
+    <string name="settings_updated_today">Updated today, %1$s</string>
+    <string name="settings_updated_yesterday">Updated yesterday, %1$s</string>
+    <!-- Variables: a date (Nov 21), then a time (3:12 AM). -->
+    <string name="settings_updated_day">Updated %1$s, %2$s</string>
+    <string name="update_now">Update Now</string>
+    <string name="update_now_action">Download the latest schedule and rebuild the map</string>
+    <!-- TalkBack: the schedule is being downloaded again. -->
+    <string name="updating">Updating</string>
+    <!-- How much space the schedule and map take on the phone. -->
+    <string name="storage_used">Storage used</string>
+    <string name="settings_about_header">About</string>
+    <string name="get_full_oba">Get the Full OneBusAway</string>
+    <string name="open_source">Open Source on GitHub</string>
+    <string name="license_name" translatable="false">Apache 2.0</string>
+    <string name="report_problem">Report a Problem</string>
+    <string name="privacy_policy">Privacy Policy</string>
+    <string name="change_agency">Change Agency (Start Over)</string>
+    <string name="change_agency_title">Start over with a different agency?</string>
+    <string name="change_agency_message">This removes the map, the schedule, and your saved stops from this phone.</string>
+    <string name="start_over">Start Over</string>
+    <string name="no_browser">No app on this phone can open the link.</string>
+
+    <!-- Want more? -->
+    <string name="want_more_title">OBA Pocket is a taste of OneBusAway</string>
+    <!-- "It" is OBA Pocket. A list of features follows. -->
+    <string name="want_more_body">It does one thing: shows your city’s stops and when the next bus comes. A full OneBusAway for your region also gives you:</string>
+    <string name="want_more_maps_name">Live bus maps.</string>
+    <string name="want_more_maps">Where each bus is right now, and every route.</string>
+    <string name="want_more_planning_name">Trip planning.</string>
+    <string name="want_more_planning">From here to there, with transfers.</string>
+    <string name="want_more_alerts_name">Alerts and reminders.</string>
+    <string name="want_more_alerts">Detours, and a nudge before your bus.</string>
+    <!-- "It" is the full OneBusAway app. -->
+    <string name="want_more_seattle">Good news: Seattle already has it.</string>
+    <string name="want_more_seattle_detail">OneBusAway serves King County Metro and the rest of Puget Sound.</string>
+    <string name="get_oba">Get OneBusAway</string>
+    <string name="keep_using">Keep Using OBA Pocket</string>
+
+    <!-- Sizes and times: English for the JVM tests only. The app writes these with the phone’s own formatters (ICU), which know every language, as the iPhone app does. -->
+    <plurals name="file_size_bytes" translatable="false">
+        <item quantity="one">%1$s byte</item>
+        <item quantity="other">%1$s bytes</item>
+    </plurals>
+    <string name="file_size_kb" translatable="false">%1$s KB</string>
+    <string name="file_size_mb" translatable="false">%1$s MB</string>
+    <string name="file_size_gb" translatable="false">%1$s GB</string>
+    <plurals name="seconds_ago" translatable="false">
+        <item quantity="one">%d second ago</item>
+        <item quantity="other">%d seconds ago</item>
+    </plurals>
+    <plurals name="minutes_ago" translatable="false">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d minutes ago</item>
+    </plurals>
+    <plurals name="hours_ago" translatable="false">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="days_ago" translatable="false">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+
+    <!-- The home screen widget -->
+    <!-- The widget's name in the widget picker. -->
+    <string name="widget_name">Next Buses</string>
+    <!-- The widget's description in the widget picker. Keep “OBA Pocket” (the app’s name) as is. -->
+    <string name="widget_description">Your saved stop’s next buses, from OBA Pocket.</string>
+    <!-- Widget, before an agency is set up. Keep “OBA Pocket” (the app’s name) as is. -->
+    <string name="widget_not_set_up">Open OBA Pocket to set up your city</string>
+    <!-- Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is. -->
+    <string name="widget_no_saved_stops">Save a stop in OBA Pocket to see it here</string>
+    <!-- Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM. -->
+    <string name="widget_as_of">As of %1$s</string>
+    <!-- Choosing the widget's stop: the screen's title. -->
+    <string name="widget_choose_stop">Choose Stop</string>
+    <!-- Choosing the widget's stop: what it does. -->
+    <string name="widget_choose_stop_detail">Choose which saved stop the widget shows.</string>
+    <!-- Closes a screen, keeping what's there. -->
+    <string name="done">Done</string>
+</resources>

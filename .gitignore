@@ -12,3 +12,12 @@ xcuserdata/
 
 # `mise run ios-archive`'s output.
 /ios/build/
+
+# Built by `mise run android-core`, and Gradle's output.
+/android/app/src/main/jniLibs/
+/android/app/src/main/java/org/onebusaway/pocket/core/
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/app/build/
+/android/local.properties

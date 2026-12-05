@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Transit green, behind the launcher icon's bus (ios/Design/AppIcon/AppIcon.svg). -->
+    <color name="ic_launcher_background">#78AA36</color>
+</resources>

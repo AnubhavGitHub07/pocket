@@ -113,6 +113,22 @@ xcrun xcstringstool sync OBAPocket/Support/Localizable.xcstrings \
   --stringsdata $objects/OBAPocketWidget.build/Objects-normal/*/*.stringsdata
 """
 
+[tasks.android-core]
+description = "Build the Rust core for the Android app (phones, the emulator, and this computer for unit tests) plus its Kotlin bindings. Needs the Android NDK and cargo-ndk."
+run = "scripts/build-android.sh"
+
+[tasks.android-build]
+description = "Build the Android app's debug APK (android/app/build/outputs/apk/debug)."
+depends = ["android-core"]
+dir = "android"
+run = "./gradlew :app:assembleDebug"
+
+[tasks.android-test]
+description = "Run the Android app's JVM unit tests, then its instrumented tests on a running emulator or connected phone."
+depends = ["android-core"]
+dir = "android"
+run = "./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest"
+
 [tasks.ci]
 description = "Everything CI runs"
 depends = ["fmt", "lint", "test", "nostd", "deny", "deny-firmware"]

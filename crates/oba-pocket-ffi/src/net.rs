@@ -1,12 +1,17 @@
-//! Opening feed links: `https://` (and `http://`) through ureq, and local
-//! files (`file://` or an absolute path) for testing and development.
+//! Opening feed links: `https://` (and `http://`) through ureq, or the
+//! app's [`HttpTransport`](crate::HttpTransport) if it set one (Android
+//! must), and local files (`file://` or an absolute path) for testing and
+//! development.
 
 use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
+#[cfg(not(target_os = "android"))]
 use std::sync::OnceLock;
+#[cfg(not(target_os = "android"))]
 use std::time::Duration;
 
+use crate::transport::{self, HttpRequest};
 use crate::{Header, PocketError};
 
 /// Where a feed link points.
@@ -96,9 +101,9 @@ pub enum Timeout {
 
 /// Fails with [`PocketError::InvalidHeader`] for the first of `headers`
 /// that HTTP can't carry (a space in its name, a pasted line break in its
-/// value), which ureq would otherwise report as a connection failure.
+/// value), which would otherwise be reported as a connection failure.
 pub fn check_headers(headers: &[Header]) -> Result<(), PocketError> {
-    use ureq::http::{HeaderName, HeaderValue};
+    use http::{HeaderName, HeaderValue};
     match headers.iter().find(|h| {
         HeaderName::from_bytes(h.name.as_bytes()).is_err()
             || HeaderValue::from_str(&h.value).is_err()
@@ -124,37 +129,60 @@ pub fn open(source: &Source, headers: &[Header], timeout: Timeout) -> Result<Bod
             })
         }
         Source::Http(url) => {
-            // A link ureq can't send (a space in it, say) is the rider's
+            // A link HTTP can't carry (a space in it, say) is the rider's
             // typo, not a connection problem.
-            let invalid = || PocketError::InvalidUrl { url: url.clone() };
-            if url.parse::<ureq::http::Uri>().is_err() {
-                return Err(invalid());
+            if url.parse::<http::Uri>().is_err() {
+                return Err(PocketError::InvalidUrl { url: url.clone() });
             }
             check_headers(headers)?;
-            let agent = match timeout {
-                Timeout::Download => download_agent(),
-                Timeout::Realtime => realtime_agent(),
-            };
-            let req = headers
-                .iter()
-                .fold(agent.get(url), |req, h| req.header(&h.name, &h.value));
-            let res = req.call().map_err(|e| match e {
-                ureq::Error::BadUri(_) => invalid(),
-                e => e.into(),
-            })?;
-            // Content-Length counts the encoded bytes; the reader yields
-            // decoded ones, so with an encoding the length is unknown.
-            let encoded = res.headers().contains_key("content-encoding");
-            let body = res.into_body();
-            let len = body.content_length().filter(|_| !encoded);
-            Ok(Body {
-                reader: Box::new(body.into_reader()),
-                len,
-            })
+            if let Some(transport) = transport::installed() {
+                let request = HttpRequest {
+                    url: url.clone(),
+                    headers: headers.to_vec(),
+                    realtime: matches!(timeout, Timeout::Realtime),
+                };
+                return transport::open(transport.as_ref(), request);
+            }
+            open_with_ureq(url, headers, timeout)
         }
     }
 }
 
+#[cfg(target_os = "android")]
+fn open_with_ureq(_url: &str, _headers: &[Header], _timeout: Timeout) -> Result<Body, PocketError> {
+    Err(PocketError::Offline {
+        detail: "the app set no HTTP transport (set_http_transport)".into(),
+    })
+}
+
+#[cfg(not(target_os = "android"))]
+fn open_with_ureq(url: &str, headers: &[Header], timeout: Timeout) -> Result<Body, PocketError> {
+    let invalid = || PocketError::InvalidUrl {
+        url: url.to_owned(),
+    };
+    let agent = match timeout {
+        Timeout::Download => download_agent(),
+        Timeout::Realtime => realtime_agent(),
+    };
+    let req = headers
+        .iter()
+        .fold(agent.get(url), |req, h| req.header(&h.name, &h.value));
+    let res = req.call().map_err(|e| match e {
+        ureq::Error::BadUri(_) => invalid(),
+        e => e.into(),
+    })?;
+    // Content-Length counts the encoded bytes; the reader yields
+    // decoded ones, so with an encoding the length is unknown.
+    let encoded = res.headers().contains_key("content-encoding");
+    let body = res.into_body();
+    let len = body.content_length().filter(|_| !encoded);
+    Ok(Body {
+        reader: Box::new(body.into_reader()),
+        len,
+    })
+}
+
+#[cfg(not(target_os = "android"))]
 fn download_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     // A large feed on a slow phone connection can take many minutes, so no
@@ -162,11 +190,13 @@ fn download_agent() -> &'static ureq::Agent {
     AGENT.get_or_init(|| build_agent(None, Duration::from_secs(60)))
 }
 
+#[cfg(not(target_os = "android"))]
 fn realtime_agent() -> &'static ureq::Agent {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
     AGENT.get_or_init(|| build_agent(Some(Duration::from_secs(20)), Duration::from_secs(20)))
 }
 
+#[cfg(not(target_os = "android"))]
 fn build_agent(global: Option<Duration>, stall: Duration) -> ureq::Agent {
     // The platform TLS stack, as the CLI uses: some agency servers (King
     // County Metro's static GTFS host, for one) only offer TLS 1.2 CBC
