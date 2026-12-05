@@ -337,12 +337,10 @@ impl Pocket {
                 RealtimeStatus::NotConfigured
             }
             Some(link) => {
-                let fetched = realtime::fetch(link, &config.headers)
-                    .map_err(|e| e.to_string())
-                    .and_then(|bytes| {
-                        realtime::validate(&bytes)?;
-                        Ok(Arc::from(bytes))
-                    });
+                let fetched = realtime::fetch(link, &config.headers).and_then(|bytes| {
+                    realtime::validate(&bytes)?;
+                    Ok(bytes)
+                });
                 let status = realtime::status(&fetched);
                 // The first arrivals after setup use this fetch.
                 lock(&self.realtime).put(link, Instant::now(), fetched);
