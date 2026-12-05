@@ -37,7 +37,8 @@ struct Cli {
     /// Re-download the static GTFS zip even if the cached copy is fresh.
     #[arg(long)]
     refresh: bool,
-    /// Keep running, refreshing real-time data every N seconds.
+    /// Keep running, refreshing real-time data every N seconds (the board
+    /// only, not with a subcommand).
     #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = "30")]
     watch: Option<u64>,
     /// Pretend it is this unix time (for testing and comparisons).
@@ -121,6 +122,9 @@ fn main() {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    if cli.watch.is_some() && cli.command.is_some() {
+        anyhow::bail!("--watch only refreshes the board: leave out the subcommand, or --watch");
+    }
     let config = Config::load(&cli.config)?;
     let cache_dir = match &cli.cache_dir {
         Some(dir) => dir.clone(),
