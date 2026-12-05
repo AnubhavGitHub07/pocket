@@ -9,8 +9,15 @@ import Foundation
 ///   replaced whole. Nothing there is ever locked, since iOS kills a
 ///   suspended app that holds a lock in a shared container (0xdead10cc).
 /// - Saved stops: the App Group's defaults.
+/// - Feed API keys: the Keychain, in the App Group's access group.
 enum StorageLocation {
     static let appGroup = "group.org.onebusaway.pocket"
+
+    /// Where the app and widget share Keychain items: the App Group, or the
+    /// app's own if the App Group isn't available.
+    static var keychainAccessGroup: String? {
+        sharedPocketDirectory == nil ? nil : appGroup
+    }
 
     /// The shared Pocket directory, or nil if the App Group isn't available
     /// (a build without the entitlement). Not created: the widget only

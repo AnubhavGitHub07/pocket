@@ -41,19 +41,23 @@ protocol PocketService: Sendable {
 final class LivePocketService: PocketService {
     private let pocket: Pocket
 
+    /// Feed API keys go in the Keychain, not `state.json`.
+    private static let keychain = KeychainSecretStore(accessGroup: StorageLocation.keychainAccessGroup)
+
     /// The app's: setup works in `work`, and the finished schedule goes in
     /// `shared` (see `StorageLocation`).
     init(work: URL, shared: URL) throws {
         pocket = try Pocket.withDirectories(
             workDir: work.path(percentEncoded: false),
-            sharedDir: shared.path(percentEncoded: false)
+            sharedDir: shared.path(percentEncoded: false),
+            secrets: Self.keychain
         )
     }
 
     /// The widget's: reads the schedule in `shared`, never writing or
     /// locking anything there. Make a new one to see an update.
     init(readingFrom shared: URL) throws {
-        pocket = try Pocket.reader(sharedDir: shared.path(percentEncoded: false))
+        pocket = try Pocket.reader(sharedDir: shared.path(percentEncoded: false), secrets: Self.keychain)
     }
 
     @concurrent func isSetUp() async -> Bool { pocket.isSetUp() }

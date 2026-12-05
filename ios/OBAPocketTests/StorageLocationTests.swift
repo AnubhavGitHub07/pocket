@@ -1,4 +1,5 @@
 import Foundation
+import OBAPocketCore
 import Testing
 @testable import OBAPocket
 
@@ -95,5 +96,27 @@ struct StorageLocationTests {
         let shared = UserDefaults.ephemeral()
         SavedStops.migrate(from: .ephemeral(), to: shared)
         #expect(shared.object(forKey: "savedStopIDs") == nil)
+    }
+}
+
+/// Feed API keys in the Keychain, where the widget can read them too.
+struct KeychainSecretStoreTests {
+    let store = KeychainSecretStore(
+        service: "org.onebusaway.pocket.tests.\(UUID().uuidString)",
+        accessGroup: StorageLocation.keychainAccessGroup
+    )
+
+    @Test func savesReplacesAndForgets() throws {
+        // A failure part way mustn't leave a test item in the Keychain.
+        defer { try? store.remove(key: "feed-headers") }
+        #expect(try store.get(key: "feed-headers") == nil)
+        try store.set(key: "feed-headers", value: #"["k1"]"#)
+        #expect(try store.get(key: "feed-headers") == #"["k1"]"#)
+        try store.set(key: "feed-headers", value: #"["k2"]"#)
+        #expect(try store.get(key: "feed-headers") == #"["k2"]"#)
+        try store.remove(key: "feed-headers")
+        #expect(try store.get(key: "feed-headers") == nil)
+        // Forgetting what isn't there is fine.
+        try store.remove(key: "feed-headers")
     }
 }

@@ -34,6 +34,7 @@ use oba_pocket_db::{Bounds, FeedDb};
 
 use crate::config::State;
 use crate::net::{self, Source, Timeout};
+use crate::secret::SecretStore;
 use crate::view::{ArrivalItem, StopArrivals, StopList, StopSummary};
 use crate::{FeedConfig, PocketError, RealtimeCheck, RealtimeStatus, realtime, setup};
 
@@ -125,6 +126,8 @@ pub struct Pocket {
     /// what it was when that setup was called.
     cancels: AtomicU64,
     realtime: Mutex<realtime::Cache>,
+    /// Where the headers' values are kept, if not in `state.json`.
+    secrets: Option<Arc<dyn SecretStore>>,
 }
 
 /// Locks `m`, carrying on if another thread panicked holding it: every
@@ -147,18 +150,21 @@ impl Pocket {
     /// both.
     #[uniffi::constructor]
     pub fn new(data_dir: String) -> Result<Arc<Pocket>, PocketError> {
-        Self::with_directories(data_dir.clone(), data_dir)
+        Self::with_directories(data_dir.clone(), data_dir, None)
     }
 
     /// Opens the app's data, picking up a previous setup: setup works in
     /// `work_dir` (the app's own), and the finished schedule and links go
     /// in `shared_dir` (an App Group container, for the widget's
     /// [`reader`](Self::reader)). Each is a directory of its own, created if
-    /// missing.
-    #[uniffi::constructor]
+    /// missing. With `secrets`, the feed headers' values (API keys) are kept
+    /// there instead of in `shared_dir`'s `state.json`, and any saved there
+    /// by an older version move into it; the reader needs the same store.
+    #[uniffi::constructor(default(secrets))]
     pub fn with_directories(
         work_dir: String,
         shared_dir: String,
+        secrets: Option<Arc<dyn SecretStore>>,
     ) -> Result<Arc<Pocket>, PocketError> {
         let (work, mut shared) = (PathBuf::from(work_dir), PathBuf::from(shared_dir));
         std::fs::create_dir_all(&work)?;
@@ -188,7 +194,7 @@ impl Pocket {
             }
             drop(file);
         }
-        Ok(Self::open(work, shared, true))
+        Ok(Self::open(work, shared, true, secrets))
     }
 
     /// Opens the schedule in `shared_dir` to read, as the widget does,
@@ -196,11 +202,14 @@ impl Pocket {
     /// updating it. Never writes there, creates nothing, and takes no
     /// locks; [`setup`](Self::setup) and [`reset`](Self::reset) fail with
     /// [`PocketError::Storage`]. It keeps reading the schedule it opened:
-    /// open a new one to see an update.
-    #[uniffi::constructor]
-    pub fn reader(shared_dir: String) -> Result<Arc<Pocket>, PocketError> {
+    /// open a new one to see an update. `secrets` is the app's.
+    #[uniffi::constructor(default(secrets))]
+    pub fn reader(
+        shared_dir: String,
+        secrets: Option<Arc<dyn SecretStore>>,
+    ) -> Result<Arc<Pocket>, PocketError> {
         let shared = PathBuf::from(shared_dir);
-        Ok(Self::open(shared.clone(), shared, false))
+        Ok(Self::open(shared.clone(), shared, false, secrets))
     }
 
     /// True once setup has succeeded: the map and arrivals are ready.
@@ -321,8 +330,9 @@ impl Pocket {
             config: config.clone(),
             last_realtime: None,
             source_hash: source_hash.clone(),
+            secret_headers: false,
         }
-        .save(&self.shared)?;
+        .save(&self.shared, self.secrets.as_deref())?;
 
         listener.on_progress(SetupProgress::CheckingRealtime);
         let status = match &config.trip_updates_url {
@@ -353,11 +363,12 @@ impl Pocket {
                 status,
             }),
             source_hash,
+            secret_headers: false,
         };
         // The new links are already saved; failing to add the real-time
         // check to them mustn't leave the previous schedule in memory and
         // the new one on disk.
-        let _ = state.save(&self.shared);
+        let _ = state.save(&self.shared, self.secrets.as_deref());
         {
             let mut db_slot = lock(&self.db);
             *db_slot = Some(db);
@@ -523,6 +534,22 @@ impl Pocket {
         self.check_writable()?;
         self.cancel_setup();
         let _one_at_a_time = lock(&self.setup_lock);
+        // The keys first, before anything else is gone: a store that can't
+        // be written fails Start Over with the app still set up, rather
+        // than half done. Links left without their keys aren't loaded.
+        // Links without keys (loaded, so none in the store) mustn't need
+        // the store, as in `State::save`.
+        if let Some(secrets) = &self.secrets {
+            let has_keys = {
+                let mut state = lock(&self.state);
+                self.reload_state(&mut state);
+                state.as_ref().is_none_or(|s| !s.config.headers.is_empty())
+            };
+            let forgot = State::forget_secrets(secrets.as_ref());
+            if has_keys {
+                forgot?;
+            }
+        }
         // Both at once (db before state, as everywhere), and held until the
         // files are gone: with the database cleared but the links (or the
         // links' file) not yet, a query would open the database again.
@@ -553,8 +580,21 @@ impl Pocket {
 impl Pocket {
     /// A `Pocket` on these directories, with the schedule and links in
     /// `shared` if set up.
-    fn open(work: PathBuf, shared: PathBuf, writable: bool) -> Arc<Pocket> {
-        let state = State::load(&shared);
+    fn open(
+        work: PathBuf,
+        shared: PathBuf,
+        writable: bool,
+        secrets: Option<Arc<dyn SecretStore>>,
+    ) -> Arc<Pocket> {
+        let state = State::load(&shared, secrets.as_deref());
+        // Keys saved before the app had a store: out of the shared file.
+        // Tried again at the next launch if it fails.
+        if writable
+            && let Some(state) = &state
+            && state.needs_moving_secrets(secrets.as_deref())
+        {
+            let _ = state.save(&shared, secrets.as_deref());
+        }
         let db = state.as_ref().and_then(|s| open_db(&shared, s));
         Arc::new(Pocket {
             work,
@@ -565,6 +605,7 @@ impl Pocket {
             setup_lock: Mutex::new(()),
             cancels: AtomicU64::new(0),
             realtime: Mutex::default(),
+            secrets,
         })
     }
 
@@ -598,7 +639,7 @@ impl Pocket {
             // of the app's setup replacing them, so they don't match: read
             // the links again (setup saves them right after the database).
             if db.is_none() && !self.writable && state.is_some() {
-                *state = State::load(&self.shared);
+                *state = State::load(&self.shared, self.secrets.as_deref());
                 *db = state.as_ref().and_then(|s| open_db(&self.shared, s));
             }
         }
@@ -609,7 +650,7 @@ impl Pocket {
     /// unreadable at launch (protected until the phone is first unlocked).
     fn reload_state(&self, state: &mut Option<State>) {
         if state.is_none() {
-            *state = State::load(&self.shared);
+            *state = State::load(&self.shared, self.secrets.as_deref());
         }
     }
 

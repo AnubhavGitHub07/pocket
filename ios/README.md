@@ -104,6 +104,11 @@ The app opens on Welcome until an agency is set up, then on the stop map.
     takes no locks, so iOS never kills the app for holding a lock in a
     shared container while suspended.
   - Saved stops: the App Group's `UserDefaults` suite.
+  - Feed API keys (header values): the Keychain, in the App Group's access
+    group, through `KeychainSecretStore` (in OBAPocketCore), which
+    `LivePocketService` passes to each `Pocket` it opens.
+    `state.json` keeps the header names with blank values; keys saved
+    there by an older version move to the Keychain at the next launch.
 
   Installs from before the widget kept everything in
   `Application Support/Pocket` and the standard defaults; the first launch
@@ -120,7 +125,7 @@ Tapping it opens the app at that stop (`obapocket://stop?id=…`, in
 
 Its timeline, views and link are in `OBAPocket/Widget`, compiled into both
 targets so the app's tests cover them. Each timeline reads the shared
-schedule with `Pocket.reader(sharedDir:)` and lays out a minute-by-minute
+schedule with `Pocket.reader(sharedDir:secrets:)` and lays out a minute-by-minute
 countdown for the next half hour; the app asks for new timelines whenever
 saved stops change, setup finishes, Update Now runs or the agency is reset.
 
@@ -177,8 +182,10 @@ import OBAPocketCore
 
 let pocket = try Pocket(dataDir: dataDirectory.path())
 // Or, to share the schedule with an extension:
-// Pocket.withDirectories(workDir: appOnly.path(), sharedDir: appGroup.path())
-// and, in the extension, Pocket.reader(sharedDir: appGroup.path()).
+// Pocket.withDirectories(workDir: appOnly.path(), sharedDir: appGroup.path(), secrets: keychain)
+// and, in the extension, Pocket.reader(sharedDir: appGroup.path(), secrets: keychain),
+// where keychain = KeychainSecretStore(accessGroup: appGroupID) keeps API keys
+// out of the shared state.json.
 if !pocket.isSetUp() {
     _ = try pocket.setup(config: seattlePreset(), listener: progress)
 }

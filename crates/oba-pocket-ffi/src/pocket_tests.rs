@@ -467,9 +467,9 @@ fn a_schedule_the_links_were_not_saved_with_is_set_up_again() {
     let pocket = open(&dir);
     pocket.setup(file_config(&dir), quiet()).unwrap();
     // As if a later setup imported its schedule but couldn't save its links.
-    let mut state = State::load(&dir.path().join("data")).unwrap();
+    let mut state = State::load(&dir.path().join("data"), None).unwrap();
     state.source_hash = Some("another schedule".into());
-    state.save(&dir.path().join("data")).unwrap();
+    state.save(&dir.path().join("data"), None).unwrap();
 
     let relaunched = open(&dir);
     assert!(!relaunched.is_set_up());
@@ -615,13 +615,14 @@ fn open_split(dir: &tempfile::TempDir) -> Arc<Pocket> {
     Pocket::with_directories(
         dir.path().join("work").to_str().unwrap().into(),
         dir.path().join("shared").to_str().unwrap().into(),
+        None,
     )
     .unwrap()
 }
 
 /// The widget's view of the shared directory.
 fn reader(dir: &tempfile::TempDir) -> Arc<Pocket> {
-    Pocket::reader(dir.path().join("shared").to_str().unwrap().into()).unwrap()
+    Pocket::reader(dir.path().join("shared").to_str().unwrap().into(), None).unwrap()
 }
 
 /// The names in `dir`, sorted; none if it's missing.
@@ -699,9 +700,9 @@ fn a_reader_catches_up_with_links_saved_after_the_schedule() {
     let (_server, config) = feed_server();
     open_split(&dir).setup(config, quiet()).unwrap();
     let links = std::fs::read(State::path(&shared)).unwrap();
-    let mut old = State::load(&shared).unwrap();
+    let mut old = State::load(&shared, None).unwrap();
     old.source_hash = Some("the previous schedule".into());
-    old.save(&shared).unwrap();
+    old.save(&shared, None).unwrap();
 
     let widget = reader(&dir);
     assert!(!widget.is_set_up());
@@ -791,9 +792,12 @@ fn one_directory_by_two_names_keeps_its_schedule() {
         .setup(config, quiet())
         .unwrap();
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    let pocket =
-        Pocket::with_directories(real.to_str().unwrap().into(), link.to_str().unwrap().into())
-            .unwrap();
+    let pocket = Pocket::with_directories(
+        real.to_str().unwrap().into(),
+        link.to_str().unwrap().into(),
+        None,
+    )
+    .unwrap();
     assert!(pocket.is_set_up());
 }
 
@@ -808,4 +812,87 @@ fn storage_counts_both_directories() {
     std::fs::write(dir.path().join("work").join("extra"), vec![0u8; 1000]).unwrap();
     let used = pocket.feed_status().unwrap().storage_bytes;
     assert!(used >= db + 1000, "{used} < {db} + 1000");
+}
+
+#[test]
+fn keys_stay_out_of_the_shared_links_and_go_with_start_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, config) = feed_server();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let store: Arc<crate::secret::MemStore> = Arc::default();
+    let secrets = || Some(Arc::clone(&store) as Arc<dyn SecretStore>);
+    let pocket = Pocket::open(data.clone(), data.clone(), true, secrets());
+    pocket.setup(config.clone(), quiet()).unwrap();
+    let links = std::fs::read_to_string(State::path(&data)).unwrap();
+    assert!(!links.contains("\"k\""), "{links}");
+
+    // The widget, with the same store, sends the key.
+    let widget = Pocket::open(data.clone(), data.clone(), false, secrets());
+    assert_eq!(widget.saved_config(), Some(config));
+    lock(&server.requests).clear();
+    widget.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    let requests = lock(&server.requests).clone();
+    assert!(!requests.is_empty());
+    assert!(
+        requests
+            .iter()
+            .all(|(_, h)| h.contains(&"x-api-key: k".into())),
+        "{requests:?}"
+    );
+
+    pocket.reset().unwrap();
+    assert!(store.values.lock().unwrap().is_empty());
+}
+
+#[test]
+fn keys_saved_before_the_store_move_into_it_at_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, config) = feed_server();
+    let data = dir.path().join("data");
+    open(&dir).setup(config.clone(), quiet()).unwrap();
+    let links = std::fs::read_to_string(State::path(&data)).unwrap();
+    assert!(links.contains("\"k\""));
+
+    let store: Arc<crate::secret::MemStore> = Arc::default();
+    let pocket = Pocket::open(data.clone(), data.clone(), true, Some(store.clone()));
+    assert_eq!(pocket.saved_config(), Some(config));
+    assert!(pocket.is_set_up());
+    let links = std::fs::read_to_string(State::path(&data)).unwrap();
+    assert!(!links.contains("\"k\""), "{links}");
+    assert_eq!(store.values.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn start_over_with_the_store_locked_fails_and_keeps_the_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, config) = feed_server();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let store: Arc<crate::secret::MemStore> = Arc::default();
+    let pocket = Pocket::open(data.clone(), data.clone(), true, Some(store.clone()));
+    pocket.setup(config.clone(), quiet()).unwrap();
+    store
+        .locked
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(pocket.reset().is_err());
+    assert!(pocket.is_set_up());
+    assert_eq!(pocket.saved_config(), Some(config));
+}
+
+#[test]
+fn start_over_without_keys_does_not_need_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, mut config) = feed_server();
+    config.headers.clear();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let store: Arc<crate::secret::MemStore> = Arc::default();
+    let pocket = Pocket::open(data.clone(), data.clone(), true, Some(store.clone()));
+    pocket.setup(config, quiet()).unwrap();
+    store
+        .locked
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    pocket.reset().unwrap();
+    assert!(!pocket.is_set_up());
 }
