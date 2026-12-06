@@ -13,7 +13,8 @@ final class SavedStops {
     private(set) var ids: [String]
 
     @ObservationIgnored private let defaults: UserDefaults
-    /// Called after every change: the app reloads the widget.
+    /// Called after every change (not a removeAll with nothing to forget):
+    /// the app reloads the widget, which costs it a real-time fetch.
     @ObservationIgnored private let onChange: () -> Void
 
     init(defaults: UserDefaults, onChange: @escaping () -> Void = {}) {
@@ -29,13 +30,14 @@ final class SavedStops {
 
     /// Moves the saved stops from `old` to `new`, unless `new` already has
     /// a list (then `old`'s is stale): once, when they moved to the App
-    /// Group's defaults.
-    nonisolated static func migrate(from old: UserDefaults, to new: UserDefaults) {
-        guard let saved = old.stringArray(forKey: key) else { return }
-        if new.object(forKey: key) == nil {
-            new.set(saved, forKey: key)
-        }
-        old.removeObject(forKey: key)
+    /// Group's defaults. True if it moved them (the widget should look).
+    @discardableResult
+    nonisolated static func migrate(from old: UserDefaults, to new: UserDefaults) -> Bool {
+        guard let saved = old.stringArray(forKey: key) else { return false }
+        defer { old.removeObject(forKey: key) }
+        guard new.object(forKey: key) == nil else { return false }
+        new.set(saved, forKey: key)
+        return true
     }
 
     func contains(_ id: String) -> Bool { ids.contains(id) }
@@ -45,6 +47,9 @@ final class SavedStops {
         if let index = ids.firstIndex(of: id) {
             ids.remove(at: index)
         } else {
+            // Even added after others, it may be a widget's chosen stop
+            // saved again, or stand in for saved stops that left the
+            // schedule: the app can't tell, so it always tells.
             ids.append(id)
         }
         defaults.set(ids, forKey: Self.key)
@@ -52,9 +57,13 @@ final class SavedStops {
     }
 
     /// Forgets every stop (Change Agency: the old stops mean nothing now).
-    func removeAll() {
+    /// True if it told `onChange` (there were stops to forget).
+    @discardableResult
+    func removeAll() -> Bool {
+        let hadAny = !ids.isEmpty
         ids = []
         defaults.removeObject(forKey: Self.key)
-        onChange()
+        if hadAny { onChange() }
+        return hadAny
     }
 }

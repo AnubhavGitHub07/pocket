@@ -50,11 +50,15 @@ data class StopWidgetBoard(
     /** When the times were fetched ("8:52 PM"): widgets refresh only now and then, so it always says. */
     val asOf: String,
 ) {
-    /** The first bus that's coming (not canceled), and the rest after it; null if none is. */
+    /**
+     * The next bus that's coming (not canceled), and the buses after it;
+     * null if none is. A canceled bus due before the next is left out:
+     * listed under it, it would read as coming after.
+     */
     fun split(): Pair<ArrivalRow, List<ArrivalRow>>? {
         val index = rows.indexOfFirst { !it.isCanceled }
         if (index < 0) return null
-        return rows[index] to rows.filterIndexed { i, _ -> i != index }
+        return rows[index] to rows.drop(index + 1)
     }
 }
 

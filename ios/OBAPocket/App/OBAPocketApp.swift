@@ -60,16 +60,17 @@ struct OBAPocketApp: App {
         }
         let reloadWidgets = { WidgetCenter.shared.reloadAllTimelines() }
         let directories = try StorageLocation.pocketDirectories()
+        let saved = StorageLocation.savedStopsDefaults()
         let app = AppModel(
             service: try LivePocketService(work: directories.work, shared: directories.shared),
-            savedStops: SavedStops(defaults: StorageLocation.savedStopsDefaults, onChange: reloadWidgets),
+            savedStops: SavedStops(defaults: saved.defaults, onChange: reloadWidgets),
             reloadWidgets: reloadWidgets,
             backgroundTime: uiKitBackgroundTime,
             updateDefaults: .standard
         )
-        // The data may have just moved into the App Group, or changed in a
-        // previous run the widget didn't hear about.
-        reloadWidgets()
+        // Each reload costs the widget a real-time fetch: only if its data
+        // just moved into the App Group (the app reloads it on each change).
+        if directories.moved || saved.moved { reloadWidgets() }
         return app
     }
 }

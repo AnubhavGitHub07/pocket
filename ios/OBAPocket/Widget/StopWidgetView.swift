@@ -51,14 +51,6 @@ private func asOfText(_ board: StopWidgetBoard) -> Text {
 
 private var noBusesText: Text { Text(ArrivalWindow.noBuses) }
 
-/// The first bus that's coming (not canceled), and the rest after it.
-private func split(_ rows: [ArrivalRow]) -> (first: ArrivalRow, rest: [ArrivalRow])? {
-    guard let index = rows.firstIndex(where: { !$0.isCanceled }) else { return nil }
-    var rest = rows
-    let first = rest.remove(at: index)
-    return (first, rest)
-}
-
 /// The stop's name, as the agency writes it.
 private struct StopTitle: View {
     let title: String
@@ -79,11 +71,11 @@ private struct SmallBoard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             StopTitle(title: board.title, font: .caption.weight(.semibold))
-            if let coming = split(board.rows) {
+            if let coming = board.nextAndAfter {
                 // As many of the following buses as fit the text size.
                 ViewThatFits(in: .vertical) {
                     ForEach([2, 1, 0], id: \.self) { count in
-                        buses(coming.first, Array(coming.rest.prefix(count)))
+                        buses(coming.next, Array(coming.after.prefix(count)))
                     }
                 }
             } else {
@@ -226,7 +218,7 @@ private struct RectangularBoard: View {
 
     private func lines(headsign: Bool, asOf: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let first = split(board.rows)?.first {
+            if let first = board.nextAndAfter?.next {
                 HStack(spacing: 4) {
                     Text(verbatim: first.route)
                         .fontWeight(.bold)
@@ -259,7 +251,7 @@ private struct InlineBoard: View {
     let board: StopWidgetBoard
 
     var body: some View {
-        if let first = split(board.rows)?.first {
+        if let first = board.nextAndAfter?.next {
             Text(verbatim: "\(first.route) · \(first.minutes)")
                 .accessibilityLabel(first.accessibilityLabel)
         } else {
@@ -274,6 +266,8 @@ private struct WidgetMessage: View {
     let title: String?
     let text: String
     let compact: Bool
+    /// The bus grows with the text, as the symbol it replaced did.
+    @ScaledMetric(relativeTo: .title2) private var busSize: CGFloat = 26
 
     var body: some View {
         // The bus gives way to the words at large text sizes.
@@ -287,9 +281,10 @@ private struct WidgetMessage: View {
     private func message(bus: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if bus {
-                Image(systemName: "bus.fill")
-                    .font(.title2)
-                    .foregroundStyle(Color(Palette.accent))
+                // The app's own bus, as on the map's pins.
+                BusGlyph()
+                    .stroke(Color(Palette.accent), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .frame(width: busSize, height: busSize)
                     .accessibilityHidden(true)
             }
             if let title {

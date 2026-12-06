@@ -28,6 +28,23 @@ struct StopWidgetTimelineTests {
         #expect(rows.last?.minutes == "20 min")
     }
 
+    @Test func theSmallSizeListsOnlyBusesAfterTheNextOne() throws {
+        // A canceled bus due before the next one, listed under it, would
+        // read as coming after it.
+        let formatter = ArrivalFormatter(timeZone: seattle, locale: us)
+        let canceled = item(scheduled: evening + 60, status: .canceled)
+        let next = item(scheduled: evening + 300)
+        let canceledLater = item(scheduled: evening + 600, status: .canceled)
+        let later = item(scheduled: evening + 900)
+        let rows = StopWidgetTimeline.rows([canceled, next, canceledLater, later], at: now, formatter)
+        let board = StopWidgetBoard(stopID: "431", title: "", rows: rows, isLive: true, asOf: "")
+        let split = try #require(board.nextAndAfter)
+        #expect(split.next == rows[1])
+        #expect(split.after == [rows[2], rows[3]])
+        let allCanceled = StopWidgetBoard(stopID: "431", title: "", rows: [rows[0]], isLive: true, asOf: "")
+        #expect(allCanceled.nextAndAfter == nil)
+    }
+
     @Test func triesAgainSoonWhenTheSavedSchedulesCantBeReadYet() async {
         // Before the first unlock after a restart, the files are there but
         // can't be opened: "open the app" mustn't stay for half an hour.
@@ -193,8 +210,12 @@ struct StopWidgetTimelineTests {
         #expect(PocketLink.stopID(in: try #require(URL(string: link))) == nil)
     }
 
-    @Test func thePlaceholderIsABoard() throws {
-        let board = try board(StopWidgetEntry.placeholder(now: now, locale: us))
-        #expect(!board.rows.isEmpty)
+    @Test func thePlaceholderIsTheDemosFirstStop() async throws {
+        // One set of made-up buses, so the gallery and the demo never drift.
+        let placeholder = try board(StopWidgetEntry.placeholder(now: now, locale: us))
+        let demo = try await DemoPocketService(setUp: true).arrivals(stopID: "431", now: now, windowMinutes: 60)
+        #expect(placeholder.title == demo.stopName)
+        #expect(placeholder.rows == StopWidgetTimeline.rows(demo.arrivals, at: now, ArrivalFormatter(locale: us)))
+        #expect(!placeholder.rows.isEmpty)
     }
 }

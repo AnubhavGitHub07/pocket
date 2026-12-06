@@ -64,35 +64,30 @@ struct StopWidgetBoard: Equatable, Sendable {
     /// When the times were fetched ("8:52 PM"): the widget refreshes only
     /// when iOS allows, so it always says.
     let asOf: String
+
+    /// The next bus that's coming (not canceled), and the buses after it:
+    /// the small size's big bus and the lines under it. A canceled bus due
+    /// before the next is left out: listed under it, it would read as
+    /// coming after. Nil if every bus is canceled.
+    var nextAndAfter: (next: ArrivalRow, after: [ArrivalRow])? {
+        guard let index = rows.firstIndex(where: { !$0.isCanceled }) else { return nil }
+        return (rows[index], Array(rows[(index + 1)...]))
+    }
 }
 
 struct StopWidgetEntry: TimelineEntry, Equatable, Sendable {
     let date: Date
     let content: StopWidgetContent
 
-    /// Made-up buses at 3rd Ave & Pike St, for the widget gallery and while
-    /// the real ones load.
+    /// The demo's buses at 3rd Ave & Pike St, for the widget gallery and
+    /// while the real ones load.
     static func placeholder(now: Date, locale: Locale = .current) -> StopWidgetEntry {
         let formatter = ArrivalFormatter(locale: locale)
-        let buses: [(String, String, Int64, ArrivalStatus)] = [
-            ("E Line", "Downtown Seattle", 4, .late(minutes: 2)),
-            ("D Line", "Uptown", 9, .onTime),
-            ("21", "Westwood Village", 15, .scheduled),
-            ("C Line", "Alaska Junction", 22, .early(minutes: 1)),
-        ]
-        let rows = buses.enumerated().map { index, bus in
-            let time = now.unixTime + bus.2 * 60
-            let rapidRide = bus.0.hasSuffix("Line")
-            return formatter.row(ArrivalItem(
-                tripId: "placeholder-\(index)", routeId: bus.0, routeName: bus.0,
-                routeColor: rapidRide ? "B21E28" : nil, routeTextColor: rapidRide ? "FFFFFF" : nil,
-                headsign: bus.1, scheduledTime: time, predictedTime: bus.3 == .scheduled ? nil : time,
-                minutesUntil: bus.2, status: bus.3
-            ))
-        }
+        let (stop, buses) = DemoSeattle.pike
         return StopWidgetEntry(date: now, content: .board(StopWidgetBoard(
-            stopID: "431", title: "3rd Ave & Pike St", rows: rows, isLive: true,
-            asOf: formatter.time(now.unixTime)
+            stopID: stop.id, title: stop.name,
+            rows: StopWidgetTimeline.rows(DemoSeattle.arrivals(buses, now: now), at: now, formatter),
+            isLive: true, asOf: formatter.time(now.unixTime)
         )))
     }
 }

@@ -30,7 +30,8 @@ enum StorageLocation {
 
     /// The app's two directories for `Pocket`, created, with an install
     /// from before the widget moved into them.
-    static func pocketDirectories() throws -> (work: URL, shared: URL) {
+    /// `moved`: an old install's schedule just moved where the widget reads.
+    static func pocketDirectories() throws -> (work: URL, shared: URL, moved: Bool) {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask,
             appropriateFor: nil, create: true
@@ -47,32 +48,32 @@ enum StorageLocation {
             var marked = dir
             try? marked.setResourceValues(values)
         }
-        if shared != work {
-            // Retried at the next launch: a failure mustn't keep the app
-            // from opening.
-            try? migrateLegacyInstall(work: work, shared: shared)
-        }
-        return (work, shared)
+        // Retried at the next launch: a failure mustn't keep the app from
+        // opening.
+        let moved = shared != work && (try? migrateLegacyInstall(work: work, shared: shared)) == true
+        return (work, shared, moved)
     }
 
     /// Moves the schedule and links of an install from before the widget
     /// (both in `work`) into `shared`, the database first: the links are
     /// what make it set up. Safe to run again after being interrupted, and
     /// at every launch. Call before opening `Pocket`, so nothing is using
-    /// the files; the widget never writes them.
-    static func migrateLegacyInstall(work: URL, shared: URL) throws {
+    /// the files; the widget never writes them. True if it moved them (the
+    /// widget should look again).
+    @discardableResult
+    static func migrateLegacyInstall(work: URL, shared: URL) throws -> Bool {
         let fm = FileManager.default
         let oldLinks = work.appending(path: "state.json")
         // A database in `work` without links is a newer setup's, built but
         // not yet moved: the core clears it.
-        guard fm.fileExists(atPath: oldLinks.path(percentEncoded: false)) else { return }
+        guard fm.fileExists(atPath: oldLinks.path(percentEncoded: false)) else { return false }
         let oldDB = work.appending(path: "feed.sqlite")
         let newLinks = shared.appending(path: "state.json")
         if fm.fileExists(atPath: newLinks.path(percentEncoded: false)) {
             // Already set up in the new place: these are stale copies.
             try? fm.removeItem(at: oldDB)
             try fm.removeItem(at: oldLinks)
-            return
+            return false
         }
         if fm.fileExists(atPath: oldDB.path(percentEncoded: false)) {
             let newDB = shared.appending(path: "feed.sqlite")
@@ -80,14 +81,15 @@ enum StorageLocation {
             try fm.moveItem(at: oldDB, to: newDB)
         }
         try fm.moveItem(at: oldLinks, to: newLinks)
+        return true
     }
 
     /// Where saved stops live: the App Group's defaults, with any saved
-    /// before the widget moved there.
-    static var savedStopsDefaults: UserDefaults {
+    /// before the widget moved there (`moved`: just now).
+    static func savedStopsDefaults() -> (defaults: UserDefaults, moved: Bool) {
         let shared = sharedDefaults
-        if shared != .standard { SavedStops.migrate(from: .standard, to: shared) }
-        return shared
+        let moved = shared != .standard && SavedStops.migrate(from: .standard, to: shared)
+        return (shared, moved)
     }
 
     /// The App Group's defaults, as the widget reads them (no migrating).

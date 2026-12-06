@@ -133,18 +133,21 @@ class StopWidgetTest {
         assertEquals(0L, item(scheduled = EVENING - 29).counted(now).minutesUntil)
     }
 
-    @Test fun splitSkipsCanceledForTheFirstBus() {
+    @Test fun splitListsOnlyBusesAfterTheNextOne() {
+        // A canceled bus due before the next one, listed under it, would
+        // read as coming after it.
         val rows = StopWidgetTimeline.rows(
             listOf(
                 item(route = "X", scheduled = EVENING + 60, status = ArrivalStatus.Canceled),
                 item(route = "E Line", scheduled = EVENING + 120),
+                item(route = "Y", scheduled = EVENING + 150, status = ArrivalStatus.Canceled),
                 item(route = "D Line", scheduled = EVENING + 180),
             ),
             now, formatter,
         )
         val (first, rest) = StopWidgetBoard("431", "3rd Ave & Pike St", rows, true, "8:52 PM").split()!!
         assertEquals("E Line", first.route)
-        assertEquals(listOf("X", "D Line"), rest.map { it.route })
+        assertEquals(listOf("Y", "D Line"), rest.map { it.route })
     }
 
     @Test fun linksRoundTrip() {

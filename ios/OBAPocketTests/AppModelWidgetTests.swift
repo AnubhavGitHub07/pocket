@@ -60,6 +60,17 @@ struct AppModelWidgetTests {
         #expect(reloads.count == 1)
     }
 
+    @Test func changeAgencyWithSavedStopsReloadsTheWidgetOnce() async {
+        // Each reload costs the widget a real-time fetch.
+        service.state.withLock { $0.setUp = true }
+        saved.toggle("431")
+        let app = app()
+        await app.start()
+        let before = reloads.count
+        await app.changeAgency()
+        #expect(reloads.count == before + 1)
+    }
+
     @Test func aStartOverThatFailsBeforeDeletingAnythingStaysPut() async {
         service.state.withLock { $0.setUp = true }
         saved.toggle("431")

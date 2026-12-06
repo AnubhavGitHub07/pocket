@@ -325,7 +325,8 @@ final class AppModel {
                 return
             }
         }
-        savedStops.removeAll()
+        // The schedule is gone, saved stops or not: once.
+        if !savedStops.removeAll() { reloadWidgets() }
         // Starting over: the next agency opens on its whole area.
         map?.forgetPlace()
         updateDefaults?.removeObject(forKey: MapModel.lastPlaceKey)

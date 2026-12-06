@@ -52,6 +52,9 @@ impl fmt::Display for PocketError {
                 f,
                 "\u{201c}{url}\u{201d} isn't a web address. Links start with https://."
             ),
+            PocketError::InvalidHeader { name } if name.trim().is_empty() => {
+                write!(f, "A header has no name. Give it a name or remove it.")
+            }
             PocketError::InvalidHeader { name } => write!(
                 f,
                 "The header \u{201c}{name}\u{201d} can't be sent. Check its name and value for spaces or line breaks."
@@ -182,6 +185,21 @@ mod tests {
             PocketError::NotSetUp
                 .to_string()
                 .contains("OneBusAway Pocket")
+        );
+    }
+
+    #[test]
+    fn a_header_without_a_name_says_so_rather_than_quote_nothing() {
+        assert_eq!(
+            PocketError::InvalidHeader { name: " ".into() }.to_string(),
+            "A header has no name. Give it a name or remove it."
+        );
+        assert!(
+            PocketError::InvalidHeader {
+                name: "x key".into()
+            }
+            .to_string()
+            .contains("\u{201c}x key\u{201d}")
         );
     }
 

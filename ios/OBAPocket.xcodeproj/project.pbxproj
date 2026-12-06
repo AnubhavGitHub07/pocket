@@ -24,6 +24,8 @@
 		33A043CFF33338E21EC008E5 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8858CBC0D982A928164803D6 /* AppModel.swift */; };
 		350F99D4861A9FCE80DDA292 /* AppModelWidgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 861C6BDEC0BE11B1BC4B915C /* AppModelWidgetTests.swift */; };
 		374656F03D733BF8CAF2C341 /* StopText.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF42D6EB6D0E968D404D61C5 /* StopText.swift */; };
+		D3305EA7A1B2C3D4E5F60719 /* DemoSeattle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3305EA7A1B2C3D4E5F60718 /* DemoSeattle.swift */; };
+		D3305EA7A1B2C3D4E5F6071A /* DemoSeattle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3305EA7A1B2C3D4E5F60718 /* DemoSeattle.swift */; };
 		38FFFB7D98E45512951380DE /* ArrivalRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F22216DA4EB97A856FC0F03 /* ArrivalRowView.swift */; };
 		3C6749507568C184982EADB9 /* FeedForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C20AB02E6E204B24F74EA30 /* FeedForm.swift */; };
 		3D9BF613318FDFD13D625CBF /* SavedStops.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C659D7D34AC9ED57587B8DA /* SavedStops.swift */; };
@@ -39,6 +41,7 @@
 		650057A16B84E8116C0E8647 /* SettingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 025D9984FDD27204AF89EC5E /* SettingsModel.swift */; };
 		655FA6B32F15AFC117443357 /* SavedStops.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C659D7D34AC9ED57587B8DA /* SavedStops.swift */; };
 		6F21BAA3C725BE876F794159 /* BusGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 848EB10AD8CF1CE78604640E /* BusGlyph.swift */; };
+		D3305EA7A1B2C3D4E5F6071B /* BusGlyph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 848EB10AD8CF1CE78604640E /* BusGlyph.swift */; };
 		6F4F1964E4BFE7B7B13EB6FF /* StopWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90B3767FF071C26344AAB8A4 /* StopWidgetView.swift */; };
 		73E6FE269FE1037FDC00AE6E /* SetupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B7363542E241509A372D81E /* SetupModel.swift */; };
 		747CFD785540412A64938D5D /* SavedStopsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1045D22D72186F965264528A /* SavedStopsTests.swift */; };
@@ -177,6 +180,7 @@
 		A7930DE2E0C5F856EA2DF373 /* FeedFormTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedFormTests.swift; sourceTree = "<group>"; };
 		AC620D08E65978FA4DB0FBCD /* OBAPocketCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = OBAPocketCore; path = OBAPocketCore; sourceTree = SOURCE_ROOT; };
 		AF42D6EB6D0E968D404D61C5 /* StopText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopText.swift; sourceTree = "<group>"; };
+		D3305EA7A1B2C3D4E5F60718 /* DemoSeattle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSeattle.swift; sourceTree = "<group>"; };
 		BCAA92551D6157F445EF2562 /* OBAPocketWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = OBAPocketWidget.entitlements; sourceTree = "<group>"; };
 		BCD02F5B2D631C8F23C00640 /* OBAPocketTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OBAPocketTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BE134633355258DBE4A45CAE /* PaletteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteTests.swift; sourceTree = "<group>"; };
@@ -260,6 +264,7 @@
 				025D9984FDD27204AF89EC5E /* SettingsModel.swift */,
 				0B7363542E241509A372D81E /* SetupModel.swift */,
 				AF42D6EB6D0E968D404D61C5 /* StopText.swift */,
+				D3305EA7A1B2C3D4E5F60718 /* DemoSeattle.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -574,11 +579,13 @@
 				D77EF04ADAD95227D91B1C18 /* ArrivalRow.swift in Sources */,
 				F1C53AB7FBA3B893BC5716C8 /* ArrivalRowView.swift in Sources */,
 				90559A8055045FE33372E125 /* Palette.swift in Sources */,
+				D3305EA7A1B2C3D4E5F6071B /* BusGlyph.swift in Sources */,
 				D17BA44FB29808E6C1222ADB /* PocketLink.swift in Sources */,
 				5A83F01F2DA8DE08B01BBA45 /* PocketService.swift in Sources */,
 				A3465BC0D41E23769FEEEB27 /* RiderText.swift in Sources */,
 				655FA6B32F15AFC117443357 /* SavedStops.swift in Sources */,
 				374656F03D733BF8CAF2C341 /* StopText.swift in Sources */,
+				D3305EA7A1B2C3D4E5F60719 /* DemoSeattle.swift in Sources */,
 				BBA5569B52AD280F069CF033 /* StopWidget.swift in Sources */,
 				E73665E77D1BE0BC398AD78E /* StopWidgetTimeline.swift in Sources */,
 				6F4F1964E4BFE7B7B13EB6FF /* StopWidgetView.swift in Sources */,
@@ -619,6 +626,7 @@
 				73E6FE269FE1037FDC00AE6E /* SetupModel.swift in Sources */,
 				A9C0DE9B7C4BBC78CA1900F6 /* StopPanels.swift in Sources */,
 				EF4329491AE096446AE1012E /* StopText.swift in Sources */,
+				D3305EA7A1B2C3D4E5F6071A /* DemoSeattle.swift in Sources */,
 				CFE4736FA9B5EE1D7BC27623 /* StopWidgetTimeline.swift in Sources */,
 				98DD4A3AD816636B715C9A57 /* StopWidgetView.swift in Sources */,
 				1D98CAE81D86B61C5DE23193 /* StorageLocation.swift in Sources */,
