@@ -136,5 +136,5 @@ dir = "android"
 run = "./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest"
 
 [tasks.ci]
-description = "Everything CI runs"
+description = "The Rust checks CI runs (the phone apps have their own: ios-test, ios-app-test, android-check, android-test)"
 depends = ["fmt", "lint", "test", "nostd", "deny", "deny-firmware"]
