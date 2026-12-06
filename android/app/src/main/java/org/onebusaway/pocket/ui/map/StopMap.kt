@@ -168,8 +168,8 @@ fun StopMap(
                 // The part not under the search bar or panel: where the map is placed back to.
                 val shown = m.projection.getVisibleRegion(false).latLngBounds
                 viewportChanged(
-                    Bounds(box.latitudeSouth, box.latitudeNorth, box.longitudeWest, box.longitudeEast),
-                    Bounds(shown.latitudeSouth, shown.latitudeNorth, shown.longitudeWest, shown.longitudeEast),
+                    box.toBounds(),
+                    shown.toBounds(),
                 )
                 placePins(m)
             }
@@ -355,3 +355,5 @@ private fun pinBitmap(context: Context, sizeDp: Float, fill: Int, ring: Int, rin
     canvas.restore()
     return bitmap
 }
+
+private fun LatLngBounds.toBounds() = Bounds(latitudeSouth, latitudeNorth, longitudeWest, longitudeEast)

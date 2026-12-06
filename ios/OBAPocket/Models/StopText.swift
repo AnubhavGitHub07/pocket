@@ -73,3 +73,20 @@ func directionName(_ compass: String, locale: Locale = .current) -> String? {
     }
     return name.map(locale.text)
 }
+
+/// My Stops' words, which the widget shares.
+enum MyStopsText {
+    /// A saved stop the agency's latest schedule doesn't have.
+    static func gone(locale: Locale = .current) -> String {
+        locale.text(Words("No longer in this agency’s schedule", comment: "My Stops: a saved stop that isn’t in the agency’s latest schedule."))
+    }
+
+    static func failed(locale: Locale = .current) -> String {
+        locale.text(Words("Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load."))
+    }
+
+    /// "Scheduled times · 8:52 PM": no real-time, as of `time`.
+    static func scheduled(at time: String, locale: Locale = .current) -> String {
+        locale.text(Words("Scheduled times · \(time)", comment: "My Stops: times are from the timetable only, as of the time shown (8:52 PM)."))
+    }
+}

@@ -89,7 +89,7 @@ class StopWidgetTimeline(
      */
     suspend fun content(chosen: String?, now: Instant): StopWidgetContent {
         val service = service ?: return StopWidgetContent.NotSetUp
-        if (!safely { service.isSetUp() }.let { it == true }) return StopWidgetContent.NotSetUp
+        if (!orNull { service.isSetUp() }.let { it == true }) return StopWidgetContent.NotSetUp
         val stopIds = chosen?.takeIf { it in savedStopIds }?.let(::listOf) ?: savedStopIds
         val first = stopIds.firstOrNull() ?: return StopWidgetContent.NoSavedStops
         // Stops no longer in the schedule are left out.
@@ -109,7 +109,7 @@ class StopWidgetTimeline(
             return StopWidgetContent.Unavailable(asked)
         } ?: return StopWidgetContent.Gone(first)
         val stopId = board.stopId
-        val status = safely { service.feedStatus() }
+        val status = orNull { service.feedStatus() }
         val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
         val isLive = board.realtime == RealtimeStatus.Available
         val asOf = formatter.time(now.epochSecond)
@@ -123,14 +123,6 @@ class StopWidgetTimeline(
                 status = strings.get(if (isLive) R.string.widget_as_of else R.string.my_stops_scheduled, asOf),
             ),
         )
-    }
-
-    private suspend fun <T> safely(block: suspend () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        null
     }
 
     companion object {

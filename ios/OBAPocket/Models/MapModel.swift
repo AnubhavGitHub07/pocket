@@ -241,7 +241,6 @@ final class MapModel {
         let text = trimmedQuery
         guard !text.isEmpty else {
             searchResults = []
-            noResults = false
             lastSearchOutcome = nil
             return
         }
@@ -320,10 +319,7 @@ final class MapModel {
 
     func select(_ stop: StopSummary) {
         if selected?.id != stop.id {
-            selectedRows = nil
-            selectionProblem = nil
-            selectedRealtimeNote = nil
-            selectedFilter = nil
+            forgetSelectionsTimes()
             selectionAsOf = .distantPast
         }
         selected = StopListing(stop, locale: locale)
@@ -337,6 +333,10 @@ final class MapModel {
         if sheetExpanded { sheetExpanded = false }
         pendingSelection?.cancel()
         selected = nil
+        forgetSelectionsTimes()
+    }
+
+    private func forgetSelectionsTimes() {
         selectedRows = nil
         selectionProblem = nil
         selectedRealtimeNote = nil
@@ -516,7 +516,7 @@ final class MapModel {
             // Nor if a newer refresh already showed times.
             if savedStops.ids == ids, asOf >= boardAsOf {
                 boardFailed = true
-                boardStatus = locale.text(Words("Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load."))
+                boardStatus = MyStopsText.failed(locale: locale)
                 // Don't keep showing a stop the rider just unsaved.
                 board.removeAll { !ids.contains($0.id) }
             }
@@ -532,7 +532,7 @@ final class MapModel {
         let time = formatter.time(asOf.unixTime)
         boardStatus = live
             ? locale.text(Words("Live · \(time)", comment: "My Stops: times include real-time data, as of the time shown (8:52 PM)."))
-            : locale.text(Words("Scheduled times · \(time)", comment: "My Stops: times are from the timetable only, as of the time shown (8:52 PM)."))
+            : MyStopsText.scheduled(at: time, locale: locale)
     }
 
     /// Saved stop `id`'s card. A stop the schedule no longer has gets no
@@ -542,7 +542,7 @@ final class MapModel {
         guard let arrivals else {
             return BoardStop(
                 id: id, title: stopNumber(id, locale: locale),
-                subtitle: locale.text(Words("No longer in this agency’s schedule", comment: "My Stops: a saved stop that isn’t in the agency’s latest schedule.")),
+                subtitle: MyStopsText.gone(locale: locale),
                 rows: [], isGone: true
             )
         }

@@ -101,7 +101,7 @@ class AppModel(
         }
 
     suspend fun start() {
-        if (runCatching { service.isSetUp() }.getOrDefault(false)) {
+        if (orNull { service.isSetUp() } == true) {
             showMap()
         } else {
             _state.update { it.copy(screen = Screen.Welcome) }
@@ -154,7 +154,7 @@ class AppModel(
             val state = canceled.state.value
             val finished = state.finishedDespiteCancel || state.phase == SetupModel.Phase.Finished
             if (!finished || current.screen == Screen.Map) return@launch
-            runCatching { service.reset() }
+            orNull { service.reset() }
             onScheduleChanged()
         }
     }
@@ -191,7 +191,7 @@ class AppModel(
             } catch (e: Exception) {
                 null
             }
-            feedConfig = status?.config ?: runCatching { service.savedConfig() }.getOrNull()
+            feedConfig = status?.config ?: orNull { service.savedConfig() }
             feedStatus = status
             val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
             val map = MapModel(service, savedStops, formatter, scope, store = updateStore, now = now)
@@ -233,7 +233,7 @@ class AppModel(
         if (current.screen != Screen.Map) return
         // Unreadable when the map showed: try again, or it'd never update.
         if (feedStatus == null && canUpdateAutomatically) {
-            feedStatus = runCatching { service.feedStatus() }.getOrNull()
+            feedStatus = orNull { service.feedStatus() }
         }
         // Its last day may have passed since the map showed: say so even
         // while an update is already under way.
@@ -303,7 +303,7 @@ class AppModel(
         settings.onUpdated = {
             // Unreadable just now: keep the old one, so updates by itself
             // and the ran-out warning carry on.
-            runCatching { service.feedStatus() }.getOrNull()?.let { feedStatus = it }
+            orNull { service.feedStatus() }?.let { feedStatus = it }
             showScheduleAge()
             onScheduleChanged()
             current.map?.load()

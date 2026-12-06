@@ -474,15 +474,15 @@ impl Pocket {
         // an app killed during it relaunches with the new agency. From here,
         // setup finishes even if canceled.
         let source_hash = Some(db.meta().source_hash.clone());
-        let saved = State {
-            config: config.clone(),
+        let mut state = State {
+            config,
             last_realtime: None,
-            source_hash: source_hash.clone(),
+            source_hash,
             secret_headers: false,
-            schedule_validators: schedule_validators.clone(),
+            schedule_validators,
             db_file: Some(db_file.clone()),
-        }
-        .save(&self.shared, self.secrets.as_deref());
+        };
+        let saved = state.save(&self.shared, self.secrets.as_deref());
         if let Err(e) = saved {
             if previous.as_deref() != Some(db_file.as_str()) {
                 drop(db);
@@ -493,6 +493,7 @@ impl Pocket {
 
         listener.on_progress(SetupProgress::CheckingRealtime);
         // The first arrivals after setup use this fetch.
+        let config = &state.config;
         let check = config.trip_updates_url.as_ref().map(|link| {
             let fetched = realtime::fetch(link, &config.headers).and_then(|bytes| {
                 realtime::validate(&bytes)?;
@@ -507,17 +508,10 @@ impl Pocket {
         listener.on_progress(SetupProgress::RealtimeChecked {
             status: status.clone(),
         });
-        let state = State {
-            config,
-            last_realtime: Some(RealtimeCheck {
-                checked_at: unix_now(),
-                status,
-            }),
-            source_hash,
-            secret_headers: false,
-            schedule_validators,
-            db_file: Some(db_file.clone()),
-        };
+        state.last_realtime = Some(RealtimeCheck {
+            checked_at: unix_now(),
+            status,
+        });
         // The new links are already saved; failing to add the real-time
         // check to them mustn't leave the previous schedule in memory and
         // the new one on disk.

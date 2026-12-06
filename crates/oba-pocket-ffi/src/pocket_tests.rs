@@ -1203,13 +1203,7 @@ fn a_fetch_from_before_start_over_isnt_kept_or_recorded() {
 
 /// The schedule databases in `dir`.
 fn schedule_files(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .unwrap()
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter(|n| is_db_file(n))
-        .collect();
-    names.sort();
-    names
+    names(dir).into_iter().filter(|n| is_db_file(n)).collect()
 }
 
 #[test]

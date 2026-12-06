@@ -46,9 +46,9 @@ enum StopWidgetContent: Equatable, Sendable {
         case .noSavedStops:
             locale.text(Words("Save a stop in OBA Pocket to see it here", comment: "Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is."))
         case .gone:
-            locale.text(Words("No longer in this agency’s schedule", comment: "My Stops: a saved stop that isn’t in the agency’s latest schedule."))
+            MyStopsText.gone(locale: locale)
         case .unavailable, .board:
-            locale.text(Words("Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load."))
+            MyStopsText.failed(locale: locale)
         }
     }
 }
@@ -71,7 +71,7 @@ struct StopWidgetBoard: Equatable, Sendable {
     func status(locale: Locale = .current) -> String {
         isLive
             ? locale.text(Words("As of \(asOf)", comment: "Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM."))
-            : locale.text(Words("Scheduled times · \(asOf)", comment: "My Stops: times are from the timetable only, as of the time shown (8:52 PM)."))
+            : MyStopsText.scheduled(at: asOf, locale: locale)
     }
 
     /// The next bus that's coming (not canceled), and the buses after it:
