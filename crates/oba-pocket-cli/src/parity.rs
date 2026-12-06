@@ -183,24 +183,26 @@ impl StopReport {
 pub fn compare(
     ours: &[Arrival<'_>],
     oba: &[ObaArrival],
-    agency_id: &str,
     filter: &StopFilter,
     tz: Tz,
     show: (i64, i64),
     threshold: i64,
 ) -> StopReport {
-    let prefix = format!("{agency_id}_");
+    // The server's IDs are "agency_id": not always the agency asked about.
+    // It files a route one agency runs for another (Sound Transit's, in
+    // King County Metro's feed) under the other.
+    let bare = |id: &'_ str| -> String { id.split_once('_').map_or(id, |(_, id)| id).to_string() };
     let mut report = StopReport::default();
     let mut theirs: BTreeMap<Key, &ObaArrival> = BTreeMap::new();
     for a in oba {
-        if !filter.allows(a.route_id.strip_prefix(&prefix).unwrap_or(&a.route_id)) {
+        if !filter.allows(&bare(&a.route_id)) {
             continue;
         }
-        let trip = a.trip_id.strip_prefix(&prefix).unwrap_or(&a.trip_id);
+        let trip = bare(&a.trip_id);
         // OneBusAway's serviceDate is the service day's start; noon is
         // safely inside the right local date even across DST.
         let date = local_date(a.service_date / 1000 + 12 * 3600, tz);
-        if theirs.insert((trip.to_string(), date), a).is_some() {
+        if theirs.insert((trip, date), a).is_some() {
             report.duplicates += 1;
         }
     }
@@ -382,15 +384,7 @@ pub fn run(
                 return Err(e);
             }
         };
-        let r = compare(
-            ours,
-            &oba,
-            &target.agency_id,
-            filter,
-            tz,
-            show,
-            args.threshold_secs,
-        );
+        let r = compare(ours, &oba, filter, tz, show, args.threshold_secs);
         let _ = write!(
             out,
             "Stop {} ({}): {} matched, {} only in OneBusAway, {} only in OBA Pocket, \
@@ -636,11 +630,28 @@ mod tests {
             routes: vec!["102615".into()],
             title: None,
         };
-        let r = compare(&[], &list, "1", &only, Los_Angeles, (0, i64::MAX), 0);
+        let r = compare(&[], &list, &only, Los_Angeles, (0, i64::MAX), 0);
         let trips: Vec<&str> = r.only_oba.iter().map(|(k, _)| k.0.as_str()).collect();
         assert_eq!(trips, vec!["t1"]);
-        let r = compare(&[], &list, "1", &all(), Los_Angeles, (0, i64::MAX), 0);
+        let r = compare(&[], &list, &all(), Los_Angeles, (0, i64::MAX), 0);
         assert_eq!(r.only_oba.len(), 2);
+    }
+
+    #[test]
+    fn a_trip_the_server_files_under_another_agency_is_the_same_trip() {
+        // Sound Transit's 542, run by King County Metro and in its feed:
+        // the server lists it as agency 40's.
+        let mut a = oba("t1", "100511");
+        a.trip_id = "40_t1".into();
+        a.route_id = "40_100511".into();
+        let only = StopFilter {
+            stop_id: "71355".into(),
+            routes: vec!["100511".into()],
+            title: None,
+        };
+        let r = compare(&[], &[a], &only, Los_Angeles, (0, i64::MAX), 0);
+        let trips: Vec<&str> = r.only_oba.iter().map(|(k, _)| k.0.as_str()).collect();
+        assert_eq!(trips, vec!["t1"]);
     }
 
     #[test]
@@ -650,7 +661,7 @@ mod tests {
             service_date: 1_793_520_000_000,
             ..oba("x", "r")
         };
-        let r = compare(&[], &[a], "1", &all(), Los_Angeles, (0, i64::MAX), 0);
+        let r = compare(&[], &[a], &all(), Los_Angeles, (0, i64::MAX), 0);
         assert_eq!(
             r.only_oba[0].0.1,
             NaiveDate::from_ymd_opt(2026, 11, 1).unwrap()
