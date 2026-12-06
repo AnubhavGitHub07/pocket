@@ -189,9 +189,6 @@ private fun isTall(): Boolean = LocalSize.current.height >= StopWidget.SMALL_TAL
 private fun isLargeText(): Boolean = LocalContext.current.resources.configuration.fontScale >= 1.3f
 
 @Composable
-private fun asOf(board: StopWidgetBoard): String = LocalContext.current.getString(R.string.widget_as_of, board.asOf)
-
-@Composable
 private fun noBuses(): String = ArrivalWindow.noBuses(ResourceStrings(LocalContext.current))
 
 @Composable
@@ -203,9 +200,14 @@ private fun StopTitle(title: String, size: TextUnit) {
 @Composable
 private fun SmallBoard(board: StopWidgetBoard) {
     val large = isLargeText()
+    val coming = board.split()
+    // Without real-time a plain "scheduled" says only what the status line
+    // at the bottom does: its room goes to that line's second. "every 10
+    // min" still shows: it says more.
+    val scheduled = LocalContext.current.getString(R.string.status_scheduled)
+    val firstStatus = coming?.first?.status?.takeIf { board.isLive || it != scheduled }
     Column(GlanceModifier.fillMaxSize()) {
         StopTitle(board.title, 12.sp)
-        val coming = board.split()
         if (coming == null) {
             Text(noBuses(), style = TextStyle(fontSize = 12.sp, color = secondary), maxLines = 3)
         } else {
@@ -216,7 +218,9 @@ private fun SmallBoard(board: StopWidgetBoard) {
                     Spacer(GlanceModifier.defaultWeight())
                     Minutes(first, 24.sp, 12.sp)
                 }
-                Text(first.status, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tone(first.tone)), maxLines = 1)
+                if (firstStatus != null) {
+                    Text(firstStatus, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tone(first.tone)), maxLines = 1)
+                }
             }
             rest.take(if (large) (if (isTall()) 1 else 0) else if (isTall()) 3 else 2).forEach { row ->
                 Row(
@@ -237,7 +241,10 @@ private fun SmallBoard(board: StopWidgetBoard) {
             }
         }
         Spacer(GlanceModifier.defaultWeight())
-        Text(asOf(board), style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = 1)
+        // Two lines if need be: "Scheduled times · 8:52 PM" mustn't lose its
+        // time. With the bus's status line shown, it keeps to one: that line
+        // has the room.
+        Text(board.status, style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = if (firstStatus != null) 1 else 2)
     }
 }
 
@@ -249,7 +256,7 @@ private fun MediumBoard(board: StopWidgetBoard) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(GlanceModifier.defaultWeight()) { StopTitle(board.title, 14.sp) }
             Spacer(GlanceModifier.width(8.dp))
-            Text(asOf(board), style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = 1)
+            Text(board.status, style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = 1)
         }
         Spacer(GlanceModifier.height(4.dp))
         if (board.rows.isEmpty()) {

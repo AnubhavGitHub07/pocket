@@ -6,6 +6,7 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
+import org.onebusaway.pocket.R
 import org.onebusaway.pocket.core.ArrivalItem
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.core.arrivalCountedFrom
@@ -49,6 +50,12 @@ data class StopWidgetBoard(
     val isLive: Boolean,
     /** When the times were fetched ("8:52 PM"): widgets refresh only now and then, so it always says. */
     val asOf: String,
+    /**
+     * "As of 8:52 PM", or "Scheduled times · 8:52 PM" without real-time:
+     * the timetable's minutes can be minutes off the app's, so it says so,
+     * as My Stops does.
+     */
+    val status: String,
 ) {
     /**
      * The next bus that's coming (not canceled), and the buses after it;
@@ -104,13 +111,16 @@ class StopWidgetTimeline(
         val stopId = board.stopId
         val status = safely { service.feedStatus() }
         val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
+        val isLive = board.realtime == RealtimeStatus.Available
+        val asOf = formatter.time(now.epochSecond)
         return StopWidgetContent.Board(
             StopWidgetBoard(
                 stopId = stopId,
                 title = board.stopName,
                 rows = rows(board.arrivals, now, formatter),
-                isLive = board.realtime == RealtimeStatus.Available,
-                asOf = formatter.time(now.epochSecond),
+                isLive = isLive,
+                asOf = asOf,
+                status = strings.get(if (isLive) R.string.widget_as_of else R.string.my_stops_scheduled, asOf),
             ),
         )
     }

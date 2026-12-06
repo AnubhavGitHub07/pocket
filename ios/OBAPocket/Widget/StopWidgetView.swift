@@ -44,9 +44,10 @@ private extension WidgetFamily {
     }
 }
 
-/// "As of 8:52 PM": widgets refresh when iOS allows, so the time always shows.
-private func asOfText(_ board: StopWidgetBoard) -> Text {
-    Text("As of \(board.asOf)", comment: "Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM.")
+/// "As of 8:52 PM", or "Scheduled times · 8:52 PM" without real-time:
+/// widgets refresh when iOS allows, so the time always shows.
+private func statusText(_ board: StopWidgetBoard) -> Text {
+    Text(verbatim: board.status())
 }
 
 private var noBusesText: Text { Text(ArrivalWindow.noBuses) }
@@ -84,7 +85,7 @@ private struct SmallBoard: View {
                     .foregroundStyle(Color.secondaryText)
                 Spacer(minLength: 0)
             }
-            asOfText(board)
+            statusText(board)
                 .font(.caption2)
                 .foregroundStyle(Color.secondaryText)
                 .lineLimit(2)
@@ -152,16 +153,34 @@ private struct SmallBoard: View {
 private struct MediumBoard: View {
     let board: StopWidgetBoard
 
+    private var title: some View {
+        StopTitle(title: board.title, font: .subheadline.weight(.semibold))
+    }
+
+    private var status: some View {
+        statusText(board)
+            .font(.caption2)
+            .foregroundStyle(Color.secondaryText)
+            .lineLimit(1)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                StopTitle(title: board.title, font: .subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                asOfText(board)
-                    .font(.caption2)
-                    .foregroundStyle(Color.secondaryText)
-                    .lineLimit(1)
-                    .layoutPriority(1)
+            // The status under the stop's name when both won't fit beside
+            // each other ("Scheduled times · 8:52 PM" at large text).
+            // The name asks for only part of the width, so a long one
+            // still truncates beside a status that fits, as before, rather
+            // than stacking and costing a bus.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    title.frame(idealWidth: 120, alignment: .leading)
+                    Spacer(minLength: 8)
+                    status.layoutPriority(1)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    title
+                    status
+                }
             }
             if board.rows.isEmpty {
                 noBusesText
@@ -206,17 +225,20 @@ private struct RectangularBoard: View {
     let board: StopWidgetBoard
 
     var body: some View {
-        // At large text sizes, the headsign and then the time give way.
+        // At large text sizes, the headsign gives way, then the status's
+        // second line (a long "Scheduled times" is cut short), then the
+        // status.
         ViewThatFits(in: .vertical) {
-            lines(headsign: true, asOf: true)
-            lines(headsign: false, asOf: true)
-            lines(headsign: false, asOf: false)
+            lines(headsign: true, statusLines: 2)
+            lines(headsign: false, statusLines: 2)
+            lines(headsign: false, statusLines: 1)
+            lines(headsign: false, statusLines: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .combine)
     }
 
-    private func lines(headsign: Bool, asOf: Bool) -> some View {
+    private func lines(headsign: Bool, statusLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let first = board.nextAndAfter?.next {
                 HStack(spacing: 4) {
@@ -238,8 +260,8 @@ private struct RectangularBoard: View {
                 StopTitle(title: board.title, font: .headline)
                 if headsign { noBusesText.font(.caption) }
             }
-            if asOf {
-                asOfText(board).font(.caption2)
+            if statusLines > 0 {
+                statusText(board).font(.caption2).lineLimit(statusLines)
             }
         }
         .lineLimit(1)

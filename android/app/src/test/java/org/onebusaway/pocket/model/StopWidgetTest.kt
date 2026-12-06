@@ -87,12 +87,16 @@ class StopWidgetTest {
         val content = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
         assertTrue(content.board.isLive)
         assertEquals(formatter.time(EVENING), content.board.asOf)
+        assertEquals("As of ${formatter.time(EVENING)}", content.board.status)
         assertEquals("4 min", content.board.rows.single().minutes)
         assertEquals("obapocket://stop?id=431", content.link)
 
         service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         val scheduled = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
         assertFalse(scheduled.board.isLive)
+        // The timetable's minutes can be minutes off the app's live ones:
+        // the widget says so, as My Stops does.
+        assertEquals("Scheduled times · ${formatter.time(EVENING)}", scheduled.board.status)
     }
 
     @Test fun noBusesIsABoardWithNoRows() = runTest {
@@ -145,7 +149,7 @@ class StopWidgetTest {
             ),
             now, formatter,
         )
-        val (first, rest) = StopWidgetBoard("431", "3rd Ave & Pike St", rows, true, "8:52 PM").split()!!
+        val (first, rest) = StopWidgetBoard("431", "3rd Ave & Pike St", rows, true, "8:52 PM", "As of 8:52 PM").split()!!
         assertEquals("E Line", first.route)
         assertEquals(listOf("Y", "D Line"), rest.map { it.route })
     }

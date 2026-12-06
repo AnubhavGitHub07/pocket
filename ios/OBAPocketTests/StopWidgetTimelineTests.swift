@@ -150,8 +150,15 @@ struct StopWidgetTimelineTests {
         #expect(live.isLive)
         #expect(live.asOf == ArrivalFormatter(timeZone: seattle, locale: us).time(evening))
         #expect(live.asOf.hasPrefix("8:52"))
+        #expect(live.status(locale: us) == "As of 8:52\u{202F}PM")
+        // Without real-time the minutes are the timetable's, which can be
+        // minutes off the app's live ones: the widget says so, as My
+        // Stops does.
         service.state.withLock { $0.realtime = .unavailable(reason: .offline) }
-        #expect(try board(await timeline().entries(stopID: nil, now: now).first).isLive == false)
+        let scheduled = try board(await timeline().entries(stopID: nil, now: now).first)
+        #expect(scheduled.isLive == false)
+        #expect(scheduled.status(locale: us) == "Scheduled times · 8:52\u{202F}PM")
+        #expect(scheduled.status(locale: Locale(identifier: "es")).hasPrefix("Horas programadas"))
     }
 
     @Test func dataUnavailableWhenTheTimesFail() async {

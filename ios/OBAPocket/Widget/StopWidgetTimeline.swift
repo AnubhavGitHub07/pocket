@@ -65,6 +65,15 @@ struct StopWidgetBoard: Equatable, Sendable {
     /// when iOS allows, so it always says.
     let asOf: String
 
+    /// When the times were fetched, and whether they're live: without
+    /// real-time they're the timetable's, which can be minutes off the
+    /// app's, so it says so, as My Stops does.
+    func status(locale: Locale = .current) -> String {
+        isLive
+            ? locale.text(Words("As of \(asOf)", comment: "Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM."))
+            : locale.text(Words("Scheduled times · \(asOf)", comment: "My Stops: times are from the timetable only, as of the time shown (8:52 PM)."))
+    }
+
     /// The next bus that's coming (not canceled), and the buses after it:
     /// the small size's big bus and the lines under it. A canceled bus due
     /// before the next is left out: listed under it, it would read as
