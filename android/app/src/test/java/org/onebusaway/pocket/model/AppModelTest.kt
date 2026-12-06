@@ -154,14 +154,14 @@ class AppModelTest {
         assertTrue(app.submitFeeds())
         assertEquals(Screen.Building, app.state.value.screen)
         advanceUntilIdle()
-        assertEquals(listOf(FeedConfig("https://gtfs.example.org/feed.zip", null, null, emptyList())), service.setupConfigs)
+        assertEquals(listOf(FeedConfig("https://gtfs.example.org/feed.zip", null, emptyList())), service.setupConfigs)
     }
 
     @Test fun cancelingGoesBackWhereTheRiderCameFrom() = runTest {
         val gate = CompletableDeferred<Unit>()
         service.setupScript = { _, _ ->
             gate.await()
-            throw PocketException.Canceled("Setup was canceled.")
+            throw PocketException.Canceled()
         }
         val app = app()
         app.start()
@@ -201,11 +201,22 @@ class AppModelTest {
         assertEquals(Screen.Welcome, app.state.value.screen)
     }
 
-    @Test fun aCanceledSetupIsNotUndoneOnceANewOneStarts() = runTest {
+    @Test fun aCanceledSetupIsUndoneEvenIfAnotherHasStarted() = runTest {
+        // The first setup finishes despite its cancel; the next one, started
+        // straight away, fails. The first agency mustn't stay installed:
+        // undone before the next one runs.
         val gate = CompletableDeferred<Unit>()
+        var calls = 0
+        var resetsBeforeTheNext: Int? = null
         service.setupScript = { _, _ ->
-            gate.await()
-            FakePocketService.status()
+            calls += 1
+            if (calls == 1) {
+                gate.await()
+                FakePocketService.status()
+            } else {
+                resetsBeforeTheNext = service.resets
+                throw PocketException.Offline("dns error")
+            }
         }
         val app = app()
         app.start()
@@ -215,21 +226,21 @@ class AppModelTest {
         app.trySeattle()
         gate.complete(Unit)
         advanceUntilIdle()
-        assertEquals(0, service.resets)
-        assertEquals(SetupModel.Phase.Finished, app.state.value.setup!!.phase)
+        assertEquals(1, resetsBeforeTheNext)
+        assertEquals(1, service.resets)
     }
 
     @Test fun tryAgainAfterAFailure() = runTest {
         var fail = true
         service.setupScript = { _, _ ->
-            if (fail) throw PocketException.NotAGtfsZip("That link didn't download a GTFS schedule.")
+            if (fail) throw PocketException.NotAGtfsZip()
             FakePocketService.status()
         }
         val app = app()
         app.start()
         app.trySeattle()
         advanceUntilIdle()
-        assertEquals(SetupModel.Phase.Failed("That link didn't download a GTFS schedule."), app.state.value.setup!!.phase)
+        assertEquals(SetupModel.Phase.Failed("That link didn't download a GTFS schedule. Check that it points to the agency's GTFS .zip file."), app.state.value.setup!!.phase)
         fail = false
         app.retrySetup()
         advanceUntilIdle()
@@ -250,12 +261,22 @@ class AppModelTest {
         assertNull(app.state.value.map)
     }
 
+    @Test fun changeAgencyForgetsWhereTheMapWasLeft() = runTest {
+        service.isSetUp = true
+        val store = MemoryStore()
+        store.putStringList(MapModel.LAST_REGION_KEY, listOf("47.606", "-122.34", "0.002", "0.002"))
+        val app = app(store)
+        app.start()
+        app.changeAgency()
+        assertNull(store.getStringList(MapModel.LAST_REGION_KEY))
+    }
+
     @Test fun aFailedChangeAgencySaysWhy() = runTest {
         service.isSetUp = true
         val app = app()
         app.start()
         val failing = object : org.onebusaway.pocket.service.PocketService by service {
-            override suspend fun reset() = throw PocketException.Storage("Couldn't save to this device: disk full.")
+            override suspend fun reset() = throw PocketException.Storage("disk full")
         }
         val stuck = AppModel(failing, saved, XmlStrings, RiderFormats.US, modelScope(), now = { eveningInstant })
         stuck.start()
@@ -264,9 +285,54 @@ class AppModelTest {
         assertEquals(Screen.Map, stuck.state.value.screen)
     }
 
+    @Test fun aFailedChangeAgencyRedrawsTheWidgetAndStaysWhileSetUp() = runTest {
+        service.isSetUp = true
+        saved.toggle("431")
+        var changes = 0
+        val failing = object : org.onebusaway.pocket.service.PocketService by service {
+            override suspend fun reset() = throw PocketException.Storage("disk full")
+        }
+        val app = AppModel(
+            failing, saved, XmlStrings, RiderFormats.US, modelScope(),
+            now = { eveningInstant }, onScheduleChanged = { changes += 1 },
+        )
+        app.start()
+        val before = changes
+        app.changeAgency()
+        assertEquals(Screen.Map, app.state.value.screen)
+        assertEquals(listOf("431"), saved.ids.value)
+        assertEquals(before + 1, changes)
+    }
+
+    @Test fun aChangeAgencyThatFailsPartwayStillStartsOver() = runTest {
+        // Some files gone, so not set up any more: the map can't work, so
+        // finish starting over rather than stay on it.
+        service.isSetUp = true
+        saved.toggle("431")
+        val failing = object : org.onebusaway.pocket.service.PocketService by service {
+            override suspend fun reset() {
+                service.isSetUp = false
+                throw PocketException.Storage("couldn't delete")
+            }
+        }
+        var changes = 0
+        val app = AppModel(
+            failing, saved, XmlStrings, RiderFormats.US, modelScope(),
+            now = { eveningInstant }, onScheduleChanged = { changes += 1 },
+        )
+        app.start()
+        val before = changes
+        app.changeAgency()
+        assertTrue(changes > before)
+        assertEquals(Screen.Welcome, app.state.value.screen)
+        assertNull(app.state.value.map)
+        assertTrue(saved.ids.value.isEmpty())
+        assertNull(app.state.value.problem)
+    }
+
     @Test fun wantMoreKnowsWhenTheAgencyIsSeattle() = runTest {
         service.isSetUp = true
-        service.feedStatus = service.feedStatus.copy(config = FeedConfig("https://gtfs.example.org/feed.zip", null, null, emptyList()))
+        service.feedStatus = service.feedStatus.copy(config = FeedConfig("https://gtfs.example.org/feed.zip", null, emptyList()))
         val app = app()
         app.start()
         assertFalse(app.isSeattle)

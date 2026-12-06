@@ -209,7 +209,7 @@ class SetupModel(
                 StepKind.Realtime,
                 when (val status = progress.status) {
                     RealtimeStatus.Available -> StepState.Done(strings.get(R.string.setup_realtime_available))
-                    is RealtimeStatus.Unavailable -> StepState.Unavailable(status.message)
+                    is RealtimeStatus.Unavailable -> StepState.Unavailable(realtimeProblem(status.reason))
                     RealtimeStatus.NotConfigured -> StepState.Skipped(strings.get(R.string.setup_realtime_none))
                 },
             )

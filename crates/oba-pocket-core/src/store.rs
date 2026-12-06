@@ -73,27 +73,6 @@ pub fn save_index(
     store.commit()
 }
 
-/// Installs an already-encoded index (say, one built on a desktop and shipped
-/// in firmware) into `store`, unless the store already holds a valid copy
-/// with the same header. Returns whether it wrote. `bytes` are checked first,
-/// so a corrupt image never replaces a good copy; a corrupt live copy is
-/// replaced.
-pub fn install_index(store: &mut impl IndexStore, bytes: &[u8]) -> Result<bool, Error> {
-    let header = read_header(bytes)?;
-    // A live copy that can't even be opened is no better than a corrupt one.
-    let current = store
-        .open()
-        .ok()
-        .flatten()
-        .and_then(|live| read_header(live).ok());
-    if current == Some(header) {
-        return Ok(false);
-    }
-    store.write_temp(bytes)?;
-    store.commit()?;
-    Ok(true)
-}
-
 /// Loads the live index from `store`, or `None` if nothing has been saved.
 pub fn load_index(store: &mut impl IndexStore) -> Result<Option<(Index, IndexHeader)>, Error> {
     load_index_if(store, |_| true)
@@ -101,7 +80,9 @@ pub fn load_index(store: &mut impl IndexStore) -> Result<Option<(Index, IndexHea
 
 /// Like [`load_index`], but decodes the index only if `wanted` accepts its
 /// header (say, its feed hash is current), returning `None` otherwise. A
-/// stale index costs only its header check, not a full decode.
+/// stale index is still checked, not decoded: damage to its header can make
+/// a corrupt index look stale, and that's an error, so the platform can say
+/// so before it rebuilds.
 pub fn load_index_if(
     store: &mut impl IndexStore,
     wanted: impl FnOnce(&IndexHeader) -> bool,
@@ -109,14 +90,73 @@ pub fn load_index_if(
     let Some(live) = store.open()? else {
         return Ok(None);
     };
-    let r = Reader::open(live)?;
-    if !wanted(&r.header) {
+    // Check the checksum (which covers the header, the payload length and
+    // every count) first: before `wanted` judges the header, and before
+    // decoding, so a corrupt count can't size a huge allocation. Then
+    // decode from a second read.
+    let header = Reader::open(live)?.verify()?;
+    if !wanted(&header) {
         return Ok(None);
     }
-    // Check the checksum (which covers the payload length and every count)
-    // before decoding, so a corrupt count can't size a huge allocation; then
-    // decode from a second read.
-    let header = r.verify()?;
+    decode_verified(store, header).map(Some)
+}
+
+/// What [`install_and_load`] loaded.
+#[derive(Debug)]
+pub struct Loaded {
+    pub index: Index,
+    pub header: IndexHeader,
+    /// Whether `bytes` were written to the store first.
+    pub installed: bool,
+}
+
+/// Installs an already-encoded index (say, one built on a desktop and shipped
+/// in firmware) into `store`, unless the store already holds a valid copy
+/// with the same header, then loads the live copy.
+///
+/// The live copy is read twice: the check that decides whether to install
+/// is also the checksum check that must come before decoding. After an
+/// install, what was written is checked before it's decoded.
+///
+/// An error if `bytes` are corrupt (they never replace a good copy), if
+/// they can't be written, or if the live copy can't be loaded. A corrupt
+/// live copy is replaced.
+pub fn install_and_load(store: &mut impl IndexStore, bytes: &[u8]) -> Result<Loaded, Error> {
+    let header = read_header(bytes)?;
+    // A live copy that can't even be opened is no better than a corrupt one,
+    // and one with another header is replaced without reading further.
+    let current = store
+        .open()
+        .ok()
+        .flatten()
+        .and_then(|live| Reader::open(live).ok())
+        .filter(|r| r.header == header)
+        .and_then(|r| r.verify().ok());
+    let installed = current != Some(header);
+    if installed {
+        store.write_temp(bytes)?;
+        store.commit()?;
+        let live = store
+            .open()?
+            .ok_or(corrupt("index vanished after installing"))?;
+        if read_header(live)? != header {
+            return Err(corrupt("index changed while installing"));
+        }
+    }
+    let (index, header) = decode_verified(store, header)?;
+    Ok(Loaded {
+        index,
+        header,
+        installed,
+    })
+}
+
+/// Decodes the live copy, whose checksum was just checked and found to
+/// belong to `header`.
+fn decode_verified(
+    store: &mut impl IndexStore,
+    header: IndexHeader,
+) -> Result<(Index, IndexHeader), Error> {
     let live = store
         .open()?
         .ok_or(corrupt("index vanished while loading"))?;
@@ -124,7 +164,7 @@ pub fn load_index_if(
     if r.header != header {
         return Err(corrupt("index changed while loading"));
     }
-    r.decode().map(Some)
+    r.decode()
 }
 
 /// Bytes of the header before the checksum.
@@ -754,43 +794,6 @@ mod tests {
     }
 
     #[test]
-    fn installs_prebuilt_bytes_only_when_the_store_lacks_them() {
-        let bytes = index().to_bytes(HEADER);
-        let mut store = MemStore::default();
-        assert!(install_index(&mut store, &bytes).unwrap());
-        assert_eq!(store.live.as_deref(), Some(&bytes[..]));
-
-        // Already installed: nothing is written.
-        store.fail_writes = true;
-        assert!(!install_index(&mut store, &bytes).unwrap());
-
-        // A newer build replaces it.
-        store.fail_writes = false;
-        let newer = index().to_bytes(IndexHeader {
-            built_at: HEADER.built_at + 1,
-            ..HEADER
-        });
-        assert!(install_index(&mut store, &newer).unwrap());
-        assert_eq!(store.live.as_deref(), Some(&newer[..]));
-    }
-
-    #[test]
-    fn install_replaces_a_corrupt_copy_and_refuses_corrupt_bytes() {
-        let bytes = index().to_bytes(HEADER);
-        let mut store = MemStore {
-            live: Some(b"OBAX torn write".to_vec()),
-            ..Default::default()
-        };
-        assert!(install_index(&mut store, &bytes).unwrap());
-        assert_eq!(store.live.as_deref(), Some(&bytes[..]));
-
-        let mut bad = bytes.clone();
-        *bad.last_mut().unwrap() ^= 1;
-        assert!(install_index(&mut store, &bad).is_err());
-        assert_eq!(store.live.as_deref(), Some(&bytes[..]));
-    }
-
-    #[test]
     fn decodes_from_a_source_that_trickles() {
         let ix = index();
         let bytes = ix.to_bytes(HEADER);
@@ -802,21 +805,107 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_index_costs_only_its_header() {
+    fn a_stale_index_is_checked_but_not_decoded() {
         let mut store = MemStore::default();
         save_index(&mut store, &index(), HEADER).unwrap();
         assert_eq!(load_index_if(&mut store, |_| false).unwrap(), None);
-        assert_eq!(store.read.get(), HEADER_LEN);
+        // One read for the checksum, none to decode.
+        assert_eq!(store.read.get(), store.live.as_ref().unwrap().len());
     }
 
     #[test]
-    fn install_writes_when_the_live_copy_cannot_be_opened() {
+    fn a_damaged_feed_hash_is_corrupt_not_stale() {
+        // Damage in the hash makes the header look out of date; the
+        // checksum shows it's corrupt, so the platform can say so.
+        let mut bytes = index().to_bytes(HEADER);
+        bytes[8] ^= 0xff;
+        let mut store = MemStore {
+            live: Some(bytes),
+            ..Default::default()
+        };
+        assert!(matches!(
+            load_index_if(&mut store, |h| h.feed_hash == HEADER.feed_hash),
+            Err(Error::InvalidIndex(_))
+        ));
+    }
+
+    #[test]
+    fn install_and_load_reads_a_current_copy_twice_not_three_times() {
         let bytes = index().to_bytes(HEADER);
+        let mut store = MemStore {
+            live: Some(bytes.clone()),
+            // Already installed: nothing is written.
+            fail_writes: true,
+            ..Default::default()
+        };
+        let loaded = install_and_load(&mut store, &bytes).unwrap();
+        assert_eq!(
+            (loaded.index, loaded.header, loaded.installed),
+            (index(), HEADER, false)
+        );
+        // Once to check it, once to decode it; installing and then loading
+        // separately read it three times.
+        assert_eq!(store.read.get(), 2 * bytes.len());
+    }
+
+    #[test]
+    fn install_and_load_replaces_a_missing_corrupt_or_different_copy() {
+        let bytes = index().to_bytes(HEADER);
+        let newer = index().to_bytes(IndexHeader {
+            built_at: HEADER.built_at + 1,
+            ..HEADER
+        });
+        for live in [None, Some(b"OBAX torn write".to_vec()), Some(newer)] {
+            let mut store = MemStore {
+                live,
+                ..Default::default()
+            };
+            let loaded = install_and_load(&mut store, &bytes).unwrap();
+            assert_eq!(
+                (loaded.index, loaded.header, loaded.installed),
+                (index(), HEADER, true)
+            );
+            assert_eq!(store.live.as_deref(), Some(&bytes[..]));
+        }
+
+        // A copy with another header costs only that header before it's
+        // replaced, then a check of what was written and the decode.
+        let mut store = MemStore {
+            live: Some(index().to_bytes(IndexHeader {
+                built_at: HEADER.built_at + 1,
+                ..HEADER
+            })),
+            ..Default::default()
+        };
+        assert!(install_and_load(&mut store, &bytes).unwrap().installed);
+        assert_eq!(store.read.get(), HEADER_LEN + 2 * bytes.len());
+    }
+
+    #[test]
+    fn install_and_load_never_writes_corrupt_bytes_and_reports_failures() {
+        let bytes = index().to_bytes(HEADER);
+        let mut bad = bytes.clone();
+        *bad.last_mut().unwrap() ^= 1;
+        let mut store = MemStore {
+            live: Some(bytes.clone()),
+            ..Default::default()
+        };
+        assert!(install_and_load(&mut store, &bad).is_err());
+        assert_eq!(store.live.as_deref(), Some(&bytes[..]));
+
+        let mut store = MemStore {
+            fail_writes: true,
+            ..Default::default()
+        };
+        assert!(install_and_load(&mut store, &bytes).is_err());
+
+        // A live copy that can't be opened is replaced, though it then can't
+        // be loaded either.
         let mut store = MemStore {
             fail_open: true,
             ..Default::default()
         };
-        assert!(install_index(&mut store, &bytes).unwrap());
+        assert!(install_and_load(&mut store, &bytes).is_err());
         assert_eq!(store.live.as_deref(), Some(&bytes[..]));
     }
 }

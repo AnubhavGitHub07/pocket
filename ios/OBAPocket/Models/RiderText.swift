@@ -27,6 +27,32 @@ extension Locale {
     }
 }
 
+/// Something for VoiceOver to say. Each has its own id, so the same words
+/// said again (a second failure) are said again.
+struct Announcement: Equatable, Sendable {
+    enum Priority: Sendable {
+        /// Waits for whatever VoiceOver is saying: what a refresh found.
+        case low
+        case normal
+        /// Not cut off by what's said next: how setup ended, or a failure
+        /// VoiceOver's move to a new focus would otherwise talk over.
+        case high
+    }
+
+    let id: Int
+    let text: String
+    let priority: Priority
+
+    @MainActor init(_ text: String, priority: Priority = .normal) {
+        Self.lastID += 1
+        id = Self.lastID
+        self.text = text
+        self.priority = priority
+    }
+
+    @MainActor private static var lastID = 0
+}
+
 /// What to tell a rider when something fails.
 func riderMessage(for error: any Error, locale: Locale = .current) -> String {
     guard let error = error as? PocketError else {
@@ -35,9 +61,9 @@ func riderMessage(for error: any Error, locale: Locale = .current) -> String {
     return error.problem.text(locale: locale)
 }
 
-/// A real-time feed's `unavailable` reason, in the rider's language.
-func realtimeProblem(_ message: String, locale: Locale = .current) -> String {
-    RiderProblem(message: message).text(locale: locale)
+/// Why real-time is unavailable, in the rider's language.
+func realtimeProblem(_ reason: RealtimeProblem, locale: Locale = .current) -> String {
+    reason.problem.text(locale: locale)
 }
 
 extension RiderProblem {
@@ -48,13 +74,11 @@ extension RiderProblem {
             locale.text("OneBusAway Pocket isn’t set up yet. Choose your transit agency to start.")
         case .offline:
             locale.text("Couldn’t connect. Check your internet connection and try again.")
-        case let .serverError(status?):
+        case let .serverError(status):
             locale.text(Words(
                 "The server answered with an error (HTTP \(String(status))). Check the link and try again.",
                 comment: "A feed download failed. The variable is the HTTP status code, such as 404."
             ))
-        case .serverError(nil):
-            locale.text("The server answered with an error. Check the link and try again.")
         case let .invalidURL(url):
             locale.text(Words(
                 "“\(url)” isn’t a web address. Links start with https://.",
@@ -86,8 +110,6 @@ extension RiderProblem {
             ))
         case .realtimeUnreadable:
             locale.text("The real-time feed couldn’t be read.")
-        case let .other(message):
-            message
         }
     }
 }

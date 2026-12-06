@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS ແບບຄົງທີ່ (.zip)</string>
     <string name="feeds_realtime_header">ເວລາຈິງ (ແນະນຳ)</string>
     <string name="feeds_trip_updates">ອັບເດດການເດີນທາງ (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">ຕຳແໜ່ງລົດ (Vehicle Positions, ບໍ່ບັງຄັບ)</string>
     <string name="feeds_realtime_footer">ຖ້າບໍ່ມີເວລາຈິງ, OBA Pocket ຈະສະແດງແຕ່ເວລາຕາມກຳນົດເທົ່ານັ້ນ.</string>
     <string name="feeds_key_header">ກະແຈ API (ບໍ່ບັງຄັບ)</string>
     <string name="feeds_key_name">ຊື່ກະແຈ</string>
@@ -69,6 +68,8 @@
     <string name="show_my_location">ສະແດງທີ່ຕັ້ງຂອງຂ້ອຍ</string>
     <string name="location_off_title">ທີ່ຕັ້ງຖືກປິດສຳລັບ OBA Pocket</string>
     <string name="location_off_message">ເພື່ອເບິ່ງປ້າຍໃກ້ທ່ານ, ກະລຸນາອະນຸຍາດທີ່ຕັ້ງໃນການຕັ້ງຄ່າ.</string>
+    <string name="location_failed_title">ບໍ່ສາມາດຊອກຫາບ່ອນທີ່ທ່ານຢູ່ໄດ້</string>
+    <string name="location_failed_message">ຊອກຫາປ້າຍໂດຍການເລື່ອນແຜນທີ່ ຫຼື ຄົ້ນຫາແທນ.</string>
     <string name="open_settings">ເປີດການຕັ້ງຄ່າ</string>
     <string name="not_now">ບໍ່ແມ່ນຕອນນີ້</string>
     <string name="stop_pin_action">ສະແດງລົດເມຖັດໄປຂອງປ້າຍນີ້</string>
@@ -81,6 +82,8 @@
     <string name="my_stops">ປ້າຍຂອງຂ້ອຍ</string>
     <string name="my_stops_none_saved">ຍັງບໍ່ໄດ້ບັນທຶກ</string>
     <string name="my_stops_failed">ບໍ່ສາມາດໂຫລດເວລາໄດ້</string>
+    <string name="my_stops_gone">ບໍ່ມີໃນຕາຕະລາງເວລາຂອງອົງການນີ້ອີກແລ້ວ</string>
+    <string name="remove_gone_stop">ລຶບອອກຈາກປ້າຍຂອງຂ້ອຍ</string>
     <string name="my_stops_live">ເວລາຈິງ · %1$s</string>
     <string name="my_stops_scheduled">ເວລາຕາມກຳນົດ · %1$s</string>
     <string name="my_stops_expand">ສະແດງປ້າຍຂອງຂ້ອຍເພີ່ມເຕີມ</string>

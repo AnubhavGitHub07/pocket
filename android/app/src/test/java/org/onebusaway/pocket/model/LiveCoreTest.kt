@@ -50,7 +50,7 @@ class LiveCoreTest {
         val service = LivePocketService(Pocket.withDirectories(File(dir, "work").path, File(dir, "shared").path))
         assertTrue(!service.isSetUp())
         val reports = mutableListOf<SetupProgress>()
-        val config = FeedConfig("file://${fixtureZip().absolutePath}", null, null, emptyList())
+        val config = FeedConfig("file://${fixtureZip().absolutePath}", null, emptyList())
         val status = service.setup(config) { synchronized(reports) { reports += it } }
         assertEquals("Metro Transit", status.agencyName)
         assertTrue(service.isSetUp())

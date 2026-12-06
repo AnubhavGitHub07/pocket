@@ -37,7 +37,8 @@ struct Cli {
     /// Re-download the static GTFS zip even if the cached copy is fresh.
     #[arg(long)]
     refresh: bool,
-    /// Keep running, refreshing real-time data every N seconds.
+    /// Keep running, refreshing real-time data every N seconds (the board
+    /// only, not with a subcommand).
     #[arg(long, value_name = "SECONDS", num_args = 0..=1, default_missing_value = "30")]
     watch: Option<u64>,
     /// Pretend it is this unix time (for testing and comparisons).
@@ -121,6 +122,9 @@ fn main() {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    if cli.watch.is_some() && cli.command.is_some() {
+        anyhow::bail!("--watch only refreshes the board: leave out the subcommand, or --watch");
+    }
     let config = Config::load(&cli.config)?;
     let cache_dir = match &cli.cache_dir {
         Some(dir) => dir.clone(),
@@ -160,7 +164,7 @@ fn run(cli: Cli) -> Result<()> {
     }
 
     if let Some(Command::ExportIndex { path }) = &cli.command {
-        let mut store = index_cache::FileStore::new(path.clone());
+        let mut store = oba_pocket_core::file::FileStore::new(path.clone());
         oba_pocket_core::save_index(&mut store, &schedule.index, schedule.header())
             .with_context(|| format!("couldn't write {}", path.display()))?;
         eprintln!(
@@ -344,7 +348,7 @@ fn fetch_realtime(config: &Config, index: &Index) -> Realtime {
         // A feed that fails partway (a dropped connection, a corrupt entity)
         // contributes nothing; the core rolls it back.
         let result = fetch::open(src, &config.feeds.headers).and_then(|body| {
-            rt.decode_feed_for(gtfs_zip::ReadSource(body), index)
+            rt.decode_feed_for(oba_pocket_core::file::ReadSource(body), index)
                 .with_context(|| format!("decoding {src}"))
         });
         if let Err(e) = result {

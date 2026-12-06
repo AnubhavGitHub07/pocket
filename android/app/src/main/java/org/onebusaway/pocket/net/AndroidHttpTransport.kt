@@ -9,6 +9,7 @@ import org.onebusaway.pocket.core.HttpRequest
 import org.onebusaway.pocket.core.HttpResponse
 import org.onebusaway.pocket.core.HttpTransport
 import org.onebusaway.pocket.core.TransportException
+import org.onebusaway.pocket.core.redirectKeepsHeaders
 
 /**
  * Fetches feeds for the Rust core with Android's own HTTP stack, whose TLS
@@ -22,11 +23,12 @@ class AndroidHttpTransport : HttpTransport {
         // Real-time: a rider is waiting, so give up after about 20 seconds
         // in all (as the core's own HTTP does), not 20 seconds per read.
         val deadline = if (request.realtime) System.nanoTime() + REALTIME_TIMEOUT_MS * 1_000_000L else null
-        var url = try {
+        val start = try {
             URL(request.url)
         } catch (e: Exception) {
             throw TransportException.Offline(e.toString())
         }
+        var url = start
         var redirects = 0
         while (true) {
             val connection = try {
@@ -43,12 +45,22 @@ class AndroidHttpTransport : HttpTransport {
                 // limit, but a read that stalls this long fails.
                 connection.readTimeout = if (request.realtime) REALTIME_TIMEOUT_MS else STALL_TIMEOUT_MS
                 connection.setRequestProperty("User-Agent", "oba-pocket-android/${BuildConfig.VERSION_NAME}")
-                for (header in request.headers) {
+                // API keys go only to the feed's own server, not to a host
+                // a redirect names.
+                if (sendsHeaders(start, url)) {
+                    for (header in request.headers) {
+                        connection.setRequestProperty(header.name, header.value)
+                    }
+                }
+                // If-None-Match and the like: nothing secret, so every hop.
+                for (header in request.conditionalHeaders) {
                     connection.setRequestProperty(header.name, header.value)
                 }
                 val status = connection.responseCode
                 if (status in REDIRECT_STATUSES && redirects < MAX_REDIRECTS) {
-                    val next = connection.getHeaderField("Location")?.let { URL(url, it) }
+                    // A Location that won't parse is the server's fault: its
+                    // status is returned, not a connection failure.
+                    val next = connection.getHeaderField("Location")?.let { runCatching { URL(url, it) }.getOrNull() }
                     // Up to https:// or along the same scheme; never down
                     // to http://, which would send the API key in the clear.
                     val allowed = next != null &&
@@ -91,6 +103,9 @@ class AndroidHttpTransport : HttpTransport {
 
         override fun contentLength(): ULong? = length
 
+        // The core asks only of a 2xx response, whose connection is still open.
+        override fun header(name: String): String? = connection.getHeaderField(name)
+
         override fun read(maxBytes: UInt): ByteArray {
             val input = stream ?: return ByteArray(0)
             val buffer = ByteArray(maxBytes.toInt())
@@ -126,3 +141,10 @@ class AndroidHttpTransport : HttpTransport {
         }
     }
 }
+
+/**
+ * Whether a request to [at], reached by redirects from [start], gets the
+ * feed's custom headers: the core's rule, so the platforms agree.
+ */
+internal fun sendsHeaders(start: URL, at: URL): Boolean =
+    start.toString().let { it == at.toString() || redirectKeepsHeaders(it, at.toString()) }

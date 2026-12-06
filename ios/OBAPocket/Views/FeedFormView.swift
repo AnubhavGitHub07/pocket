@@ -32,9 +32,6 @@ struct FeedFormView: View {
                     LinkField(Text("Trip Updates", comment: "Feed form field: the GTFS-realtime trip updates link."),
                               text: $app.feedForm.tripUpdatesURL, prompt: "https://…/tripupdates.pb", error: errors[.tripUpdatesURL]) { advance(from: .tripUpdatesURL) }
                         .focused($focus, equals: .tripUpdatesURL)
-                    LinkField(Text("Vehicle Positions (optional)", comment: "Feed form field: the GTFS-realtime vehicle positions link."),
-                              text: $app.feedForm.vehiclePositionsURL, prompt: "https://…/vehiclepositions.pb", error: errors[.vehiclePositionsURL]) { advance(from: .vehiclePositionsURL) }
-                        .focused($focus, equals: .vehiclePositionsURL)
                 } header: {
                     Text("Real-time (recommended)", comment: "Feed form section header.")
                         .foregroundStyle(Color.secondaryText)
@@ -81,6 +78,7 @@ struct FeedFormView: View {
                         Text("Cancel", comment: "Button: leave the feed form.")
                         .foregroundStyle(Color.primary)
                     }
+                    .accessibilityIdentifier("feeds-cancel")
                 }
             }
         }
@@ -104,9 +102,7 @@ struct FeedFormView: View {
         focus = first
         // High priority: VoiceOver reading the newly focused field would
         // otherwise cut the problem off.
-        var spoken = AttributedString(message)
-        spoken.accessibilitySpeechAnnouncementPriority = .high
-        AccessibilityNotification.Announcement(spoken).post()
+        Announcement(message, priority: .high).post()
     }
 }
 

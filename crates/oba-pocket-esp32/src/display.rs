@@ -16,6 +16,12 @@ pub trait Display {
     /// Wi-Fi"). A display too slow to bother can ignore it.
     fn status(&mut self, text: &str);
 
+    /// Says setup failed for good ("Clock failed"): the board shows no
+    /// arrivals after this. By default, the same as a status.
+    fn failed(&mut self, text: &str) {
+        self.status(text);
+    }
+
     /// Builds what to show from a poll's arrivals for `index`'s stops, as
     /// [`arrivals::for_stops`](oba_pocket_core::arrivals::for_stops) returns
     /// them at `now`.

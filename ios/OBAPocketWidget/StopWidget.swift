@@ -1,4 +1,5 @@
 import AppIntents
+import OBAPocketCore
 import SwiftUI
 import WidgetKit
 
@@ -50,7 +51,7 @@ struct StopWidgetProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: ChooseStopIntent, in context: Context) async -> Timeline<StopWidgetEntry> {
         let entries = await entries(for: configuration)
-        let next = StopWidgetTimeline.refresh(after: entries, hasSavedLinks: WidgetData.hasSavedLinks)
+        let next = StopWidgetTimeline.refresh(after: entries)
         return Timeline(entries: entries, policy: .after(next))
     }
 
@@ -65,13 +66,6 @@ enum WidgetData {
     /// app may have updated or reset it).
     static func service() -> (any PocketService)? {
         StorageLocation.sharedPocketDirectory.flatMap { try? LivePocketService(readingFrom: $0) }
-    }
-
-    /// The app saved its links (it's set up), whether or not they can be
-    /// read yet: a file's existence shows even while it's protected.
-    static var hasSavedLinks: Bool {
-        guard let dir = StorageLocation.sharedPocketDirectory else { return false }
-        return FileManager.default.fileExists(atPath: dir.appending(path: "state.json").path(percentEncoded: false))
     }
 
     static var savedStopIDs: [String] {
@@ -113,22 +107,33 @@ struct SavedStopEntity: AppEntity {
 }
 
 struct SavedStopQuery: EntityQuery {
+    /// A widget's chosen stop. One no longer in the schedule stays while
+    /// it's saved, so the widget keeps it and says it's gone (rather than
+    /// quietly showing another stop); once unsaved, it goes, as the widget
+    /// then shows the first saved stop.
     func entities(for identifiers: [SavedStopEntity.ID]) async throws -> [SavedStopEntity] {
-        await Self.lookUp(identifiers)
+        await Self.lookUp(identifiers, keepingGone: Set(WidgetData.savedStopIDs))
     }
 
-    /// My Stops, in order.
+    /// My Stops, in order, but for stops no longer in the schedule (nothing
+    /// to show).
     func suggestedEntities() async throws -> [SavedStopEntity] {
-        await Self.lookUp(WidgetData.savedStopIDs)
+        await Self.lookUp(WidgetData.savedStopIDs, keepingGone: [])
     }
 
-    /// The stops among `ids` still in the schedule, named as in the app.
-    private static func lookUp(_ ids: [String]) async -> [SavedStopEntity] {
+    /// The stops `ids`, named as in the app. One no longer in the schedule
+    /// is left out unless it's in `keep`, then named by its number.
+    private static func lookUp(_ ids: [String], keepingGone keep: Set<String>) async -> [SavedStopEntity] {
         guard let service = WidgetData.service() else { return [] }
         var found: [SavedStopEntity] = []
         for id in ids {
-            if let stop = try? await service.stop(id: id) {
+            let looked: StopSummary?
+            do { looked = try await service.stop(id: id) } catch { continue }
+            if let stop = looked {
                 found.append(SavedStopEntity(id: id, name: stop.name, meta: stopMeta(stop)))
+            } else if keep.contains(id) {
+                let gone = StopWidgetContent.gone(stopID: id)
+                found.append(SavedStopEntity(id: id, name: stopNumber(id), meta: gone.message()))
             }
         }
         return found

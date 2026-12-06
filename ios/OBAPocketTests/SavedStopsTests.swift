@@ -41,10 +41,13 @@ struct SavedStopsTests {
         var changes = 0
         let saved = SavedStops(defaults: defaults) { changes += 1 }
         saved.toggle("431")
+        // Even added last, it may be a widget's chosen stop saved again.
         saved.toggle("575")
         saved.toggle("431")
         #expect(changes == 3)
         saved.removeAll()
+        #expect(changes == 4)
+        saved.removeAll() // Nothing to forget.
         #expect(changes == 4)
         #expect(SavedStops.ids(in: defaults).isEmpty)
     }

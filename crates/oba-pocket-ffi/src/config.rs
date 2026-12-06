@@ -5,6 +5,20 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::PocketError;
+use crate::net::Validators;
+use crate::secret::SecretStore;
+
+/// The secret store's name for the headers' values: a [`SavedValues`], in
+/// JSON.
+const HEADER_VALUES: &str = "feed-headers";
+
+/// What the store keeps as [`HEADER_VALUES`]: the values, and the links
+/// they belong to.
+#[derive(Serialize, Deserialize)]
+struct SavedValues {
+    owner: String,
+    values: Vec<String>,
+}
 
 /// An extra HTTP header sent with every feed request, such as an API key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -21,9 +35,6 @@ pub struct FeedConfig {
     pub static_url: String,
     /// GTFS-Realtime Trip Updates, for predicted times.
     pub trip_updates_url: Option<String>,
-    /// GTFS-Realtime Vehicle Positions. Saved for later use; arrivals use
-    /// Trip Updates only.
-    pub vehicle_positions_url: Option<String>,
     /// Sent with every request to the feeds above.
     pub headers: Vec<Header>,
 }
@@ -36,9 +47,6 @@ pub fn seattle_preset() -> FeedConfig {
         trip_updates_url: Some(
             "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb".into(),
         ),
-        vehicle_positions_url: Some(
-            "https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb".into(),
-        ),
         headers: Vec::new(),
     }
 }
@@ -50,9 +58,32 @@ pub enum RealtimeStatus {
     NotConfigured,
     /// Trip Updates downloaded and decoded.
     Available,
-    /// Trip Updates failed; times fall back to the schedule. `message` is
-    /// for riders.
-    Unavailable { message: String },
+    /// Trip Updates failed; times fall back to the schedule.
+    Unavailable {
+        /// Missing from a check saved before reasons were data (it was a
+        /// sentence then): read as the most general one.
+        #[serde(default)]
+        reason: RealtimeProblem,
+    },
+}
+
+/// Why Trip Updates are unavailable, for the apps to tell riders in their
+/// language (or in English, with [`realtime_problem_message`]).
+///
+/// [`realtime_problem_message`]: crate::error::realtime_problem_message
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
+pub enum RealtimeProblem {
+    /// The feed downloaded but is too big or isn't GTFS-realtime.
+    #[default]
+    Unreadable,
+    /// The phone couldn't reach the server.
+    Offline,
+    /// The server answered with an error status.
+    ServerError { status: u16 },
+    /// The Trip Updates link isn't a web address.
+    InvalidUrl { url: String },
+    /// A custom header can't be sent.
+    InvalidHeader { name: String },
 }
 
 /// The most recent real-time fetch.
@@ -75,9 +106,52 @@ pub struct State {
     /// links could be saved) isn't paired with the previous agency's links.
     #[serde(default)]
     pub source_hash: Option<String>,
+    /// The headers' values are in the app's [`SecretStore`], and blank here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret_headers: bool,
+    /// What the server said identifies the schedule downloaded from
+    /// `config.static_url`, so Update Now can ask whether it changed.
+    #[serde(default, skip_serializing_if = "Validators::is_empty")]
+    pub schedule_validators: Validators,
+    /// The schedule's database, a file in the same directory. Each setup
+    /// imports to a new one and switches to it by saving these links, so
+    /// the previous schedule stays usable until they're saved. Links saved
+    /// before that have none: their schedule is [`LEGACY_DB_FILE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db_file: Option<String>,
+}
+
+/// Why there are no saved links to use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoState {
+    /// None saved: never set up, or started over.
+    Missing,
+    /// Saved, but they (or their keys) can't be read yet.
+    Unreadable,
+    /// Saved, but not usable (unparseable, or their keys are for other
+    /// links): set up again.
+    Mismatched,
+}
+
+/// The schedule database's name before each setup got its own.
+pub const LEGACY_DB_FILE: &str = "feed.sqlite";
+
+/// Whether `name` is a schedule database's: `feed.sqlite`, or
+/// `feed-<something>.sqlite` with no path in it.
+pub fn is_db_file(name: &str) -> bool {
+    name == LEGACY_DB_FILE
+        || name
+            .strip_prefix("feed-")
+            .and_then(|rest| rest.strip_suffix(".sqlite"))
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 impl State {
+    /// The schedule database's name, if it's a valid one.
+    pub fn db_file(&self) -> Option<&str> {
+        Some(self.db_file.as_deref().unwrap_or(LEGACY_DB_FILE)).filter(|n| is_db_file(n))
+    }
+
     pub fn path(dir: &Path) -> PathBuf {
         dir.join("state.json")
     }
@@ -87,39 +161,160 @@ impl State {
         dir.join("state.json.tmp")
     }
 
-    /// The saved state, or `None` if there is none (or it's unreadable,
-    /// which means setting up again).
-    pub fn load(dir: &Path) -> Option<State> {
-        let text = std::fs::read(Self::path(dir)).ok()?;
-        serde_json::from_slice(&text).ok()
+    /// The saved state, with its headers' values from `secrets`, or `None`
+    /// if there is none or it can't be read ([`read`](Self::read) says why).
+    pub fn load(dir: &Path, secrets: Option<&dyn SecretStore>) -> Option<State> {
+        Self::parse(&std::fs::read(Self::path(dir)).ok()?, secrets).ok()
     }
 
-    /// Saves atomically: a crash mid-write leaves the previous state.
-    pub fn save(&self, dir: &Path) -> Result<(), PocketError> {
+    /// The saved links' file as it is, or why there isn't one to read.
+    pub fn read(dir: &Path) -> Result<Vec<u8>, NoState> {
+        std::fs::read(Self::path(dir)).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => NoState::Missing,
+            // Protected until the phone is first unlocked, say.
+            _ => NoState::Unreadable,
+        })
+    }
+
+    /// The state in `text` (`state.json`'s bytes), with its headers'
+    /// values from `secrets`.
+    pub fn parse(text: &[u8], secrets: Option<&dyn SecretStore>) -> Result<State, NoState> {
+        let mut state: State = serde_json::from_slice(text).map_err(|_| NoState::Mismatched)?;
+        if state.secret_headers {
+            // A locked phone's Keychain can't be read: try again later. With
+            // no store at all, the keys never can be.
+            let saved = secrets
+                .ok_or(NoState::Mismatched)?
+                .get(HEADER_VALUES.into())
+                .map_err(|_| NoState::Unreadable)?
+                .ok_or(NoState::Mismatched)?;
+            let saved: SavedValues =
+                serde_json::from_str(&saved).map_err(|_| NoState::Mismatched)?;
+            // Values saved for other links (a crash, or a widget reading,
+            // between a save's two writes) aren't these links' keys.
+            if Some(saved.owner) != state.owner()
+                || saved.values.len() != state.config.headers.len()
+            {
+                return Err(NoState::Mismatched);
+            }
+            let values = saved.values;
+            for (header, value) in state.config.headers.iter_mut().zip(values) {
+                header.value = value;
+            }
+        }
+        Ok(state)
+    }
+
+    /// Removes the headers' values from `secrets`, as starting over does.
+    pub fn forget_secrets(secrets: &dyn SecretStore) -> Result<(), PocketError> {
+        Ok(secrets.remove(HEADER_VALUES.into())?)
+    }
+
+    /// Which saved links the store's values belong to: the feed links the
+    /// headers are sent to, the headers' names, and their schedule. Named
+    /// field by field, so adding to or dropping from `FeedConfig` doesn't
+    /// orphan keys already saved. A new link that gets the headers belongs
+    /// here too (which does orphan them: the store holds this exact string).
+    fn owner(&self) -> Option<String> {
+        let c = &self.config;
+        let names: Vec<&str> = c.headers.iter().map(|h| h.name.as_str()).collect();
+        serde_json::to_string(&(&c.static_url, &c.trip_updates_url, names, &self.source_hash)).ok()
+    }
+
+    /// True if this state's headers were loaded from `state.json` but
+    /// belong in `secrets`: saved before the app had a store.
+    pub fn needs_moving_secrets(&self, secrets: Option<&dyn SecretStore>) -> bool {
+        secrets.is_some() && !self.secret_headers && !self.config.headers.is_empty()
+    }
+
+    /// Saves atomically: a crash mid-write leaves the previous state. The
+    /// headers' values go in `secrets`, if given, first.
+    pub fn save(&self, dir: &Path, secrets: Option<&dyn SecretStore>) -> Result<(), PocketError> {
         let path = Self::path(dir);
         let tmp = Self::tmp_path(dir);
-        let json = serde_json::to_vec_pretty(self).map_err(|e| PocketError::Storage {
-            detail: e.to_string(),
-        })?;
-        // Synced before the rename, so a power loss can't leave an empty
-        // state.json in place of the previous one.
-        let mut file = std::fs::File::create(&tmp)?;
-        std::io::Write::write_all(&mut file, &json)?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&tmp, &path)?;
-        Ok(())
+        let mut on_disk = self.clone();
+        on_disk.secret_headers = false;
+        // What the store held, put back if the links can't be written: the
+        // links left on disk must still find their keys.
+        let before = secrets.and_then(|s| s.get(HEADER_VALUES.into()).ok());
+        if let Some(secrets) = secrets {
+            if self.config.headers.is_empty() {
+                // Best effort: with `secret_headers` false nothing reads a
+                // stale value, and a feed without keys mustn't need the store.
+                let _ = Self::forget_secrets(secrets);
+            } else {
+                let values = self
+                    .config
+                    .headers
+                    .iter()
+                    .map(|h| h.value.clone())
+                    .collect();
+                for header in &mut on_disk.config.headers {
+                    header.value.clear();
+                }
+                on_disk.secret_headers = true;
+                let saved = SavedValues {
+                    owner: on_disk.owner().ok_or_else(|| PocketError::Storage {
+                        detail: "couldn't describe the links".into(),
+                    })?,
+                    values,
+                };
+                let json = serde_json::to_string(&saved).map_err(|e| PocketError::Storage {
+                    detail: e.to_string(),
+                })?;
+                secrets.set(HEADER_VALUES.into(), json)?;
+            }
+        }
+        let written = (|| -> Result<(), PocketError> {
+            let json = serde_json::to_vec_pretty(&on_disk).map_err(|e| PocketError::Storage {
+                detail: e.to_string(),
+            })?;
+            // Synced before the rename, so a power loss can't leave an empty
+            // state.json in place of the previous one.
+            let mut file = std::fs::File::create(&tmp)?;
+            std::io::Write::write_all(&mut file, &json)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, &path)?;
+            Ok(())
+        })();
+        if written.is_err()
+            && let (Some(secrets), Some(before)) = (secrets, before)
+        {
+            // Best effort: the error that stopped the save matters more.
+            let _ = match before {
+                Some(value) => secrets.set(HEADER_VALUES.into(), value),
+                None => secrets.remove(HEADER_VALUES.into()),
+            };
+        }
+        written
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::secret::MemStore;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    #[test]
+    fn an_older_unavailable_check_still_loads() {
+        // Saved as a sentence before the reason was data: kept, as the
+        // most general reason, until the next fetch replaces it.
+        let old: RealtimeStatus =
+            serde_json::from_str(r#"{"Unavailable":{"message":"Couldn't connect."}}"#).unwrap();
+        assert_eq!(
+            old,
+            RealtimeStatus::Unavailable {
+                reason: RealtimeProblem::Unreadable
+            }
+        );
+    }
 
     #[test]
     fn state_round_trips() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(State::load(dir.path()), None);
+        assert_eq!(State::load(dir.path(), None), None);
         let state = State {
             config: FeedConfig {
                 headers: vec![Header {
@@ -131,19 +326,197 @@ mod tests {
             last_realtime: Some(RealtimeCheck {
                 checked_at: 1_796_076_000,
                 status: RealtimeStatus::Unavailable {
-                    message: "down".into(),
+                    reason: RealtimeProblem::Offline,
                 },
             }),
             source_hash: Some("abc".into()),
+            secret_headers: false,
+            schedule_validators: Validators::default(),
+            db_file: None,
         };
-        state.save(dir.path()).unwrap();
-        assert_eq!(State::load(dir.path()), Some(state));
+        state.save(dir.path(), None).unwrap();
+        assert_eq!(State::load(dir.path(), None), Some(state));
+    }
+
+    fn with_key() -> State {
+        State {
+            config: FeedConfig {
+                headers: vec![Header {
+                    name: "x-api-key".into(),
+                    value: "s3cr3t-key".into(),
+                }],
+                ..seattle_preset()
+            },
+            last_realtime: None,
+            source_hash: Some("abc".into()),
+            secret_headers: false,
+            schedule_validators: Validators::default(),
+            db_file: None,
+        }
+    }
+
+    #[test]
+    fn header_values_go_in_the_secret_store_not_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        let state = with_key();
+        state.save(dir.path(), Some(&store)).unwrap();
+        let file = std::fs::read_to_string(State::path(dir.path())).unwrap();
+        assert!(!file.contains("s3cr3t"), "{file}");
+        assert!(file.contains("x-api-key"), "{file}");
+        assert_eq!(
+            State::load(dir.path(), Some(&store)).map(|s| s.config),
+            Some(state.config)
+        );
+    }
+
+    #[test]
+    fn links_that_cant_be_saved_leave_the_previous_ones_their_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        let before = with_key();
+        before.save(dir.path(), Some(&store)).unwrap();
+        // Another agency's links, with a key and without, that can't be
+        // written (as on a full disk).
+        std::fs::create_dir(State::tmp_path(dir.path())).unwrap();
+        let keyed = State {
+            source_hash: Some("def".into()),
+            ..with_key()
+        };
+        let keyless = State {
+            config: seattle_preset(),
+            ..keyed.clone()
+        };
+        for other in [keyed, keyless] {
+            assert!(other.save(dir.path(), Some(&store)).is_err());
+            assert_eq!(
+                State::load(dir.path(), Some(&store)).map(|s| s.config),
+                Some(before.config.clone())
+            );
+        }
+    }
+
+    #[test]
+    fn a_locked_or_emptied_store_means_not_readable_yet() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        with_key().save(dir.path(), Some(&store)).unwrap();
+        store.locked.store(true, Relaxed);
+        assert_eq!(State::load(dir.path(), Some(&store)), None);
+        store.locked.store(false, Relaxed);
+        store.values.lock().unwrap().clear();
+        assert_eq!(State::load(dir.path(), Some(&store)), None);
+        // Nor without a store: the file alone has no keys.
+        assert_eq!(State::load(dir.path(), None), None);
+    }
+
+    #[test]
+    fn no_headers_means_nothing_in_the_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        with_key().save(dir.path(), Some(&store)).unwrap();
+        let state = State {
+            config: seattle_preset(),
+            ..with_key()
+        };
+        state.save(dir.path(), Some(&store)).unwrap();
+        assert!(store.values.lock().unwrap().is_empty());
+        assert_eq!(
+            State::load(dir.path(), Some(&store)).map(|s| s.config),
+            Some(seattle_preset())
+        );
+    }
+
+    #[test]
+    fn a_feed_without_keys_saves_with_the_store_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        store.locked.store(true, Relaxed);
+        let state = State {
+            config: seattle_preset(),
+            ..with_key()
+        };
+        state.save(dir.path(), Some(&store)).unwrap();
+        assert_eq!(State::load(dir.path(), Some(&store)), Some(state));
+    }
+
+    #[test]
+    fn keys_saved_before_the_store_load_and_move_into_it() {
+        let dir = tempfile::tempdir().unwrap();
+        with_key().save(dir.path(), None).unwrap();
+        let store = MemStore::default();
+        let state = State::load(dir.path(), Some(&store)).unwrap();
+        assert_eq!(state.config, with_key().config);
+        assert!(state.needs_moving_secrets(Some(&store)));
+        state.save(dir.path(), Some(&store)).unwrap();
+        let file = std::fs::read_to_string(State::path(dir.path())).unwrap();
+        assert!(!file.contains("s3cr3t"), "{file}");
+    }
+
+    #[test]
+    fn keys_saved_for_other_links_are_not_paired_with_these() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        with_key().save(dir.path(), Some(&store)).unwrap();
+        let file = std::fs::read(State::path(dir.path())).unwrap();
+        // Another agency's key saved, then the app killed before its links.
+        let other = State {
+            source_hash: Some("another schedule".into()),
+            ..with_key()
+        };
+        other.save(dir.path(), Some(&store)).unwrap();
+        std::fs::write(State::path(dir.path()), file).unwrap();
+        assert_eq!(State::load(dir.path(), Some(&store)), None);
+    }
+
+    #[test]
+    fn links_saved_with_a_vehicle_positions_link_still_load_without_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            State::path(dir.path()),
+            r#"{"config": {"static_url": "https://a.example/gtfs.zip",
+                "trip_updates_url": null,
+                "vehicle_positions_url": "https://a.example/vp.pb",
+                "headers": []}}"#,
+        )
+        .unwrap();
+        let state = State::load(dir.path(), None).unwrap();
+        assert_eq!(state.config.static_url, "https://a.example/gtfs.zip");
+        state.save(dir.path(), None).unwrap();
+        let file = std::fs::read_to_string(State::path(dir.path())).unwrap();
+        assert!(!file.contains("vehicle_positions"), "{file}");
+    }
+
+    #[test]
+    fn keys_still_load_when_state_json_gains_or_loses_a_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemStore::default();
+        with_key().save(dir.path(), Some(&store)).unwrap();
+        // As if written by a version with another field in its links.
+        let path = State::path(dir.path());
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        json["config"]["vehicle_positions_url"] = "https://a.example/vp.pb".into();
+        std::fs::write(&path, json.to_string()).unwrap();
+        assert_eq!(
+            State::load(dir.path(), Some(&store)).map(|s| s.config),
+            Some(with_key().config)
+        );
+        // serde drops the unknown field before `owner` runs, so the load
+        // above passes whatever `owner` serializes. Pin its format too:
+        // a change here orphans every key already in the store.
+        let saved: SavedValues =
+            serde_json::from_str(&store.get(HEADER_VALUES.into()).unwrap().unwrap()).unwrap();
+        assert_eq!(
+            saved.owner,
+            r#"["https://metro.kingcounty.gov/GTFS/google_transit.zip","https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",["x-api-key"],"abc"]"#
+        );
     }
 
     #[test]
     fn unreadable_state_means_not_set_up() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(State::path(dir.path()), "{ not json").unwrap();
-        assert_eq!(State::load(dir.path()), None);
+        assert_eq!(State::load(dir.path(), None), None);
     }
 }

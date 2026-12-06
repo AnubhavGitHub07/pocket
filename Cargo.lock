@@ -884,6 +884,7 @@ dependencies = [
  "embedded-graphics-core",
  "libm",
  "prost",
+ "tempfile",
  "u8g2-fonts",
 ]
 
@@ -907,6 +908,7 @@ dependencies = [
  "http",
  "oba-pocket-core",
  "oba-pocket-db",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",

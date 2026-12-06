@@ -36,6 +36,7 @@ struct WidgetScreenshotTests {
             ("notsetup", .notSetUp),
             ("nosaved", .noSavedStops),
             ("unavailable", .unavailable(stopID: "431")),
+            ("gone", .gone(stopID: "431")),
         ]
         let language = Locale.current.language.languageCode?.identifier ?? "en"
         let rtl = Locale.current.language.characterDirection == .rightToLeft

@@ -1,8 +1,10 @@
 use std::time::Duration;
 
 use super::*;
+use crate::config::{LEGACY_DB_FILE, is_db_file};
+use crate::secret::MemStore;
 use crate::testutil::{MONDAY_2PM, Reply, Server, gtfs_zip, gtfs_zip_file, trip_updates};
-use crate::{ArrivalStatus, Header};
+use crate::{ArrivalStatus, Header, RealtimeProblem};
 
 /// Records every progress report.
 #[derive(Debug, Default)]
@@ -45,7 +47,6 @@ fn file_config(dir: &tempfile::TempDir) -> FeedConfig {
     FeedConfig {
         static_url: format!("file://{}", gtfs_zip_file(dir.path()).display()),
         trip_updates_url: None,
-        vehicle_positions_url: None,
         headers: Vec::new(),
     }
 }
@@ -58,7 +59,6 @@ fn feed_server() -> (Server, FeedConfig) {
     let config = FeedConfig {
         static_url: server.url("/gtfs.zip"),
         trip_updates_url: Some(server.url("/tu.pb")),
-        vehicle_positions_url: None,
         headers: vec![crate::Header {
             name: "X-Api-Key".into(),
             value: "k".into(),
@@ -188,7 +188,7 @@ fn arrivals_use_realtime_and_cache_it() {
         .unwrap();
     assert_eq!(server.hits("/tu.pb"), hits_after_setup);
     // Once the cached copy expires, it is.
-    lock(&pocket.realtime).clear();
+    pocket.realtime.clear();
     pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
     assert_eq!(server.hits("/tu.pb"), hits_after_setup + 1);
 }
@@ -201,13 +201,16 @@ fn a_realtime_failure_falls_back_to_the_schedule() {
     pocket.setup(config, quiet()).unwrap();
     server.reply("/tu.pb", Reply::status(503));
     // As if setup's fetch were over 30 seconds old.
-    lock(&pocket.realtime).clear();
+    pocket.realtime.clear();
 
     let board = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
-    let RealtimeStatus::Unavailable { message } = &board.realtime else {
-        panic!("{:?}", board.realtime);
-    };
-    assert!(message.contains("503"), "{message}");
+    // Why, as data the apps put in the rider's language.
+    assert_eq!(
+        board.realtime,
+        RealtimeStatus::Unavailable {
+            reason: RealtimeProblem::ServerError { status: 503 }
+        }
+    );
     let e1 = board.arrivals.iter().find(|a| a.trip_id == "E-1").unwrap();
     assert_eq!(e1.status, ArrivalStatus::Scheduled);
     assert_eq!(e1.predicted_time, None);
@@ -415,6 +418,9 @@ fn unknown_stops() {
     let ids: Vec<&str> = boards.iter().map(|b| b.stop_id.as_str()).collect();
     assert_eq!(ids, ["1001", "1000"]);
     assert_eq!(boards[1].stop_name, "3rd Ave & Pike St");
+    // What My Stops shows under the name, without asking for the stop too.
+    assert_eq!(boards[1].stop_code.as_deref(), Some("1000"));
+    assert_eq!(boards[1].direction.as_deref(), Some("N"));
     assert_eq!(boards[0].realtime, RealtimeStatus::NotConfigured);
     // The same buses as asking for the stop alone.
     let alone = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
@@ -425,6 +431,111 @@ fn unknown_stops() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn my_stops_keeps_a_stop_without_coordinates() {
+    let dir = tempfile::tempdir().unwrap();
+    let zip = dir.path().join("no-coordinates.zip");
+    std::fs::write(
+        &zip,
+        crate::testutil::gtfs_zip_with(|name, body| match name {
+            "stops.txt" => body.replace("47.6110,-122.3390", ","),
+            _ => body.to_owned(),
+        }),
+    )
+    .unwrap();
+    let pocket = open(&dir);
+    let config = FeedConfig {
+        static_url: format!("file://{}", zip.display()),
+        ..file_config(&dir)
+    };
+    pocket.setup(config, quiet()).unwrap();
+    // Not on the map, so `stop` doesn't find it.
+    assert_eq!(pocket.stop("1001".into()).unwrap(), None);
+    let alone = pocket.arrivals("1001".into(), MONDAY_2PM, 35).unwrap();
+    assert!(!alone.arrivals.is_empty());
+    let boards = pocket
+        .arrivals_for_stops(vec!["1001".into()], MONDAY_2PM, 35)
+        .unwrap();
+    assert_eq!(boards, [alone]);
+}
+
+#[test]
+fn update_now_skips_an_unchanged_schedule() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let server = Server::start();
+    let tagged = |etag: &str| Reply {
+        etag: Some(etag.into()),
+        ..Reply::ok(gtfs_zip())
+    };
+    server.reply("/gtfs.zip", tagged("\"v1\""));
+    let config = FeedConfig {
+        static_url: server.url("/gtfs.zip"),
+        trip_updates_url: None,
+        headers: Vec::new(),
+    };
+    let first = pocket.setup(config.clone(), quiet()).unwrap();
+    let sent = |n: usize| server.requests.lock().unwrap()[n].1.clone();
+    assert!(!sent(0).iter().any(|h| h.starts_with("if-none-match")));
+
+    // Unchanged: the server says so, and the schedule stays as it was.
+    let progress = Arc::new(Recorder::default());
+    let again = pocket.setup(config.clone(), progress.clone()).unwrap();
+    assert!(sent(1).contains(&"if-none-match: \"v1\"".to_owned()));
+    assert_eq!(again.imported_at, first.imported_at);
+    let seen = progress.seen();
+    assert!(
+        !seen.iter().any(|p| matches!(
+            p,
+            SetupProgress::Downloading { .. } | SetupProgress::Building { .. }
+        )),
+        "{seen:?}"
+    );
+    assert!(
+        seen.contains(&SetupProgress::Built {
+            stops: first.stop_count
+        }),
+        "{seen:?}"
+    );
+    assert!(
+        !pocket
+            .arrivals("1000".into(), MONDAY_2PM, 35)
+            .unwrap()
+            .arrivals
+            .is_empty()
+    );
+
+    // Changed: downloaded and imported again, and its tag kept, across a
+    // relaunch.
+    server.reply("/gtfs.zip", tagged("\"v2\""));
+    std::thread::sleep(Duration::from_millis(1100));
+    let changed = pocket.setup(config.clone(), quiet()).unwrap();
+    assert!(changed.imported_at > first.imported_at);
+    drop(pocket);
+    open(&dir).setup(config.clone(), quiet()).unwrap();
+    assert!(sent(3).contains(&"if-none-match: \"v2\"".to_owned()));
+
+    // Another agency's link never sends the last one's tag.
+    server.reply("/other.zip", tagged("\"v2\""));
+    let other = FeedConfig {
+        static_url: server.url("/other.zip"),
+        ..config
+    };
+    open(&dir).setup(other.clone(), quiet()).unwrap();
+    assert!(!sent(4).iter().any(|h| h.starts_with("if-none-match")));
+
+    // A schedule imported by an older version's rules is downloaded and
+    // imported again, so an app update's import fixes reach it.
+    open(&dir).setup(other.clone(), quiet()).unwrap();
+    assert!(sent(5).contains(&"if-none-match: \"v2\"".to_owned()));
+    rusqlite::Connection::open(installed_db(&dir.path().join("data")))
+        .unwrap()
+        .execute("UPDATE meta SET value = 0 WHERE key = 'import_version'", [])
+        .unwrap();
+    open(&dir).setup(other, quiet()).unwrap();
+    assert!(!sent(6).iter().any(|h| h.starts_with("if-none-match")));
 }
 
 #[test]
@@ -467,9 +578,9 @@ fn a_schedule_the_links_were_not_saved_with_is_set_up_again() {
     let pocket = open(&dir);
     pocket.setup(file_config(&dir), quiet()).unwrap();
     // As if a later setup imported its schedule but couldn't save its links.
-    let mut state = State::load(&dir.path().join("data")).unwrap();
+    let mut state = State::load(&dir.path().join("data"), None).unwrap();
     state.source_hash = Some("another schedule".into());
-    state.save(&dir.path().join("data")).unwrap();
+    state.save(&dir.path().join("data"), None).unwrap();
 
     let relaunched = open(&dir);
     assert!(!relaunched.is_set_up());
@@ -482,12 +593,10 @@ fn blank_optional_links_mean_none() {
     let pocket = open(&dir);
     let config = FeedConfig {
         trip_updates_url: Some(" ".into()),
-        vehicle_positions_url: Some(String::new()),
         ..file_config(&dir)
     };
     let status = pocket.setup(config, quiet()).unwrap();
     assert_eq!(status.config.trip_updates_url, None);
-    assert_eq!(status.config.vehicle_positions_url, None);
     assert_eq!(
         status.last_realtime.unwrap().status,
         RealtimeStatus::NotConfigured
@@ -536,7 +645,7 @@ fn a_database_that_failed_to_open_at_launch_is_tried_again() {
     open(&dir).setup(file_config(&dir), quiet()).unwrap();
     // At launch the database can't be read (the phone not yet unlocked
     // since a restart, say)...
-    let db = dir.path().join("data").join(DB_FILE);
+    let db = installed_db(&dir.path().join("data"));
     let aside = dir.path().join("aside.sqlite");
     std::fs::rename(&db, &aside).unwrap();
     let pocket = open(&dir);
@@ -615,13 +724,14 @@ fn open_split(dir: &tempfile::TempDir) -> Arc<Pocket> {
     Pocket::with_directories(
         dir.path().join("work").to_str().unwrap().into(),
         dir.path().join("shared").to_str().unwrap().into(),
+        None,
     )
     .unwrap()
 }
 
 /// The widget's view of the shared directory.
 fn reader(dir: &tempfile::TempDir) -> Arc<Pocket> {
-    Pocket::reader(dir.path().join("shared").to_str().unwrap().into()).unwrap()
+    Pocket::reader(dir.path().join("shared").to_str().unwrap().into(), None).unwrap()
 }
 
 /// The names in `dir`, sorted; none if it's missing.
@@ -656,15 +766,15 @@ fn setup_keeps_its_working_files_out_of_the_shared_directory() {
     let seen = lock(&seen).clone();
     assert!(
         seen.iter()
-            .all(|n| n == DB_FILE || n.starts_with("state.json")),
+            .all(|n| is_db_file(n) || n.starts_with("state.json")),
         "{seen:?}"
     );
-    assert_eq!(names(&shared), [DB_FILE, "state.json"]);
+    assert_installed(&shared);
     assert_eq!(names(&dir.path().join("work")), [LOCK_FILE]);
     assert!(pocket.is_set_up());
     // An update swaps in the new schedule the same way.
     pocket.setup(config, quiet()).unwrap();
-    assert_eq!(names(&shared), [DB_FILE, "state.json"]);
+    assert_installed(&shared);
     assert!(
         !pocket
             .search_stops("pike".into(), 5)
@@ -699,14 +809,64 @@ fn a_reader_catches_up_with_links_saved_after_the_schedule() {
     let (_server, config) = feed_server();
     open_split(&dir).setup(config, quiet()).unwrap();
     let links = std::fs::read(State::path(&shared)).unwrap();
-    let mut old = State::load(&shared).unwrap();
+    let mut old = State::load(&shared, None).unwrap();
     old.source_hash = Some("the previous schedule".into());
-    old.save(&shared).unwrap();
+    old.save(&shared, None).unwrap();
 
     let widget = reader(&dir);
     assert!(!widget.is_set_up());
     std::fs::write(State::path(&shared), links).unwrap();
     assert!(widget.is_set_up());
+}
+
+#[test]
+fn a_reader_tells_links_it_cant_read_yet_from_ones_that_dont_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    assert_eq!(reader(&dir).setup_state(), SetupState::NotSetUp);
+    let (_server, config) = feed_server();
+    let secrets = Arc::new(MemStore::default());
+    Pocket::with_directories(
+        dir.path().join("work").to_str().unwrap().into(),
+        shared.to_str().unwrap().into(),
+        Some(secrets.clone()),
+    )
+    .unwrap()
+    .setup(config, quiet())
+    .unwrap();
+    let widget = || Pocket::reader(shared.to_str().unwrap().into(), Some(secrets.clone())).unwrap();
+    assert_eq!(widget().setup_state(), SetupState::Ready);
+
+    // The phone not yet unlocked since a restart: the key can't be read
+    // yet, so try again soon.
+    secrets.locked.store(true, Ordering::Relaxed);
+    let locked = widget();
+    assert_eq!(locked.setup_state(), SetupState::Unreadable);
+    secrets.locked.store(false, Ordering::Relaxed);
+    assert_eq!(locked.setup_state(), SetupState::Ready);
+
+    // Links for another schedule (one from an older version, or a crash
+    // between saving the two): not set up until the app sets up again.
+    let saved = State::load(&shared, Some(&*secrets)).unwrap();
+    let mut other = saved.clone();
+    other.source_hash = Some("another schedule".into());
+    other.save(&shared, Some(&*secrets)).unwrap();
+    assert_eq!(widget().setup_state(), SetupState::Mismatched);
+
+    // A schedule from an older version that isn't one this version reads.
+    saved.save(&shared, Some(&*secrets)).unwrap();
+    let links = std::fs::read(State::path(&shared)).unwrap();
+    let db = installed_db(&shared);
+    let schedule = std::fs::read(&db).unwrap();
+    std::fs::write(&db, b"not a schedule").unwrap();
+    let stale = widget();
+    assert_eq!(stale.setup_state(), SetupState::Mismatched);
+    // Remembered, not opened again on every call, until the links change.
+    std::fs::write(&db, &schedule).unwrap();
+    assert_eq!(stale.setup_state(), SetupState::Mismatched);
+    assert!(!stale.is_set_up());
+    std::fs::write(State::path(&shared), [&links[..], b"\n"].concat()).unwrap();
+    assert_eq!(stale.setup_state(), SetupState::Ready);
 }
 
 #[test]
@@ -770,11 +930,11 @@ fn launch_clears_a_schedule_left_between_directories() {
     std::fs::create_dir_all(&work).unwrap();
     // Killed after building the map, before moving it to the shared
     // directory.
-    std::fs::write(work.join(DB_FILE), b"built").unwrap();
+    std::fs::write(work.join(LEGACY_DB_FILE), b"built").unwrap();
     // And a save of the links cut short, from before the split.
     std::fs::write(State::tmp_path(&work), b"{").unwrap();
     let pocket = open_split(&dir);
-    assert!(!work.join(DB_FILE).exists());
+    assert!(!work.join(LEGACY_DB_FILE).exists());
     assert!(!State::tmp_path(&work).exists());
     assert!(!pocket.is_set_up());
 }
@@ -791,9 +951,12 @@ fn one_directory_by_two_names_keeps_its_schedule() {
         .setup(config, quiet())
         .unwrap();
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    let pocket =
-        Pocket::with_directories(real.to_str().unwrap().into(), link.to_str().unwrap().into())
-            .unwrap();
+    let pocket = Pocket::with_directories(
+        real.to_str().unwrap().into(),
+        link.to_str().unwrap().into(),
+        None,
+    )
+    .unwrap();
     assert!(pocket.is_set_up());
 }
 
@@ -802,10 +965,331 @@ fn storage_counts_both_directories() {
     let dir = tempfile::tempdir().unwrap();
     let pocket = open_split(&dir);
     pocket.setup(file_config(&dir), quiet()).unwrap();
-    let db = std::fs::metadata(dir.path().join("shared").join(DB_FILE))
+    let db = std::fs::metadata(installed_db(&dir.path().join("shared")))
         .unwrap()
         .len();
     std::fs::write(dir.path().join("work").join("extra"), vec![0u8; 1000]).unwrap();
     let used = pocket.feed_status().unwrap().storage_bytes;
     assert!(used >= db + 1000, "{used} < {db} + 1000");
+}
+
+#[test]
+fn keys_stay_out_of_the_shared_links_and_go_with_start_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, config) = feed_server();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let store: Arc<crate::secret::MemStore> = Arc::default();
+    let secrets = || Some(Arc::clone(&store) as Arc<dyn SecretStore>);
+    let pocket = Pocket::open(data.clone(), data.clone(), true, secrets());
+    pocket.setup(config.clone(), quiet()).unwrap();
+    let links = std::fs::read_to_string(State::path(&data)).unwrap();
+    assert!(!links.contains("\"k\""), "{links}");
+
+    // The widget, with the same store, sends the key.
+    let widget = Pocket::open(data.clone(), data.clone(), false, secrets());
+    assert_eq!(widget.saved_config(), Some(config));
+    lock(&server.requests).clear();
+    widget.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    let requests = lock(&server.requests).clone();
+    assert!(!requests.is_empty());
+    assert!(
+        requests
+            .iter()
+            .all(|(_, h)| h.contains(&"x-api-key: k".into())),
+        "{requests:?}"
+    );
+
+    pocket.reset().unwrap();
+    assert!(store.values.lock().unwrap().is_empty());
+}
+
+#[test]
+fn keys_saved_before_the_store_move_into_it_at_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, config) = feed_server();
+    let data = dir.path().join("data");
+    open(&dir).setup(config.clone(), quiet()).unwrap();
+    let links = std::fs::read_to_string(State::path(&data)).unwrap();
+    assert!(links.contains("\"k\""));
+
+    let store: Arc<crate::secret::MemStore> = Arc::default();
+    let pocket = Pocket::open(data.clone(), data.clone(), true, Some(store.clone()));
+    assert_eq!(pocket.saved_config(), Some(config));
+    assert!(pocket.is_set_up());
+    let links = std::fs::read_to_string(State::path(&data)).unwrap();
+    assert!(!links.contains("\"k\""), "{links}");
+    assert_eq!(store.values.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn start_over_with_the_store_locked_fails_and_keeps_the_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, config) = feed_server();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let store: Arc<crate::secret::MemStore> = Arc::default();
+    let pocket = Pocket::open(data.clone(), data.clone(), true, Some(store.clone()));
+    pocket.setup(config.clone(), quiet()).unwrap();
+    store
+        .locked
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert!(pocket.reset().is_err());
+    assert!(pocket.is_set_up());
+    assert_eq!(pocket.saved_config(), Some(config));
+}
+
+#[test]
+fn start_over_without_keys_does_not_need_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, mut config) = feed_server();
+    config.headers.clear();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let store: Arc<crate::secret::MemStore> = Arc::default();
+    let pocket = Pocket::open(data.clone(), data.clone(), true, Some(store.clone()));
+    pocket.setup(config, quiet()).unwrap();
+    store
+        .locked
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    pocket.reset().unwrap();
+    assert!(!pocket.is_set_up());
+}
+
+/// Runs `setup` on another thread, cancels it after a moment, and returns
+/// its result and how long it took to stop once canceled.
+fn cancel_soon(
+    pocket: &Arc<Pocket>,
+    config: FeedConfig,
+) -> (Result<FeedStatus, PocketError>, Duration) {
+    let running = pocket.clone();
+    let setup = std::thread::spawn(move || running.setup(config, quiet()));
+    std::thread::sleep(Duration::from_millis(300));
+    let canceled_at = Instant::now();
+    pocket.cancel_setup();
+    let result = setup.join().unwrap();
+    (result, canceled_at.elapsed())
+}
+
+#[test]
+fn cancel_stops_a_setup_waiting_for_another_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    // Another process's setup holds the lock.
+    let held = lock_file(&dir.path().join("data")).unwrap();
+    held.lock().unwrap();
+    let (result, took) = cancel_soon(&pocket, file_config(&dir));
+    assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+#[test]
+fn cancel_stops_a_setup_waiting_for_a_silent_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    // Accepts the connection, then never answers.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/gtfs.zip", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let _conns: Vec<_> = listener.incoming().collect();
+    });
+    let config = FeedConfig {
+        static_url: url,
+        ..file_config(&dir)
+    };
+    let (result, took) = cancel_soon(&pocket, config);
+    assert!(matches!(result, Err(PocketError::Canceled)), "{result:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+#[test]
+fn the_first_board_after_setup_uses_setups_realtime_fetch() {
+    let dir = tempfile::tempdir().unwrap();
+    let pocket = open(&dir);
+    let (_old, old_config) = feed_server();
+    pocket.setup(old_config, quiet()).unwrap();
+    // Another agency. A board shown during setup's last step still has
+    // the old links, so it asks the cache for the old feed.
+    let (new, new_config) = feed_server();
+    let during = pocket.clone();
+    let listener = Arc::new(OnProgress(move |p: &SetupProgress| {
+        if matches!(p, SetupProgress::RealtimeChecked { .. }) {
+            during.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+        }
+    }));
+    pocket.setup(new_config, listener).unwrap();
+    assert_eq!(new.hits("/tu.pb"), 1);
+    pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    assert_eq!(
+        new.hits("/tu.pb"),
+        1,
+        "fetched again instead of using setup's"
+    );
+}
+
+/// A pocket set up with `config`, opened afresh (as at the next launch),
+/// so its real-time cache is empty.
+fn relaunched_after_setup(dir: &tempfile::TempDir, config: FeedConfig) -> Arc<Pocket> {
+    open(dir).setup(config, quiet()).unwrap();
+    open(dir)
+}
+
+#[test]
+fn start_over_doesnt_wait_for_a_stalled_realtime_fetch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, config) = feed_server();
+    let pocket = relaunched_after_setup(&dir, config);
+    // About 6 s to send the feed.
+    server.reply(
+        "/tu.pb",
+        Reply::slow(trip_updates(), 12, Duration::from_millis(500)),
+    );
+    let before = server.hits("/tu.pb");
+    let board = pocket.clone();
+    let shown = std::thread::spawn(move || board.arrivals("1000".into(), MONDAY_2PM, 35));
+    while server.hits("/tu.pb") == before {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let started = Instant::now();
+    pocket.reset().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    // The board still gets an answer (from the schedule it opened).
+    let _ = shown.join().unwrap();
+}
+
+#[test]
+fn a_fetch_from_before_start_over_isnt_kept_or_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, old_config) = feed_server();
+    let pocket = relaunched_after_setup(&dir, old_config);
+    old.reply(
+        "/tu.pb",
+        Reply::slow(trip_updates(), 6, Duration::from_millis(250)),
+    );
+    let before = old.hits("/tu.pb");
+    let board = pocket.clone();
+    let shown = std::thread::spawn(move || board.arrivals("1000".into(), MONDAY_2PM, 35));
+    while old.hits("/tu.pb") == before {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A new agency set up while the old feed is still arriving.
+    pocket.reset().unwrap();
+    let (new, new_config) = feed_server();
+    new.reply("/tu.pb", Reply::status(503));
+    pocket.setup(new_config, quiet()).unwrap();
+    let _ = shown.join().unwrap();
+    // The old agency's feed neither replaced the new check's result nor
+    // its record.
+    let status = pocket.feed_status().unwrap();
+    assert!(
+        matches!(
+            status.last_realtime.as_ref().map(|c| &c.status),
+            Some(RealtimeStatus::Unavailable { .. })
+        ),
+        "{status:?}"
+    );
+    let board = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    assert!(
+        matches!(board.realtime, RealtimeStatus::Unavailable { .. }),
+        "{:?}",
+        board.realtime
+    );
+    assert_eq!(new.hits("/tu.pb"), 1, "setup's check is reused");
+}
+
+/// The schedule databases in `dir`.
+fn schedule_files(dir: &Path) -> Vec<String> {
+    names(dir).into_iter().filter(|n| is_db_file(n)).collect()
+}
+
+#[test]
+fn a_schedule_whose_links_couldnt_be_saved_leaves_the_previous_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let pocket = open(&dir);
+    let before = pocket.setup(file_config(&dir), quiet()).unwrap();
+    // Another schedule, whose links can't be saved (as on a full disk).
+    let other = dir.path().join("other.zip");
+    std::fs::write(
+        &other,
+        crate::testutil::gtfs_zip_with(|name, body| match name {
+            "routes.txt" => body.replace("E Line", "E"),
+            _ => body.to_owned(),
+        }),
+    )
+    .unwrap();
+    std::fs::create_dir(State::tmp_path(&data)).unwrap();
+    let config = FeedConfig {
+        static_url: format!("file://{}", other.display()),
+        ..file_config(&dir)
+    };
+    assert!(pocket.setup(config, quiet()).is_err());
+    std::fs::remove_dir(State::tmp_path(&data)).unwrap();
+    // Still set up with the previous agency, now and after a relaunch, and
+    // the unused schedule is cleared away.
+    for pocket in [pocket, open(&dir)] {
+        let status = pocket.feed_status().unwrap();
+        assert_eq!(status.config, before.config);
+        assert_eq!(status.imported_at, before.imported_at);
+        assert!(
+            !pocket
+                .arrivals("1000".into(), MONDAY_2PM, 35)
+                .unwrap()
+                .arrivals
+                .is_empty()
+        );
+    }
+    assert_eq!(
+        schedule_files(&data).len(),
+        1,
+        "{:?}",
+        schedule_files(&data)
+    );
+}
+
+/// The one schedule database in `shared`.
+fn installed_db(shared: &Path) -> PathBuf {
+    let files = schedule_files(shared);
+    assert_eq!(files.len(), 1, "{files:?}");
+    shared.join(&files[0])
+}
+
+/// `shared` holds just a schedule and its links.
+fn assert_installed(shared: &Path) {
+    let files = names(shared);
+    assert!(
+        files.len() == 2 && is_db_file(&files[0]) && files[1] == "state.json",
+        "{files:?}"
+    );
+}
+
+#[test]
+fn a_schedule_installed_before_named_files_still_loads_and_updates() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    open(&dir).setup(file_config(&dir), quiet()).unwrap();
+    // As an earlier version left it: `feed.sqlite`, links that don't name it.
+    std::fs::rename(installed_db(&data), data.join(LEGACY_DB_FILE)).unwrap();
+    let path = State::path(&data);
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    json.as_object_mut().unwrap().remove("db_file");
+    std::fs::write(&path, json.to_string()).unwrap();
+    let pocket = open(&dir);
+    assert!(pocket.is_set_up());
+    assert_eq!(schedule_files(&data), [LEGACY_DB_FILE]);
+    pocket.setup(file_config(&dir), quiet()).unwrap();
+    let files = schedule_files(&data);
+    assert!(files.len() == 1 && files[0] != LEGACY_DB_FILE, "{files:?}");
+    assert!(
+        !pocket
+            .arrivals("1000".into(), MONDAY_2PM, 35)
+            .unwrap()
+            .arrivals
+            .is_empty()
+    );
 }

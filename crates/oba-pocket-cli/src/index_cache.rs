@@ -1,65 +1,14 @@
 //! Caching the built schedule index next to the GTFS zip, so the CLI only
 //! rebuilds it when the zip or the configured stops change.
 
-use std::fs::File;
-use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use oba_pocket_core::{
-    Error, Index, IndexHeader, IndexStore, StopFilter, build_index, load_index_if, save_index,
-};
+use oba_pocket_core::file::FileStore;
+use oba_pocket_core::{Index, IndexHeader, StopFilter, build_index, load_index_if, save_index};
 
-use crate::gtfs_zip::{ReadSource, ZipGtfs};
-
-/// An [`IndexStore`] backed by one file. Saves write `<path>.part`, fsync
-/// it, and rename it over `path`, so a crash never leaves a torn index.
-#[derive(Debug)]
-pub struct FileStore {
-    path: PathBuf,
-}
-
-impl FileStore {
-    pub fn new(path: PathBuf) -> Self {
-        FileStore { path }
-    }
-
-    fn temp(&self) -> PathBuf {
-        self.path.with_extension("obax.part")
-    }
-}
-
-fn io_err(what: &str, path: &Path, e: std::io::Error) -> Error {
-    Error::Source(format!("{what} {}: {e}", path.display()))
-}
-
-impl IndexStore for FileStore {
-    fn write_temp(&mut self, bytes: &[u8]) -> Result<(), Error> {
-        let tmp = self.temp();
-        if let Some(dir) = tmp.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| io_err("creating", dir, e))?;
-        }
-        let mut f = File::create(&tmp).map_err(|e| io_err("creating", &tmp, e))?;
-        f.write_all(bytes)
-            .and_then(|()| f.sync_all())
-            .map_err(|e| io_err("writing", &tmp, e))
-    }
-
-    fn commit(&mut self) -> Result<(), Error> {
-        std::fs::rename(self.temp(), &self.path).map_err(|e| io_err("replacing", &self.path, e))
-    }
-
-    type Reader = ReadSource<BufReader<File>>;
-
-    fn open(&mut self) -> Result<Option<Self::Reader>, Error> {
-        match File::open(&self.path) {
-            Ok(f) => Ok(Some(ReadSource(BufReader::new(f)))),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(io_err("reading", &self.path, e)),
-        }
-    }
-}
+use crate::gtfs_zip::ZipGtfs;
 
 /// FNV-1a, 128-bit.
 fn fnv128(parts: &[&[u8]]) -> [u8; 16] {
@@ -123,7 +72,8 @@ pub fn load_or_build(
 ) -> Result<(Index, IndexHeader, Source)> {
     let feed_hash = fingerprint(zip, filters)?;
     let mut store = FileStore::new(cache.to_path_buf());
-    // Only a current index is decoded; a stale one costs a header check.
+    // Only a current index is decoded; a stale one is only checked, so a
+    // corrupt one whose damage makes it look stale still gets a warning.
     match load_index_if(&mut store, |h| h.feed_hash == feed_hash) {
         Ok(Some((index, header))) => return Ok((index, header, Source::Cache)),
         Ok(None) => {}
@@ -147,6 +97,8 @@ pub fn load_or_build(
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use std::fs::File;
+    use std::io::Write;
 
     /// Zips the CLI's fixture GTFS feed into `path`, with `stops.txt`
     /// optionally replaced.

@@ -5,12 +5,18 @@ import WidgetKit
 /// What the Home Screen widget shows. Built here, in the app's module, so
 /// the app's tests cover it; the widget extension compiles this file too.
 enum StopWidgetContent: Equatable, Sendable {
-    /// No agency set up yet: "Open OBA Pocket to set up your city".
+    /// No agency set up yet (or not moved where the widget can read it:
+    /// after an upgrade, the app moves it on its first launch).
     case notSetUp
+    /// Set up, but the schedule can't be read yet (the phone not yet
+    /// unlocked since a restart): soon it can.
+    case unreadable
     /// "Save a stop in OBA Pocket to see it here".
     case noSavedStops
     /// The stop's times couldn't be read.
     case unavailable(stopID: String)
+    /// The stop isn't in the schedule any more (dropped by an update).
+    case gone(stopID: String)
     /// A stop and its next buses (none soon, if `rows` is empty).
     case board(StopWidgetBoard)
 
@@ -19,7 +25,30 @@ enum StopWidgetContent: Equatable, Sendable {
         switch self {
         case let .board(board): PocketLink.stop(board.stopID)
         case let .unavailable(stopID): PocketLink.stop(stopID)
-        case .notSetUp, .noSavedStops: nil
+        // Just the app: the map can't show a stop that's gone (My Stops
+        // lists it, with Unsave).
+        case .notSetUp, .unreadable, .noSavedStops, .gone: nil
+        }
+    }
+
+    /// What the widget names above its `message`, if anything.
+    func messageTitle(locale: Locale = .current) -> String? {
+        if case let .gone(stopID) = self { stopNumber(stopID, locale: locale) } else { nil }
+    }
+
+    /// What the widget says when it has no board to show.
+    func message(locale: Locale = .current) -> String {
+        switch self {
+        case .notSetUp, .unreadable:
+            // Not "set up your city": after an upgrade the rider may be set
+            // up already, which the widget can't see until the app opens.
+            locale.text(Words("Open OBA Pocket to show your stops here", comment: "Widget, before the app has set up an agency (or, after an update, before the app has been opened). Keep “OBA Pocket” (the app’s name) as is."))
+        case .noSavedStops:
+            locale.text(Words("Save a stop in OBA Pocket to see it here", comment: "Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is."))
+        case .gone:
+            MyStopsText.gone(locale: locale)
+        case .unavailable, .board:
+            MyStopsText.failed(locale: locale)
         }
     }
 }
@@ -35,35 +64,39 @@ struct StopWidgetBoard: Equatable, Sendable {
     /// When the times were fetched ("8:52 PM"): the widget refreshes only
     /// when iOS allows, so it always says.
     let asOf: String
+
+    /// When the times were fetched, and whether they're live: without
+    /// real-time they're the timetable's, which can be minutes off the
+    /// app's, so it says so, as My Stops does.
+    func status(locale: Locale = .current) -> String {
+        isLive
+            ? locale.text(Words("As of \(asOf)", comment: "Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM."))
+            : MyStopsText.scheduled(at: asOf, locale: locale)
+    }
+
+    /// The next bus that's coming (not canceled), and the buses after it:
+    /// the small size's big bus and the lines under it. A canceled bus due
+    /// before the next is left out: listed under it, it would read as
+    /// coming after. Nil if every bus is canceled.
+    var nextAndAfter: (next: ArrivalRow, after: [ArrivalRow])? {
+        guard let index = rows.firstIndex(where: { !$0.isCanceled }) else { return nil }
+        return (rows[index], Array(rows[(index + 1)...]))
+    }
 }
 
 struct StopWidgetEntry: TimelineEntry, Equatable, Sendable {
     let date: Date
     let content: StopWidgetContent
 
-    /// Made-up buses at 3rd Ave & Pike St, for the widget gallery and while
-    /// the real ones load.
+    /// The demo's buses at 3rd Ave & Pike St, for the widget gallery and
+    /// while the real ones load.
     static func placeholder(now: Date, locale: Locale = .current) -> StopWidgetEntry {
         let formatter = ArrivalFormatter(locale: locale)
-        let buses: [(String, String, Int64, ArrivalStatus)] = [
-            ("E Line", "Downtown Seattle", 4, .late(minutes: 2)),
-            ("D Line", "Uptown", 9, .onTime),
-            ("21", "Westwood Village", 15, .scheduled),
-            ("C Line", "Alaska Junction", 22, .early(minutes: 1)),
-        ]
-        let rows = buses.enumerated().map { index, bus in
-            let time = now.unixTime + bus.2 * 60
-            let rapidRide = bus.0.hasSuffix("Line")
-            return formatter.row(ArrivalItem(
-                tripId: "placeholder-\(index)", routeId: bus.0, routeName: bus.0,
-                routeColor: rapidRide ? "B21E28" : nil, routeTextColor: rapidRide ? "FFFFFF" : nil,
-                headsign: bus.1, scheduledTime: time, predictedTime: bus.3 == .scheduled ? nil : time,
-                minutesUntil: bus.2, status: bus.3
-            ))
-        }
+        let (stop, buses) = DemoSeattle.pike
         return StopWidgetEntry(date: now, content: .board(StopWidgetBoard(
-            stopID: "431", title: "3rd Ave & Pike St", rows: rows, isLive: true,
-            asOf: formatter.time(now.unixTime)
+            stopID: stop.id, title: stop.name,
+            rows: StopWidgetTimeline.rows(DemoSeattle.arrivals(buses, now: now), at: now, formatter),
+            isLive: true, asOf: formatter.time(now.unixTime)
         )))
     }
 }
@@ -83,17 +116,46 @@ struct StopWidgetTimeline: Sendable {
     var locale: Locale = .current
 
     /// The entries from `now`: the chosen stop (`stopID`) while it's saved,
-    /// else the first saved stop.
+    /// else the first saved stop still in the schedule.
     func entries(stopID chosen: String?, now: Date) async -> [StopWidgetEntry] {
         func only(_ content: StopWidgetContent) -> [StopWidgetEntry] {
             [StopWidgetEntry(date: now, content: content)]
         }
-        guard let service, await service.isSetUp() else { return only(.notSetUp) }
-        guard let stopID = chosen.flatMap({ savedStopIDs.contains($0) ? $0 : nil }) ?? savedStopIDs.first else {
-            return only(.noSavedStops)
+        guard let service else { return only(.notSetUp) }
+        switch await service.setupState() {
+        case .ready: break
+        case .unreadable: return only(.unreadable)
+        // Links that don't match the schedule wait for the app to set up
+        // again, as a new install waits for it to set up.
+        case .notSetUp, .mismatched: return only(.notSetUp)
         }
-        guard let board = try? await service.arrivals(stopIDs: [stopID], now: now, windowMinutes: Self.windowMinutes).first
-        else { return only(.unavailable(stopID: stopID)) }
+        // The chosen stop while it's saved; else the first saved stop still
+        // in the schedule (asked for only if the first has left it).
+        let stopIDs = chosen.flatMap { savedStopIDs.contains($0) ? [$0] : nil } ?? savedStopIDs
+        guard let first = stopIDs.first else { return only(.noSavedStops) }
+        // Stops no longer in the schedule are left out.
+        func firstBoard(_ ids: some Collection<String>) async throws -> StopArrivals? {
+            if ids.isEmpty { return nil }
+            return try await service.arrivals(stopIDs: Array(ids), now: now, windowMinutes: Self.windowMinutes).first
+        }
+        // The stop a failure is about: the first, or, once it's known to be
+        // gone, the next (a tap opens it; the map can't show a gone stop).
+        var asked = first
+        let board: StopArrivals
+        do {
+            let shown: StopArrivals?
+            if let board = try await firstBoard([first]) {
+                shown = board
+            } else {
+                asked = stopIDs.dropFirst().first ?? first
+                shown = try await firstBoard(stopIDs.dropFirst())
+            }
+            guard let shown else { return only(.gone(stopID: first)) }
+            board = shown
+        } catch {
+            return only(.unavailable(stopID: asked))
+        }
+        let stopID = board.stopId
 
         let formatter = ArrivalFormatter(status: try? await service.feedStatus(), locale: locale)
         let asOf = formatter.time(now.unixTime)
@@ -112,15 +174,11 @@ extension StopWidgetTimeline {
     /// When to make the next timeline after `entries`. A minute's entries
     /// run out after half an hour; a problem may pass sooner. The app
     /// reloads the widget whenever its data changes.
-    /// `hasSavedLinks`: the app saved its links, readable or not.
-    static func refresh(after entries: [StopWidgetEntry], hasSavedLinks: Bool, now: Date = .now) -> Date {
+    static func refresh(after entries: [StopWidgetEntry], now: Date = .now) -> Date {
         let last = entries.last?.date ?? now
         return switch entries.first?.content {
         case .board: last.addingTimeInterval(60)
-        case .unavailable: last.addingTimeInterval(5 * 60)
-        // Set up, but the files couldn't be read (the phone not yet unlocked
-        // since a restart): try again soon rather than say "set up".
-        case .notSetUp where hasSavedLinks: last.addingTimeInterval(5 * 60)
+        case .unavailable, .unreadable: last.addingTimeInterval(5 * 60)
         default: last.addingTimeInterval(30 * 60)
         }
     }
@@ -145,12 +203,8 @@ extension StopWidgetTimeline {
 }
 
 extension ArrivalItem {
-    /// This arrival with its minutes counted from `date`, rounded as the
-    /// core rounds them.
+    /// This arrival with its minutes counted from `date`, by the core.
     func counted(from date: Date) -> ArrivalItem {
-        let seconds = (predictedTime ?? scheduledTime) - date.unixTime
-        var item = self
-        item.minutesUntil = seconds >= 0 ? (seconds + 30) / 60 : -((-seconds + 30) / 60)
-        return item
+        arrivalCountedFrom(item: self, now: date.unixTime)
     }
 }

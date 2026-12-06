@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use oba_pocket_core::redirect::{Redirects, is_redirect};
 
 /// Re-download the static GTFS zip after this long.
 pub const STATIC_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
@@ -18,6 +19,9 @@ pub fn is_url(src: &str) -> bool {
 fn local_path(src: &str) -> &Path {
     Path::new(src.strip_prefix("file://").unwrap_or(src))
 }
+
+/// One request's overall time limit, redirects included.
+const TIMEOUT: Duration = Duration::from_secs(300);
 
 /// One HTTP agent for the whole run, so `--watch` reuses connections.
 fn agent() -> &'static ureq::Agent {
@@ -34,33 +38,65 @@ fn build_agent() -> ureq::Agent {
         .build();
     ureq::Agent::config_builder()
         .tls_config(tls)
-        .timeout_global(Some(Duration::from_secs(300)))
+        .timeout_global(Some(TIMEOUT))
         .user_agent(concat!("oba-pocket/", env!("CARGO_PKG_VERSION")))
+        // `call` follows them, keeping API keys to the feed's host.
+        .max_redirects(0)
         .build()
         .into()
 }
 
-/// A GET for `url` with the configured extra headers.
-fn request(
+/// GETs `url` with the configured extra `headers` and `conditional` ones,
+/// following redirects: the extra headers (API keys) go only to `url`'s own
+/// server, not to a host a redirect names.
+fn call(
     url: &str,
     headers: &BTreeMap<String, String>,
-) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
-    headers
-        .iter()
-        .fold(agent().get(url), |req, (k, v)| req.header(k, v))
+    conditional: &[(&str, &str)],
+) -> Result<ureq::http::Response<ureq::Body>> {
+    let began = std::time::Instant::now();
+    let mut hops = Redirects::new(url);
+    let mut redirected = false;
+    loop {
+        let mut req = agent().get(hops.url());
+        if redirected {
+            // The time limit covers every hop, as it did when ureq
+            // followed them.
+            let left = TIMEOUT.saturating_sub(began.elapsed());
+            req = req.config().timeout_global(Some(left)).build();
+        }
+        if hops.send_headers() {
+            req = headers.iter().fold(req, |req, (k, v)| req.header(k, v));
+        }
+        req = conditional
+            .iter()
+            .fold(req, |req, (k, v)| req.header(*k, *v));
+        let res = req.call()?;
+        if !is_redirect(res.status().as_u16()) {
+            return Ok(res);
+        }
+        let location = res
+            .headers()
+            .get("location")
+            // Not `to_str`, which refuses the raw UTF-8 some servers send:
+            // `follow` percent-encodes it.
+            .and_then(|l| std::str::from_utf8(l.as_bytes()).ok())
+            .unwrap_or_default();
+        hops.follow(location)
+            .map_err(|e| anyhow::anyhow!("redirect ({}): {e}", res.status()))?;
+        redirected = true;
+    }
 }
 
 fn get(url: &str, headers: &BTreeMap<String, String>) -> Result<impl Read + use<>> {
-    let res = request(url, headers)
-        .call()
-        .with_context(|| format!("GET {url} failed"))?;
+    let res = call(url, headers, &[]).with_context(|| format!("GET {url} failed"))?;
     Ok(res.into_body().into_reader())
 }
 
 /// GETs `url` and parses the body as JSON. Errors don't repeat the URL,
 /// which may hold an API key.
 pub fn json<T: serde::de::DeserializeOwned>(url: &str) -> Result<T> {
-    let res = agent().get(url).call().context("request failed")?;
+    let res = call(url, &BTreeMap::new(), &[]).context("request failed")?;
     let body = std::io::BufReader::new(res.into_body().into_reader());
     serde_json::from_reader(body).context("unexpected response")
 }
@@ -173,16 +209,16 @@ pub fn static_zip(
     std::fs::create_dir_all(cache_dir)
         .with_context(|| format!("couldn't create cache dir {}", cache_dir.display()))?;
 
-    let mut req = request(src, headers);
+    let mut conditional = Vec::new();
     if exists && !refresh {
         if let Some(etag) = &meta.etag {
-            req = req.header("If-None-Match", etag);
+            conditional.push(("If-None-Match", etag.as_str()));
         }
         if let Some(modified) = &meta.last_modified {
-            req = req.header("If-Modified-Since", modified);
+            conditional.push(("If-Modified-Since", modified.as_str()));
         }
     }
-    let res = match req.call() {
+    let res = match call(src, headers, &conditional) {
         Ok(res) => res,
         // Offline or the server is down: a stale schedule beats none. The
         // metadata is left alone, so the next run checks again.
@@ -390,6 +426,28 @@ mod tests {
         .into_bytes();
         out.extend_from_slice(body);
         out
+    }
+
+    #[test]
+    fn redirects_keep_the_key_only_on_the_feeds_own_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cdn, cdn_server) = serve(vec![ok(&zip_of("v1"), "\"v1\"")]);
+        let moved = |to: &str| {
+            format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .into_bytes()
+        };
+        let (feed, feed_server) = serve(vec![moved("/moved.zip"), moved(&cdn)]);
+        let headers = BTreeMap::from([("X-Api-Key".to_string(), "k".to_string())]);
+        let path = static_zip(&feed, &headers, dir.path(), false, SystemTime::now()).unwrap();
+        assert_eq!(version_of(&path), "v1");
+        let feed_requests = feed_server.join().unwrap();
+        assert_eq!(feed_requests.len(), 2, "{feed_requests:?}");
+        assert!(
+            feed_requests.iter().all(|r| r.contains("x-api-key: k")),
+            "{feed_requests:?}"
+        );
+        let cdn_requests = cdn_server.join().unwrap();
+        assert!(!cdn_requests[0].contains("x-api-key"), "{cdn_requests:?}");
     }
 
     const NOT_MODIFIED: &str = "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n";

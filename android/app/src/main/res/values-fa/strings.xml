@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS ثابت (.zip)</string>
     <string name="feeds_realtime_header">لحظه‌ای (توصیه‌شده)</string>
     <string name="feeds_trip_updates">به‌روزرسانی سفرها</string>
-    <string name="feeds_vehicle_positions">موقعیت وسایل نقلیه (اختیاری)</string>
     <string name="feeds_realtime_footer">بدون اطلاعات لحظه‌ای، OBA Pocket فقط زمان‌های برنامه‌ریزی شده را نشان می‌دهد.</string>
     <string name="feeds_key_header">کلید API (اختیاری)</string>
     <string name="feeds_key_name">نام کلید</string>
@@ -70,6 +69,8 @@
     <string name="show_my_location">نمایش موقعیت من</string>
     <string name="location_off_title">موقعیت مکانی برای OBA Pocket خاموش است</string>
     <string name="location_off_message">برای دیدن ایستگاه‌های نزدیک خود، دسترسی به موقعیت مکانی را در تنظیمات مجاز کنید.</string>
+    <string name="location_failed_title">مکان شما پیدا نشد</string>
+    <string name="location_failed_message">به‌جای آن، با جابه‌جا کردن نقشه یا جست‌وجو ایستگاه‌ها را پیدا کنید.</string>
     <string name="open_settings">باز کردن تنظیمات</string>
     <string name="not_now">اکنون نه</string>
     <string name="stop_pin_action">نمایش اتوبوس‌های بعدی این ایستگاه</string>
@@ -82,6 +83,8 @@
     <string name="my_stops">ایستگاه‌های من</string>
     <string name="my_stops_none_saved">هنوز ایستگاهی ذخیره نشده است</string>
     <string name="my_stops_failed">دریافت زمان‌ها ممکن نشد</string>
+    <string name="my_stops_gone">دیگر در برنامهٔ زمانی این شرکت نیست</string>
+    <string name="remove_gone_stop">حذف از ایستگاه‌های من</string>
     <string name="my_stops_live">لحظه‌ای · %1$s</string>
     <string name="my_stops_scheduled">زمان‌های برنامه‌ریزی شده · %1$s</string>
     <string name="my_stops_expand">نمایش بخش بیشتری از ایستگاه‌های من</string>

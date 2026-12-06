@@ -95,7 +95,8 @@ fun StopMap(
     /** Room the search bar and the panel under the map take: the camera centres in what's left. */
     topPaddingPx: Int,
     bottomPaddingPx: Int,
-    onViewportChanged: (Bounds) -> Unit,
+    /** Where the map rests: all of it, and the part not under the search bar or panel. */
+    onViewportChanged: (Bounds, Bounds) -> Unit,
     onSelect: (StopSummary) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -164,7 +165,12 @@ fun StopMap(
             m.addOnCameraIdleListener {
                 m.cameraPosition.target?.let { savedCamera = doubleArrayOf(it.latitude, it.longitude, m.cameraPosition.zoom) }
                 val box = m.projection.visibleRegion.latLngBounds
-                viewportChanged(Bounds(box.latitudeSouth, box.latitudeNorth, box.longitudeWest, box.longitudeEast))
+                // The part not under the search bar or panel: where the map is placed back to.
+                val shown = m.projection.getVisibleRegion(false).latLngBounds
+                viewportChanged(
+                    box.toBounds(),
+                    shown.toBounds(),
+                )
                 placePins(m)
             }
             m.addOnMapClickListener { point ->
@@ -227,7 +233,7 @@ fun StopMap(
         map?.let { placePins(it) }
     }
 
-    // Where the map starts: the agency's region.
+    // Where the map starts: where it was left, or the agency's region.
     LaunchedEffect(map, initialRegion) {
         val m = map ?: return@LaunchedEffect
         val region = initialRegion ?: return@LaunchedEffect
@@ -349,3 +355,5 @@ private fun pinBitmap(context: Context, sizeDp: Float, fill: Int, ring: Int, rin
     canvas.restore()
     return bitmap
 }
+
+private fun LatLngBounds.toBounds() = Bounds(latitudeSouth, latitudeNorth, longitudeWest, longitudeEast)

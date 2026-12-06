@@ -80,8 +80,10 @@ struct ArrivalRow: Identifiable, Equatable, Sendable {
 /// Turns the core's arrivals into rows, in the agency's time zone and the
 /// rider's language.
 struct ArrivalFormatter: Sendable {
-    var timeZone: TimeZone = .current
-    var locale: Locale = .current
+    let timeZone: TimeZone
+    let locale: Locale
+    /// Made once: a style per time would be rebuilt for every bus.
+    private let timeStyle: Date.FormatStyle
 
     /// Times in the agency's time zone (`status`), else the iPhone's.
     init(status: FeedStatus?, locale: Locale) {
@@ -91,14 +93,15 @@ struct ArrivalFormatter: Sendable {
     init(timeZone: TimeZone = .current, locale: Locale = .current) {
         self.timeZone = timeZone
         self.locale = locale
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = timeZone
+        style.locale = locale
+        timeStyle = style
     }
 
     /// "8:52 PM", "20:52", "٨:٥٢ م".
     func time(_ unix: Int64) -> String {
-        var style = Date.FormatStyle(date: .omitted, time: .shortened)
-        style.timeZone = timeZone
-        style.locale = locale
-        return Date(unixTime: unix).formatted(style)
+        Date(unixTime: unix).formatted(timeStyle)
     }
 
     func row(_ item: ArrivalItem) -> ArrivalRow {

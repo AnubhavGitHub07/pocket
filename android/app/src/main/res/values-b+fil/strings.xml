@@ -19,7 +19,6 @@
     <string name="feeds_static_label">Static GTFS (.zip)</string>
     <string name="feeds_realtime_header">Real-time (inirerekomenda)</string>
     <string name="feeds_trip_updates">Mga Update sa Biyahe</string>
-    <string name="feeds_vehicle_positions">Mga Posisyon ng Sasakyan (opsyonal)</string>
     <string name="feeds_realtime_footer">Kung walang real-time, mga naka-iskedyul na oras lang ang ipinapakita ng OBA Pocket.</string>
     <string name="feeds_key_header">API key (opsyonal)</string>
     <string name="feeds_key_name">Pangalan ng key</string>
@@ -70,6 +69,8 @@
     <string name="show_my_location">Ipakita ang aking lokasyon</string>
     <string name="location_off_title">Naka-off ang lokasyon para sa OBA Pocket</string>
     <string name="location_off_message">Para makita ang mga hintuan malapit sa iyo, payagan ang lokasyon sa Settings.</string>
+    <string name="location_failed_title">Hindi mahanap kung nasaan ka</string>
+    <string name="location_failed_message">Maghanap na lang ng mga hintuan sa pag-usog ng mapa o sa paghahanap.</string>
     <string name="open_settings">Buksan ang Settings</string>
     <string name="not_now">Hindi Ngayon</string>
     <string name="stop_pin_action">Ipakita ang mga susunod na bus sa hintuang ito</string>
@@ -82,6 +83,8 @@
     <string name="my_stops">Aking mga Hintuan</string>
     <string name="my_stops_none_saved">Wala pang naka-save</string>
     <string name="my_stops_failed">Hindi makuha ang mga oras</string>
+    <string name="my_stops_gone">Wala na sa iskedyul ng ahensiyang ito</string>
+    <string name="remove_gone_stop">Alisin sa Aking mga Hintuan</string>
     <string name="my_stops_live">Live · %1$s</string>
     <string name="my_stops_scheduled">Mga oras sa iskedyul · %1$s</string>
     <string name="my_stops_expand">Ipakita ang higit pa sa Aking mga Hintuan</string>

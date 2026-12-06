@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.onebusaway.pocket.core.FeedConfig
 import org.onebusaway.pocket.core.PocketException
+import org.onebusaway.pocket.core.RealtimeProblem
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.core.SetupProgress
 import org.onebusaway.pocket.model.SetupModel.Phase
@@ -34,7 +35,7 @@ class SetupModelTest {
             attempts += 1
             if (attempts == 1) {
                 visibility.leave()
-                throw PocketException.Offline("Couldn't connect.")
+                throw PocketException.Offline("dns error")
             }
             FakePocketService.status()
         }
@@ -51,7 +52,7 @@ class SetupModelTest {
     }
 
     @Test fun aFailureOnScreenIsAFailure() = runTest {
-        service.setupScript = { _, _ -> throw PocketException.Offline("Couldn't connect. Check your internet connection and try again.") }
+        service.setupScript = { _, _ -> throw PocketException.Offline("dns error") }
         val setup = model()
         setup.run()
         assertEquals(1, service.setupConfigs.size)
@@ -62,7 +63,7 @@ class SetupModelTest {
     @Test fun aFeedProblemInTheBackgroundIsStillAFailure() = runTest {
         service.setupScript = { _, _ ->
             visibility.leave()
-            throw PocketException.ServerException("The server answered with an error (HTTP 404). Check the link and try again.")
+            throw PocketException.ServerException(404u)
         }
         val setup = model()
         setup.run()
@@ -74,7 +75,7 @@ class SetupModelTest {
         service.setupScript = { _, _ ->
             visibility.leave()
             visibility.comeBack()
-            throw PocketException.Offline("down")
+            throw PocketException.Offline("dns error")
         }
         val setup = model()
         setup.run()
@@ -136,7 +137,7 @@ class SetupModelTest {
         assertEquals(StepState.Active("Contacting the trip updates feed", null), setup.step(StepKind.Realtime))
         setup.apply(SetupProgress.RealtimeChecked(RealtimeStatus.Available))
         assertEquals(StepState.Done("Live updates are coming in"), setup.step(StepKind.Realtime))
-        setup.apply(SetupProgress.RealtimeChecked(RealtimeStatus.Unavailable("The real-time feed couldn't be read.")))
+        setup.apply(SetupProgress.RealtimeChecked(RealtimeStatus.Unavailable(RealtimeProblem.Unreadable)))
         assertEquals(StepState.Unavailable("The real-time feed couldn't be read."), setup.step(StepKind.Realtime))
         setup.apply(SetupProgress.RealtimeChecked(RealtimeStatus.NotConfigured))
         assertEquals(StepState.Skipped("No real-time link, so times will come from the schedule"), setup.step(StepKind.Realtime))
@@ -163,7 +164,7 @@ class SetupModelTest {
         var fail = true
         service.setupScript = { _, report ->
             report(SetupProgress.Downloading(1_000_000uL, 2_000_000uL))
-            if (fail) throw PocketException.NotAGtfsZip("That link didn't download a GTFS schedule.")
+            if (fail) throw PocketException.NotAGtfsZip()
             FakePocketService.status()
         }
         val setup = model()
@@ -180,7 +181,7 @@ class SetupModelTest {
         service.setupScript = { _, report ->
             report(SetupProgress.Downloading(0uL, 100uL))
             gate.await()
-            throw PocketException.Canceled("Setup was canceled.")
+            throw PocketException.Canceled()
         }
         val setup = model()
         val run = launch { setup.run() }
@@ -231,6 +232,6 @@ class SetupModelTest {
 
     @Test fun kickerNamesTheAgency() {
         assertEquals("King County Metro · Seattle", model().kicker)
-        assertEquals("gtfs.example.org", model(FeedConfig("https://gtfs.example.org/feed.zip", null, null, emptyList())).kicker)
+        assertEquals("gtfs.example.org", model(FeedConfig("https://gtfs.example.org/feed.zip", null, emptyList())).kicker)
     }
 }

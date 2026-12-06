@@ -19,14 +19,20 @@ mod error;
 mod net;
 mod pocket;
 mod realtime;
+mod secret;
 mod setup;
 #[cfg(test)]
 mod testutil;
 mod transport;
 mod view;
 
-pub use config::{FeedConfig, Header, RealtimeCheck, RealtimeStatus, seattle_preset};
-pub use error::PocketError;
-pub use pocket::{FeedStatus, MapRegion, Pocket, SetupListener, SetupProgress};
+pub use config::{
+    FeedConfig, Header, RealtimeCheck, RealtimeProblem, RealtimeStatus, seattle_preset,
+};
+pub use error::{PocketError, realtime_problem_message, rider_message};
+pub use pocket::{FeedStatus, MapRegion, Pocket, SetupListener, SetupProgress, SetupState};
+pub use secret::{SecretError, SecretStore};
 pub use transport::{HttpRequest, HttpResponse, HttpTransport, TransportError, set_http_transport};
-pub use view::{ArrivalItem, ArrivalStatus, StopArrivals, StopList, StopSummary};
+pub use view::{
+    ArrivalItem, ArrivalStatus, StopArrivals, StopList, StopSummary, arrival_counted_from,
+};

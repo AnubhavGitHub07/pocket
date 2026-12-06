@@ -82,13 +82,18 @@ struct MyStopsPanel: View {
                 .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
             }
             ForEach(map.board) { stop in
-                BoardCard(stop: stop, rows: map.rows(for: stop)) {
-                    Task { await map.open(stop.id) }
+                if stop.isGone {
+                    GoneStopCard(stop: stop) { map.unsave(stop.id) }
+                } else {
+                    BoardCard(stop: stop, rows: map.rows(for: stop)) {
+                        Task { await map.open(stop.id) }
+                    }
                 }
             }
             if map.sheetExpanded {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !map.board.isEmpty {
+                    // Not if the widget's stop (the first) left the schedule.
+                    if map.board.first?.isGone == false {
                         Label {
                             Text("Your first stop is also a Home Screen widget.",
                                  comment: "My Stops: the first saved stop can be added to the Home Screen as a widget.")
@@ -133,7 +138,7 @@ private struct BoardCard: View {
                     Spacer()
                     Image(systemName: "chevron.forward")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.secondaryText)
                         .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 16)
@@ -163,6 +168,32 @@ private struct BoardCard: View {
     }
 }
 
+/// A saved stop the schedule no longer has: nothing to open, only removed.
+private struct GoneStopCard: View {
+    let stop: BoardStop
+    let remove: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(stop.title)
+                    .font(.headline)
+                Text(stop.subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(Color.secondaryText)
+            }
+            .accessibilityElement(children: .combine)
+            Button(action: remove) {
+                Text("Remove from My Stops", comment: "Button on a saved stop that’s no longer in the schedule: unsave it.")
+            }
+            .accessibilityIdentifier("remove-stop-\(stop.id)")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.systemBackground), in: .rect(cornerRadius: 12))
+    }
+}
+
 /// The panel under the map for the stop the rider tapped.
 struct SelectedStopPanel: View {
     @Bindable var map: MapModel
@@ -178,7 +209,6 @@ struct SelectedStopPanel: View {
         } content: {
             content
         }
-        .announces(map.selectionProblem)
     }
 
     private var header: some View {
@@ -187,7 +217,7 @@ struct SelectedStopPanel: View {
                 Text(stop.name)
                     .font(.title3.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text(map.selectedMeta)
+                Text(map.selected?.meta ?? "")
                     .font(.subheadline)
                     // Not grey: on the glass, over a bright map, grey falls
                     // short of readable contrast.
@@ -280,6 +310,15 @@ struct SelectedStopPanel: View {
         .padding(.horizontal, 16)
         // The scroll view adds the home indicator's room below.
         .padding(.bottom, 16)
+        // VoiceOver, from anywhere below the header: the Routes rotor jumps
+        // from one route's next bus to the next route's (each row found by
+        // its ForEach id).
+        .accessibilityElement(children: .contain)
+        .accessibilityRotor(Words("Routes", comment: "VoiceOver rotor on a stop’s buses: jumps to each route’s next bus.")) {
+            ForEach(map.nextBusOfEachRoute) { row in
+                AccessibilityRotorEntry(Text(verbatim: row.accessibilityLabel), id: row.id)
+            }
+        }
     }
 }
 

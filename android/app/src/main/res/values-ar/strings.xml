@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS الثابت (.zip)</string>
     <string name="feeds_realtime_header">الوقت الحقيقي (موصى به)</string>
     <string name="feeds_trip_updates">تحديثات الرحلات</string>
-    <string name="feeds_vehicle_positions">مواقع المركبات (اختياري)</string>
     <string name="feeds_realtime_footer">بدون البيانات في الوقت الحقيقي، يعرض OBA Pocket المواعيد المجدولة فقط.</string>
     <string name="feeds_key_header">مفتاح API (اختياري)</string>
     <string name="feeds_key_name">اسم المفتاح</string>
@@ -74,6 +73,8 @@
     <string name="show_my_location">عرض موقعي</string>
     <string name="location_off_title">خدمة الموقع متوقفة لتطبيق OBA Pocket</string>
     <string name="location_off_message">لرؤية المحطات القريبة منك، اسمح بالوصول إلى الموقع في الإعدادات.</string>
+    <string name="location_failed_title">تعذّر العثور على موقعك</string>
+    <string name="location_failed_message">ابحث عن المحطات بتحريك الخريطة أو بالبحث بدلاً من ذلك.</string>
     <string name="open_settings">فتح الإعدادات</string>
     <string name="not_now">ليس الآن</string>
     <string name="stop_pin_action">اعرض الحافلات القادمة إلى هذه المحطة</string>
@@ -86,6 +87,8 @@
     <string name="my_stops">محطاتي</string>
     <string name="my_stops_none_saved">لا توجد محطات محفوظة بعد</string>
     <string name="my_stops_failed">تعذّر جلب المواعيد</string>
+    <string name="my_stops_gone">لم تعد في جدول هذه الوكالة</string>
+    <string name="remove_gone_stop">إزالة من محطاتي</string>
     <string name="my_stops_live">مباشر · %1$s</string>
     <string name="my_stops_scheduled">المواعيد المجدولة · %1$s</string>
     <string name="my_stops_expand">اعرض المزيد من محطاتي</string>

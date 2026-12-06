@@ -19,7 +19,6 @@
     <string name="feeds_static_label">靜態 GTFS (.zip)</string>
     <string name="feeds_realtime_header">即時資料（建議）</string>
     <string name="feeds_trip_updates">班次更新（Trip Updates）</string>
-    <string name="feeds_vehicle_positions">車輛位置（選填）</string>
     <string name="feeds_realtime_footer">沒有即時資料時，OBA Pocket 只會顯示預定時間。</string>
     <string name="feeds_key_header">API 金鑰（選填）</string>
     <string name="feeds_key_name">金鑰名稱</string>
@@ -69,6 +68,8 @@
     <string name="show_my_location">顯示我的位置</string>
     <string name="location_off_title">OBA Pocket 的定位權限已關閉</string>
     <string name="location_off_message">若要查看您附近的站牌，請在「設定」中允許取用位置。</string>
+    <string name="location_failed_title">無法確定你的位置</string>
+    <string name="location_failed_message">請改為移動地圖或搜尋來尋找站牌。</string>
     <string name="open_settings">打開設定</string>
     <string name="not_now">稍後再說</string>
     <string name="stop_pin_action">顯示此站牌的下一班公車</string>
@@ -81,6 +82,8 @@
     <string name="my_stops">我的站牌</string>
     <string name="my_stops_none_saved">尚未儲存任何站牌</string>
     <string name="my_stops_failed">無法取得到站時間</string>
+    <string name="my_stops_gone">已不在該客運業者的時刻表中</string>
+    <string name="remove_gone_stop">從我的站牌中移除</string>
     <string name="my_stops_live">即時 · %1$s</string>
     <string name="my_stops_scheduled">預定時間 · %1$s</string>
     <string name="my_stops_expand">展開「我的站牌」</string>

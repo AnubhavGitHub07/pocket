@@ -6,8 +6,10 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
+import org.onebusaway.pocket.R
 import org.onebusaway.pocket.core.ArrivalItem
 import org.onebusaway.pocket.core.RealtimeStatus
+import org.onebusaway.pocket.core.arrivalCountedFrom
 import org.onebusaway.pocket.service.PocketService
 
 /** What the home screen widget shows: the iPhone widget's `StopWidgetContent`. */
@@ -21,6 +23,9 @@ sealed interface StopWidgetContent {
     /** The stop's times couldn't be read. */
     data class Unavailable(val stopId: String) : StopWidgetContent
 
+    /** The stop isn't in the schedule any more (dropped by an update). */
+    data class Gone(val stopId: String) : StopWidgetContent
+
     /** A stop and its next buses (none soon, if `rows` is empty). */
     data class Board(val board: StopWidgetBoard) : StopWidgetContent
 
@@ -29,7 +34,9 @@ sealed interface StopWidgetContent {
         get() = when (this) {
             is Board -> PocketLink.stop(board.stopId)
             is Unavailable -> PocketLink.stop(stopId)
-            NotSetUp, NoSavedStops -> null
+            // Just the app: the map can't show a stop that's gone (My
+            // Stops lists it, with Unsave).
+            NotSetUp, NoSavedStops, is Gone -> null
         }
 }
 
@@ -43,12 +50,22 @@ data class StopWidgetBoard(
     val isLive: Boolean,
     /** When the times were fetched ("8:52 PM"): widgets refresh only now and then, so it always says. */
     val asOf: String,
+    /**
+     * "As of 8:52 PM", or "Scheduled times · 8:52 PM" without real-time:
+     * the timetable's minutes can be minutes off the app's, so it says so,
+     * as My Stops does.
+     */
+    val status: String,
 ) {
-    /** The first bus that's coming (not canceled), and the rest after it; null if none is. */
+    /**
+     * The next bus that's coming (not canceled), and the buses after it;
+     * null if none is. A canceled bus due before the next is left out:
+     * listed under it, it would read as coming after.
+     */
     fun split(): Pair<ArrivalRow, List<ArrivalRow>>? {
         val index = rows.indexOfFirst { !it.isCanceled }
         if (index < 0) return null
-        return rows[index] to rows.filterIndexed { i, _ -> i != index }
+        return rows[index] to rows.drop(index + 1)
     }
 }
 
@@ -66,33 +83,46 @@ class StopWidgetTimeline(
     private val formats: RiderFormats,
     private val deviceZone: ZoneId = ZoneId.systemDefault(),
 ) {
-    /** The chosen stop ([chosen]) while it's saved, else the first saved stop. */
+    /**
+     * The chosen stop ([chosen]) while it's saved, else the first saved stop
+     * still in the schedule (the rest asked for only if the first has left it).
+     */
     suspend fun content(chosen: String?, now: Instant): StopWidgetContent {
         val service = service ?: return StopWidgetContent.NotSetUp
-        if (!safely { service.isSetUp() }.let { it == true }) return StopWidgetContent.NotSetUp
-        val stopId = chosen?.takeIf { it in savedStopIds } ?: savedStopIds.firstOrNull()
-            ?: return StopWidgetContent.NoSavedStops
-        val board = safely { service.arrivals(listOf(stopId), now, ArrivalWindow.MINUTES).firstOrNull() }
-            ?: return StopWidgetContent.Unavailable(stopId)
-        val status = safely { service.feedStatus() }
+        if (orNull { service.isSetUp() } != true) return StopWidgetContent.NotSetUp
+        val stopIds = chosen?.takeIf { it in savedStopIds }?.let(::listOf) ?: savedStopIds
+        val first = stopIds.firstOrNull() ?: return StopWidgetContent.NoSavedStops
+        // Stops no longer in the schedule are left out.
+        suspend fun firstBoard(ids: List<String>) =
+            ids.takeIf { it.isNotEmpty() }?.let { service.arrivals(it, now, ArrivalWindow.MINUTES).firstOrNull() }
+        // The stop a failure is about: the first, or, once it's known to be
+        // gone, the next (a tap opens it; the map can't show a gone stop).
+        var asked = first
+        val board = try {
+            firstBoard(listOf(first)) ?: run {
+                asked = stopIds.getOrNull(1) ?: first
+                firstBoard(stopIds.drop(1))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return StopWidgetContent.Unavailable(asked)
+        } ?: return StopWidgetContent.Gone(first)
+        val stopId = board.stopId
+        val status = orNull { service.feedStatus() }
         val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
+        val isLive = board.realtime == RealtimeStatus.Available
+        val asOf = formatter.time(now.epochSecond)
         return StopWidgetContent.Board(
             StopWidgetBoard(
                 stopId = stopId,
                 title = board.stopName,
                 rows = rows(board.arrivals, now, formatter),
-                isLive = board.realtime == RealtimeStatus.Available,
-                asOf = formatter.time(now.epochSecond),
+                isLive = isLive,
+                asOf = asOf,
+                status = strings.get(if (isLive) R.string.widget_as_of else R.string.my_stops_scheduled, asOf),
             ),
         )
-    }
-
-    private suspend fun <T> safely(block: suspend () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        null
     }
 
     companion object {
@@ -116,12 +146,8 @@ class StopWidgetTimeline(
     }
 }
 
-/** This arrival with its minutes counted from [at], rounded as the core rounds them. */
-fun ArrivalItem.counted(at: Instant): ArrivalItem {
-    val seconds = (predictedTime ?: scheduledTime) - at.epochSecond
-    val minutes = if (seconds >= 0) (seconds + 30) / 60 else -((-seconds + 30) / 60)
-    return copy(minutesUntil = minutes)
-}
+/** This arrival with its minutes counted from [at], by the core. */
+fun ArrivalItem.counted(at: Instant): ArrivalItem = arrivalCountedFrom(this, at.epochSecond)
 
 /** Links into the app, such as the widget's: `obapocket://stop?id=431` opens the map on stop 431. */
 object PocketLink {

@@ -19,7 +19,6 @@
     <string name="feeds_static_label">Statyczny GTFS (.zip)</string>
     <string name="feeds_realtime_header">Czas rzeczywisty (zalecane)</string>
     <string name="feeds_trip_updates">Aktualizacje kursów (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">Pozycje pojazdów (Vehicle Positions, opcjonalnie)</string>
     <string name="feeds_realtime_footer">Bez danych w czasie rzeczywistym OBA Pocket pokazuje tylko godziny z rozkładu.</string>
     <string name="feeds_key_header">Klucz API (opcjonalnie)</string>
     <string name="feeds_key_name">Nazwa klucza</string>
@@ -72,6 +71,8 @@
     <string name="show_my_location">Pokaż moją lokalizację</string>
     <string name="location_off_title">Lokalizacja jest wyłączona dla OBA Pocket</string>
     <string name="location_off_message">Aby zobaczyć przystanki w pobliżu, zezwól na dostęp do lokalizacji w Ustawieniach.</string>
+    <string name="location_failed_title">Nie udało się ustalić, gdzie jesteś</string>
+    <string name="location_failed_message">Zamiast tego znajdź przystanki, przesuwając mapę lub wyszukując.</string>
     <string name="open_settings">Otwórz Ustawienia</string>
     <string name="not_now">Nie teraz</string>
     <string name="stop_pin_action">Pokaż najbliższe autobusy z tego przystanku</string>
@@ -84,6 +85,8 @@
     <string name="my_stops">Moje przystanki</string>
     <string name="my_stops_none_saved">Brak zapisanych przystanków</string>
     <string name="my_stops_failed">Nie udało się pobrać godzin</string>
+    <string name="my_stops_gone">Nie ma go już w rozkładzie tego przewoźnika</string>
+    <string name="remove_gone_stop">Usuń z Moich przystanków</string>
     <string name="my_stops_live">Na żywo · %1$s</string>
     <string name="my_stops_scheduled">Godziny z rozkładu · %1$s</string>
     <string name="my_stops_expand">Pokaż więcej z listy Moje przystanki</string>

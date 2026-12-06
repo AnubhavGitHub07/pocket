@@ -33,7 +33,11 @@ GTFS + GTFS-RT ──► arrivals ──► a layout ─────────
   quotes, accents) to what a display can draw. Both layouts already do
   this.
 - **The firmware's `Display` trait** (`crates/oba-pocket-esp32/src/display.rs`)
-  is all `main.rs` needs from a board: `status`, `prepare` and `show`.
+  is all `main.rs` needs from a board: `status`, `prepare` and `show`, and
+  optionally `failed`. A display that keeps its image without power (e-ink)
+  should draw something in its board's `setup`, or it shows the last
+  session's times until the first poll (`Board::waiting` builds a board for
+  that).
 
 ## Step 0: see it before you build it
 

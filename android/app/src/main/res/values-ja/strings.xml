@@ -19,7 +19,6 @@
     <string name="feeds_static_label">静的 GTFS（.zip）</string>
     <string name="feeds_realtime_header">リアルタイム（推奨）</string>
     <string name="feeds_trip_updates">運行情報（Trip Updates）</string>
-    <string name="feeds_vehicle_positions">車両位置（Vehicle Positions、任意）</string>
     <string name="feeds_realtime_footer">リアルタイムがない場合、OBA Pocket は時刻表の時刻のみを表示します。</string>
     <string name="feeds_key_header">APIキー（任意）</string>
     <string name="feeds_key_name">キー名</string>
@@ -69,6 +68,8 @@
     <string name="show_my_location">現在地を表示</string>
     <string name="location_off_title">OBA Pocket の位置情報がオフです</string>
     <string name="location_off_message">近くの停留所を表示するには、設定で位置情報を許可してください。</string>
+    <string name="location_failed_title">現在地を取得できませんでした</string>
+    <string name="location_failed_message">代わりに地図を動かすか検索して停留所を探してください。</string>
     <string name="open_settings">設定を開く</string>
     <string name="not_now">後で</string>
     <string name="stop_pin_action">この停留所の次のバスを表示</string>
@@ -81,6 +82,8 @@
     <string name="my_stops">マイ停留所</string>
     <string name="my_stops_none_saved">まだ保存されていません</string>
     <string name="my_stops_failed">時刻を取得できませんでした</string>
+    <string name="my_stops_gone">この事業者の時刻表にはもうありません</string>
+    <string name="remove_gone_stop">マイ停留所から削除</string>
     <string name="my_stops_live">リアルタイム · %1$s</string>
     <string name="my_stops_scheduled">時刻表の時刻 · %1$s</string>
     <string name="my_stops_expand">マイ停留所を広げて表示</string>

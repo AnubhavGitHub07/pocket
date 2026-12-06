@@ -19,7 +19,6 @@
     <string name="feeds_static_label">ቀዋሚ GTFS (.zip)</string>
     <string name="feeds_realtime_header">ብቐጥታ (ዝምከር)</string>
     <string name="feeds_trip_updates">ምምሕያሽ ጉዕዞታት</string>
-    <string name="feeds_vehicle_positions">ቦታ ተሽከርከርቲ (ኣማራጺ)</string>
     <string name="feeds_realtime_footer">ብዘይ ናይ ብቐጥታ ሓበሬታ፣ OBA Pocket ዝተመደበ ሰዓታት ጥራይ የርኢ።</string>
     <string name="feeds_key_header">API መፍትሕ (ኣማራጺ)</string>
     <string name="feeds_key_name">ስም መፍትሕ</string>
@@ -70,6 +69,8 @@
     <string name="show_my_location">ቦታይ ኣርኢ</string>
     <string name="location_off_title">ኣገልግሎት ቦታ ን OBA Pocket ተዓጽዩ ኣሎ</string>
     <string name="location_off_message">ኣብ ጥቓኻ ዘለዉ መዕረፍታት ንምርኣይ፣ ኣብ ቅጥዕታት ቦታ ፍቐድ።</string>
+    <string name="location_failed_title">ኣበይ ከም ዘለኻ ክርከብ ኣይከኣለን</string>
+    <string name="location_failed_message">ኣብ ክንዲኡ ካርታ ብምንቅስቓስ ወይ ብምድላይ መዕረፍታት ርኸብ።</string>
     <string name="open_settings">ቅጥዕታት ክፈት</string>
     <string name="not_now">ሕጂ ኣይኮነን</string>
     <string name="stop_pin_action">ናይዚ መዕረፊ ዝቕጽሉ ኣውቶቡሳት ኣርኢ</string>
@@ -82,6 +83,8 @@
     <string name="my_stops">መዕረፍታተይ</string>
     <string name="my_stops_none_saved">ገና ዝተዓቀበ የለን</string>
     <string name="my_stops_failed">ሰዓታት ክርከብ ኣይከኣለን</string>
+    <string name="my_stops_gone">ኣብ ሰሌዳ ግዜ ናይዚ ትካል የለን</string>
+    <string name="remove_gone_stop">ካብ መዕረፍታተይ ኣውጽእ</string>
     <string name="my_stops_live">ብቐጥታ · %1$s</string>
     <string name="my_stops_scheduled">ዝተመደበ ሰዓታት · %1$s</string>
     <string name="my_stops_expand">ዝያዳ ካብ መዕረፍታተይ ኣርኢ</string>

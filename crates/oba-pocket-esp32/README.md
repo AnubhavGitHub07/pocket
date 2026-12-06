@@ -173,10 +173,29 @@ A poll of both feeds takes about 22 seconds at rush hour, mostly downloading
 the 1.15 MB TripUpdates feed.
 
 On internal RAM alone there isn't room to hold the last poll's data through
-the next download, so without PSRAM carry-forward (predicting a trip for a
-few minutes after it drops out of the feed) is off, and such trips show their
-schedule. With PSRAM it's on. The trimmed Wi-Fi and mbedTLS buffers in
-`sdkconfig.defaults` are what make the internal-RAM-only case fit.
+the next download, so without PSRAM carry-forward (predicting a trip for a few
+minutes after it drops out of the feed) is off, and such trips show their
+schedule. With PSRAM it's on, and each poll drops the last poll's record for a
+trip as soon as it decodes the new one, so the two polls' records are never
+both held in full (the core's `carry_forward_memory` test). Whether that's
+enough to turn it on without PSRAM needs measuring on a board: the last poll
+is still held whole through the next TLS handshake. The trimmed Wi-Fi and
+mbedTLS buffers in `sdkconfig.defaults` are what make the internal-RAM-only
+case fit.
+
+### Feeds cut off partway
+
+A feed that arrives with a `Content-Length` or in chunks (King County
+Metro's S3 feeds send `Content-Length`) is rejected if the connection closes
+before its end. For that poll, a board with PSRAM keeps the trips decoded
+before the cut and carries the rest forward from the last poll, and one
+without PSRAM shows their schedule. A server that sends neither just closes the connection when the
+body ends, so a drop partway through looks like a clean end. If the cut
+falls between two entities, the feed still decodes, missing the trips after
+the cut, and GTFS-RT has no entity count to tell. With PSRAM, carry-forward
+fills those trips in from the last poll; without it, they show their
+schedule for that poll. Rejecting such a feed wouldn't help a board without
+PSRAM: every trip would show its schedule instead of only the missing ones.
 
 `scripts/serial-log.py` resets the board and prints its log without an
 interactive terminal.

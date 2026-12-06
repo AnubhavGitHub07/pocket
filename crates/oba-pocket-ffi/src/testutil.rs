@@ -65,11 +65,17 @@ pub fn trip_updates() -> Vec<u8> {
 
 /// The fixture feed, zipped.
 pub fn gtfs_zip() -> Vec<u8> {
+    gtfs_zip_with(|_, body| body.to_owned())
+}
+
+/// The fixture feed, zipped, with each file's text passed through `edit`
+/// (given the file's name).
+pub fn gtfs_zip_with(edit: impl Fn(&str, &str) -> String) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, body) in FILES {
         zip.start_file(name, zip::write::SimpleFileOptions::default())
             .unwrap();
-        zip.write_all(body.as_bytes()).unwrap();
+        zip.write_all(edit(name, body).as_bytes()).unwrap();
     }
     zip.finish().unwrap().into_inner()
 }
@@ -89,6 +95,10 @@ pub struct Reply {
     /// Send the body in this many pieces, pausing between them.
     pub pieces: usize,
     pub pause: Duration,
+    /// Sent as `Location`, for a redirect.
+    pub location: Option<String>,
+    /// Sent as `ETag`; a request with `If-None-Match` naming it gets 304.
+    pub etag: Option<String>,
 }
 
 impl Reply {
@@ -98,6 +108,16 @@ impl Reply {
             body,
             pieces: 1,
             pause: Duration::ZERO,
+            location: None,
+            etag: None,
+        }
+    }
+
+    /// A `status` redirect to `location`.
+    pub fn redirect(status: u16, location: &str) -> Reply {
+        Reply {
+            location: Some(location.into()),
+            ..Reply::status(status)
         }
     }
 
@@ -107,6 +127,8 @@ impl Reply {
             body: b"error".to_vec(),
             pieces: 1,
             pause: Duration::ZERO,
+            location: None,
+            etag: None,
         }
     }
 
@@ -117,6 +139,8 @@ impl Reply {
             body,
             pieces,
             pause,
+            location: None,
+            etag: None,
         }
     }
 }
@@ -181,7 +205,10 @@ impl Server {
             }
             headers.push(h.trim().to_lowercase());
         }
-        self.requests.lock().unwrap().push((path.clone(), headers));
+        self.requests
+            .lock()
+            .unwrap()
+            .push((path.clone(), headers.clone()));
         let reply = self
             .replies
             .lock()
@@ -189,9 +216,28 @@ impl Server {
             .get(&path)
             .cloned()
             .unwrap_or(Reply::status(404));
+        let reply = match &reply.etag {
+            Some(etag) if headers.contains(&format!("if-none-match: {}", etag.to_lowercase())) => {
+                Reply {
+                    body: Vec::new(),
+                    ..Reply::status(304)
+                }
+            }
+            _ => reply,
+        };
         let mut out = conn;
+        let location = reply
+            .location
+            .as_deref()
+            .map(|l| format!("Location: {l}\r\n"))
+            .unwrap_or_default()
+            + &reply
+                .etag
+                .as_deref()
+                .map(|e| format!("ETag: {e}\r\n"))
+                .unwrap_or_default();
         let head = format!(
-            "HTTP/1.1 {} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {} X\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n",
             reply.status,
             reply.body.len()
         );

@@ -29,20 +29,13 @@ struct StopWidgetView: View {
         case (_, .accessoryInline):
             Text(message)
         default:
-            WidgetMessage(text: message, compact: family == .accessoryRectangular)
+            WidgetMessage(
+                title: entry.content.messageTitle(), text: message, compact: family == .accessoryRectangular
+            )
         }
     }
 
-    private var message: String {
-        switch entry.content {
-        case .notSetUp:
-            String(localized: "Open OBA Pocket to set up your city", comment: "Widget, before an agency is set up. Keep “OBA Pocket” (the app’s name) as is.")
-        case .noSavedStops:
-            String(localized: "Save a stop in OBA Pocket to see it here", comment: "Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is.")
-        case .unavailable, .board:
-            String(localized: "Couldn’t get times", comment: "My Stops: the saved stops’ arrival times failed to load.")
-        }
-    }
+    private var message: String { entry.content.message() }
 }
 
 private extension WidgetFamily {
@@ -51,20 +44,13 @@ private extension WidgetFamily {
     }
 }
 
-/// "As of 8:52 PM": widgets refresh when iOS allows, so the time always shows.
-private func asOfText(_ board: StopWidgetBoard) -> Text {
-    Text("As of \(board.asOf)", comment: "Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM.")
+/// "As of 8:52 PM", or "Scheduled times · 8:52 PM" without real-time:
+/// widgets refresh when iOS allows, so the time always shows.
+private func statusText(_ board: StopWidgetBoard) -> Text {
+    Text(verbatim: board.status())
 }
 
 private var noBusesText: Text { Text(ArrivalWindow.noBuses) }
-
-/// The first bus that's coming (not canceled), and the rest after it.
-private func split(_ rows: [ArrivalRow]) -> (first: ArrivalRow, rest: [ArrivalRow])? {
-    guard let index = rows.firstIndex(where: { !$0.isCanceled }) else { return nil }
-    var rest = rows
-    let first = rest.remove(at: index)
-    return (first, rest)
-}
 
 /// The stop's name, as the agency writes it.
 private struct StopTitle: View {
@@ -86,11 +72,11 @@ private struct SmallBoard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             StopTitle(title: board.title, font: .caption.weight(.semibold))
-            if let coming = split(board.rows) {
+            if let coming = board.nextAndAfter {
                 // As many of the following buses as fit the text size.
                 ViewThatFits(in: .vertical) {
                     ForEach([2, 1, 0], id: \.self) { count in
-                        buses(coming.first, Array(coming.rest.prefix(count)))
+                        buses(coming.next, Array(coming.after.prefix(count)))
                     }
                 }
             } else {
@@ -99,7 +85,7 @@ private struct SmallBoard: View {
                     .foregroundStyle(Color.secondaryText)
                 Spacer(minLength: 0)
             }
-            asOfText(board)
+            statusText(board)
                 .font(.caption2)
                 .foregroundStyle(Color.secondaryText)
                 .lineLimit(2)
@@ -167,16 +153,34 @@ private struct SmallBoard: View {
 private struct MediumBoard: View {
     let board: StopWidgetBoard
 
+    private var title: some View {
+        StopTitle(title: board.title, font: .subheadline.weight(.semibold))
+    }
+
+    private var status: some View {
+        statusText(board)
+            .font(.caption2)
+            .foregroundStyle(Color.secondaryText)
+            .lineLimit(1)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                StopTitle(title: board.title, font: .subheadline.weight(.semibold))
-                Spacer(minLength: 8)
-                asOfText(board)
-                    .font(.caption2)
-                    .foregroundStyle(Color.secondaryText)
-                    .lineLimit(1)
-                    .layoutPriority(1)
+            // The status under the stop's name when both won't fit beside
+            // each other ("Scheduled times · 8:52 PM" at large text).
+            // The name asks for only part of the width, so a long one
+            // still truncates beside a status that fits, as before, rather
+            // than stacking and costing a bus.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    title.frame(idealWidth: 120, alignment: .leading)
+                    Spacer(minLength: 8)
+                    status.layoutPriority(1)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    title
+                    status
+                }
             }
             if board.rows.isEmpty {
                 noBusesText
@@ -221,19 +225,22 @@ private struct RectangularBoard: View {
     let board: StopWidgetBoard
 
     var body: some View {
-        // At large text sizes, the headsign and then the time give way.
+        // At large text sizes, the headsign gives way, then the status's
+        // second line (a long "Scheduled times" is cut short), then the
+        // status.
         ViewThatFits(in: .vertical) {
-            lines(headsign: true, asOf: true)
-            lines(headsign: false, asOf: true)
-            lines(headsign: false, asOf: false)
+            lines(headsign: true, statusLines: 2)
+            lines(headsign: false, statusLines: 2)
+            lines(headsign: false, statusLines: 1)
+            lines(headsign: false, statusLines: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .combine)
     }
 
-    private func lines(headsign: Bool, asOf: Bool) -> some View {
+    private func lines(headsign: Bool, statusLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let first = split(board.rows)?.first {
+            if let first = board.nextAndAfter?.next {
                 HStack(spacing: 4) {
                     Text(verbatim: first.route)
                         .fontWeight(.bold)
@@ -253,8 +260,8 @@ private struct RectangularBoard: View {
                 StopTitle(title: board.title, font: .headline)
                 if headsign { noBusesText.font(.caption) }
             }
-            if asOf {
-                asOfText(board).font(.caption2)
+            if statusLines > 0 {
+                statusText(board).font(.caption2).lineLimit(statusLines)
             }
         }
         .lineLimit(1)
@@ -266,7 +273,7 @@ private struct InlineBoard: View {
     let board: StopWidgetBoard
 
     var body: some View {
-        if let first = split(board.rows)?.first {
+        if let first = board.nextAndAfter?.next {
             Text(verbatim: "\(first.route) · \(first.minutes)")
                 .accessibilityLabel(first.accessibilityLabel)
         } else {
@@ -277,8 +284,12 @@ private struct InlineBoard: View {
 
 /// Why there are no buses to show, with the app's bus.
 private struct WidgetMessage: View {
+    /// Above the words ("Stop 431"), if anything.
+    let title: String?
     let text: String
     let compact: Bool
+    /// The bus grows with the text, as the symbol it replaced did.
+    @ScaledMetric(relativeTo: .title2) private var busSize: CGFloat = 26
 
     var body: some View {
         // The bus gives way to the words at large text sizes.
@@ -292,10 +303,17 @@ private struct WidgetMessage: View {
     private func message(bus: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if bus {
-                Image(systemName: "bus.fill")
-                    .font(.title2)
-                    .foregroundStyle(Color(Palette.accent))
+                // The app's own bus, as on the map's pins.
+                BusGlyph()
+                    .stroke(Color(Palette.accent), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .frame(width: busSize, height: busSize)
                     .accessibilityHidden(true)
+            }
+            if let title {
+                Text(title)
+                    .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
             if compact {
                 // The Lock Screen size is short: shrink rather than clip.

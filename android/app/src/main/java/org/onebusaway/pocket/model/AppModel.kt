@@ -101,7 +101,7 @@ class AppModel(
         }
 
     suspend fun start() {
-        if (runCatching { service.isSetUp() }.getOrDefault(false)) {
+        if (orNull { service.isSetUp() } == true) {
             showMap()
         } else {
             _state.update { it.copy(screen = Screen.Welcome) }
@@ -145,14 +145,17 @@ class AppModel(
         // Cancel is hidden once the map is built, but progress reaches the
         // screen a moment late and the core's final indexing can't be
         // interrupted, so a cancel can still come too late. The rider asked
-        // to stop: undo it, unless they've started another setup since.
+        // to stop: undo it, even if they've started another setup since,
+        // which waits for this (that one may fail, and mustn't leave this
+        // agency installed).
         val running = setupJob
         cleanupJob = scope.launch {
             running?.join()
             val state = canceled.state.value
             val finished = state.finishedDespiteCancel || state.phase == SetupModel.Phase.Finished
-            if (!finished || current.setup != null || current.screen == Screen.Map) return@launch
-            runCatching { service.reset() }
+            if (!finished || current.screen == Screen.Map) return@launch
+            orNull { service.reset() }
+            onScheduleChanged()
         }
     }
 
@@ -181,17 +184,11 @@ class AppModel(
         if (showingMap) return
         showingMap = true
         try {
-            val status = try {
-                service.feedStatus()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
-            feedConfig = status?.config ?: runCatching { service.savedConfig() }.getOrNull()
+            val status = orNull { service.feedStatus() }
+            feedConfig = status?.config ?: orNull { service.savedConfig() }
             feedStatus = status
             val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
-            val map = MapModel(service, savedStops, formatter, scope, now)
+            val map = MapModel(service, savedStops, formatter, scope, store = updateStore, now = now)
             _state.update { it.copy(map = map, setup = null, screen = Screen.Map) }
             showScheduleAge()
             onScheduleChanged()
@@ -230,7 +227,7 @@ class AppModel(
         if (current.screen != Screen.Map) return
         // Unreadable when the map showed: try again, or it'd never update.
         if (feedStatus == null && canUpdateAutomatically) {
-            feedStatus = runCatching { service.feedStatus() }.getOrNull()
+            feedStatus = orNull { service.feedStatus() }
         }
         // Its last day may have passed since the map showed: say so even
         // while an update is already under way.
@@ -300,7 +297,7 @@ class AppModel(
         settings.onUpdated = {
             // Unreadable just now: keep the old one, so updates by itself
             // and the ran-out warning carry on.
-            runCatching { service.feedStatus() }.getOrNull()?.let { feedStatus = it }
+            orNull { service.feedStatus() }?.let { feedStatus = it }
             showScheduleAge()
             onScheduleChanged()
             current.map?.load()
@@ -318,10 +315,20 @@ class AppModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(problem = riderMessage(e, strings)) }
-                return
+                // Failed before anything was gone: still set up, so say why
+                // and stay. Failed partway: the map can't work without its
+                // files, so finish starting over (setup clears what's left).
+                if (service.isSetUp()) {
+                    // Its files may have changed even so.
+                    onScheduleChanged()
+                    _state.update { it.copy(problem = riderMessage(e, strings)) }
+                    return
+                }
             }
             savedStops.removeAll()
+            // Starting over: the next agency opens on its whole area.
+            current.map?.forgetPlace()
+            updateStore?.putStringList(MapModel.LAST_REGION_KEY, null)
             onScheduleChanged()
             lastSettings = null
             feedConfig = null

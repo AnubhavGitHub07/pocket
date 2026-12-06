@@ -83,7 +83,6 @@ object XmlStrings : Strings {
 val SEATTLE_PRESET = FeedConfig(
     "https://metro.kingcounty.gov/GTFS/google_transit.zip",
     "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",
-    null,
     emptyList(),
 )
 
@@ -128,10 +127,14 @@ class FakePocketService(stops: List<StopSummary> = emptyList(), setUp: Boolean =
     var realtime: RealtimeStatus = RealtimeStatus.Available
     val arrivalCalls = mutableListOf<String>()
     val multiArrivalCalls = mutableListOf<List<String>>()
+    val stopLookups = mutableListOf<String>()
     val setupConfigs = mutableListOf<FeedConfig>()
     var cancels = 0
     var resets = 0
     var failure: Exception? = null
+
+    /** Stops whose times fail to load (asked for with others, they fail the lot). */
+    val failingStops = mutableSetOf<String>()
 
     /** What `setup` does; by default, reports a normal setup and succeeds. */
     var setupScript: suspend (FeedConfig, (SetupProgress) -> Unit) -> FeedStatus = { _, report ->
@@ -188,20 +191,25 @@ class FakePocketService(stops: List<StopSummary> = emptyList(), setUp: Boolean =
         return StopList(found.take(limit.toInt()), found.size > limit.toInt())
     }
 
-    override suspend fun stop(id: String): StopSummary? = stops.firstOrNull { it.id == id }
+    override suspend fun stop(id: String): StopSummary? {
+        stopLookups += id
+        return stops.firstOrNull { it.id == id }
+    }
 
     override suspend fun arrivals(stopId: String, now: Instant, windowMinutes: UInt): StopArrivals {
         failIfAsked()
         arrivalCalls += stopId
-        return StopArrivals(stopId, stops.firstOrNull { it.id == stopId }?.name ?: stopId, arrivals[stopId].orEmpty(), realtime)
+        val stop = stops.firstOrNull { it.id == stopId }
+        return StopArrivals(stopId, stop?.name ?: stopId, stop?.code, stop?.direction, arrivals[stopId].orEmpty(), realtime)
     }
 
     override suspend fun arrivals(stopIds: List<String>, now: Instant, windowMinutes: UInt): List<StopArrivals> {
         failIfAsked()
         multiArrivalCalls += stopIds
+        if (stopIds.any { it in failingStops }) throw org.onebusaway.pocket.core.PocketException.Storage("disk full")
         return stopIds.mapNotNull { id ->
             val stop = stops.firstOrNull { it.id == id } ?: return@mapNotNull null
-            StopArrivals(id, stop.name, arrivals[id].orEmpty(), realtime)
+            StopArrivals(id, stop.name, stop.code, stop.direction, arrivals[id].orEmpty(), realtime)
         }
     }
 

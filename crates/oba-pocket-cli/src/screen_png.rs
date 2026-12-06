@@ -64,7 +64,7 @@ pub fn write(board: &Board, panel: &Panel, updated: i64, scale: u32, path: &Path
         Role::Alert if mono => INK,
         Role::Alert => RED,
     });
-    let Ok(()) = board.draw_on(&mut target, panel, updated);
+    let Ok(()) = board.draw_on(&mut target, panel, Some(updated));
 
     let scale = scale.max(1);
     let (w, h) = (size.width * scale, size.height * scale);

@@ -72,7 +72,7 @@ class RiderTextTest {
     }
 
     @Test fun theCoresMessagesAreShownAsTheyAre() {
-        assertEquals("Stop 12 isn't in this agency's schedule.", riderMessage(PocketException.UnknownStop("Stop 12 isn't in this agency's schedule."), XmlStrings))
+        assertEquals("Stop 12 isn't in this agency's schedule.", riderMessage(PocketException.UnknownStop("12"), XmlStrings))
         assertEquals("Something went wrong. Try again.", riderMessage(RuntimeException("x"), XmlStrings))
     }
 

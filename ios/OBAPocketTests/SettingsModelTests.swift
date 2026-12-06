@@ -25,15 +25,27 @@ struct SettingsModelTests {
 
     @Test func realtimeLines() async {
         let settings = settings()
-        service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening - 120, status: .unavailable(message: "Live times aren’t available right now.")) }
+        service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening - 120, status: .unavailable(reason: .serverError(status: 503))) }
         await settings.load()
-        #expect(settings.realtimeLine == "Live times aren’t available right now. · checked 2 minutes ago")
+        // Two sentences: the problem is one already.
+        #expect(settings.realtimeLine == "The server answered with an error (HTTP 503). Check the link and try again. Checked 2 minutes ago.")
         service.state.withLock { $0.feedStatus.lastRealtime = RealtimeCheck(checkedAt: evening, status: .notConfigured) }
         await settings.load()
         #expect(settings.realtimeLine == "No real-time: times come from the schedule")
         service.state.withLock { $0.feedStatus.lastRealtime = nil }
         await settings.load()
         #expect(settings.realtimeLine == "Real-time not checked yet")
+    }
+
+    @Test func theFetchTimeKeepsCountingWhileSettingsIsOpen() async {
+        var clock = Date(unixTime: evening)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = seattle
+        let settings = SettingsModel(service: service, now: { clock }, locale: us, calendar: calendar)
+        await settings.load()
+        #expect(settings.realtimeLine == "Real-time working · fetched 12 seconds ago")
+        clock += 60
+        #expect(settings.realtimeLine == "Real-time working · fetched 1 minute ago")
     }
 
     @Test func aFetchThisMomentIsJustNow() async {
@@ -82,9 +94,33 @@ struct SettingsModelTests {
 
     @Test func aFailedUpdateSaysWhy() async {
         service.state.withLock { $0.savedConfig = seattlePreset() }
-        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "Couldn't connect.") } }
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(detail: "Couldn't connect.") } }
         let settings = settings()
         await settings.updateNow()
         #expect(settings.updateStatus == "Couldn’t connect. Check your internet connection and try again.")
+    }
+
+    @Test func aReloadThatFailsLikeTheUpdateIsntSaidTwice() async {
+        service.state.withLock { $0.savedConfig = seattlePreset() }
+        service.setupScript.withLock { [service] in
+            $0 = { _, _ in
+                service.state.withLock { $0.failure = .Offline(detail: "down") }
+                throw PocketError.Offline(detail: "down")
+            }
+        }
+        let settings = settings()
+        await settings.updateNow()
+        #expect(settings.announcement?.text == "Couldn’t connect. Check your internet connection and try again.")
+        #expect(settings.problem == settings.updateFailure)
+        #expect(settings.problemAnnouncement == nil)
+    }
+
+    @Test func aReloadThatFailsAfterTheMapIsReadyDoesntCutItOff() async {
+        service.state.withLock { $0.savedConfig = seattlePreset() }
+        let settings = settings()
+        settings.onUpdated = { [service] in service.state.withLock { $0.failure = .Offline(detail: "down") } }
+        await settings.updateNow()
+        #expect(settings.announcement?.text == "Your map is ready.")
+        #expect(settings.problemAnnouncement?.priority == .low)
     }
 }

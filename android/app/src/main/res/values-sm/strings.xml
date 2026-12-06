@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS tumau (.zip)</string>
     <string name="feeds_realtime_header">Taimi moni (fautuaina)</string>
     <string name="feeds_trip_updates">Suiga o Malaga</string>
-    <string name="feeds_vehicle_positions">Nofoaga o Taʻavale (e lē faʻamalosia)</string>
     <string name="feeds_realtime_footer">A aunoa ma le taimi moni, e faʻaali e OBA Pocket na o taimi fuataina.</string>
     <string name="feeds_key_header">Ki API (e lē faʻamalosia)</string>
     <string name="feeds_key_name">Igoa o le ki</string>
@@ -69,6 +68,8 @@
     <string name="show_my_location">Faʻaali loʻu nofoaga</string>
     <string name="location_off_title">Ua tape le nofoaga mo OBA Pocket</string>
     <string name="location_off_message">Ina ia vaʻai i nofoaga taofi latalata ia te oe, faʻataga le nofoaga i Faʻatulagaga.</string>
+    <string name="location_failed_title">Le mafai ona maua le mea o i ai oe</string>
+    <string name="location_failed_message">Saili nofoaga taofi e ala i le siitia o le faafanua po o le sailiga.</string>
     <string name="open_settings">Tatala Faʻatulagaga</string>
     <string name="not_now">E le o Nei</string>
     <string name="stop_pin_action">Faʻaali pasi o sosoo mai i lenei nofoaga taofi</string>
@@ -81,6 +82,8 @@
     <string name="my_stops">Oʻu Nofoaga Taofi</string>
     <string name="my_stops_none_saved">E leʻi teuina se mea</string>
     <string name="my_stops_failed">Le mafai ona maua taimi</string>
+    <string name="my_stops_gone">Ua le o i ai i le taimi faatulagaina a lenei ofisa</string>
+    <string name="remove_gone_stop">Aveese mai Oʻu Nofoaga Taofi</string>
     <string name="my_stops_live">Taimi moni · %1$s</string>
     <string name="my_stops_scheduled">Taimi fuataina · %1$s</string>
     <string name="my_stops_expand">Faʻaali atili Oʻu Nofoaga Taofi</string>

@@ -18,9 +18,13 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(settings.agencyName)
                             .font(.headline)
-                        Text(settings.realtimeLine)
-                            .font(.footnote)
-                            .foregroundStyle(Color.secondaryText)
+                        // "Fetched 12 seconds ago" keeps counting while open.
+                        // On the second, so "12 seconds" turns over when it should.
+                        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: Date.now.timeIntervalSinceReferenceDate.rounded(.down)), by: 1)) { _ in
+                            Text(settings.realtimeLine)
+                                .font(.footnote)
+                                .foregroundStyle(Color.secondaryText)
+                        }
                     }
                     .accessibilityElement(children: .combine)
 
@@ -131,7 +135,8 @@ struct SettingsView: View {
             // Covers a failed update too: SetupModel announces its message,
             // so `updateFailure` isn't announced again.
             .announces(settings.announcement)
-            .announces(settings.problem ?? app.problem)
+            .announces(settings.problemAnnouncement)
+            .announces(app.problemAnnouncement)
             .task { await settings.load() }
             .sheet(isPresented: $showsWantMore) {
                 WantMoreView(isSeattle: app.isSeattle)

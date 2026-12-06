@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS estático (.zip)</string>
     <string name="feeds_realtime_header">Tiempo real (recomendado)</string>
     <string name="feeds_trip_updates">Actualizaciones de viajes</string>
-    <string name="feeds_vehicle_positions">Posiciones de vehículos (opcional)</string>
     <string name="feeds_realtime_footer">Sin tiempo real, OBA Pocket solo muestra horas programadas.</string>
     <string name="feeds_key_header">Clave de API (opcional)</string>
     <string name="feeds_key_name">Nombre de la clave</string>
@@ -71,6 +70,8 @@
     <string name="show_my_location">Mostrar mi ubicación</string>
     <string name="location_off_title">La ubicación está desactivada para OBA Pocket</string>
     <string name="location_off_message">Para ver las paradas cercanas, permite el acceso a la ubicación en Ajustes.</string>
+    <string name="location_failed_title">No se pudo encontrar dónde estás</string>
+    <string name="location_failed_message">Busca paradas moviendo el mapa o con la búsqueda.</string>
     <string name="open_settings">Abrir Ajustes</string>
     <string name="not_now">Ahora no</string>
     <string name="stop_pin_action">Ver los próximos autobuses de esta parada</string>
@@ -83,6 +84,8 @@
     <string name="my_stops">Mis paradas</string>
     <string name="my_stops_none_saved">Aún no hay paradas guardadas</string>
     <string name="my_stops_failed">No se pudieron obtener los horarios</string>
+    <string name="my_stops_gone">Ya no está en el horario de esta agencia</string>
+    <string name="remove_gone_stop">Quitar de Mis paradas</string>
     <string name="my_stops_live">En vivo · %1$s</string>
     <string name="my_stops_scheduled">Horas programadas · %1$s</string>
     <string name="my_stops_expand">Ver más de Mis paradas</string>

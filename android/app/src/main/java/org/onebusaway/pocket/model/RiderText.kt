@@ -14,6 +14,9 @@ import java.time.format.DecimalStyle
 import java.util.Locale
 import org.onebusaway.pocket.R
 import org.onebusaway.pocket.core.PocketException
+import org.onebusaway.pocket.core.RealtimeProblem
+import org.onebusaway.pocket.core.realtimeProblemMessage
+import org.onebusaway.pocket.core.riderMessage as coreRiderMessage
 
 /**
  * The app's words, from res/values/strings.xml. The models take one so
@@ -196,10 +199,12 @@ fun timeAgo(then: Instant, now: Instant, strings: Strings, formats: RiderFormats
 }
 
 /**
- * What to tell a rider when something fails. The core's messages are
- * written for riders already (in English, for now).
+ * What to tell a rider when something fails: the core's message, written
+ * for riders (in English, for now). A core exception's own `message` lists
+ * its fields instead.
  */
-fun riderMessage(error: Throwable, strings: Strings): String {
-    val message = (error as? PocketException)?.message
-    return if (message.isNullOrBlank()) strings.get(R.string.error_generic) else message
-}
+fun riderMessage(error: Throwable, strings: Strings): String =
+    if (error is PocketException) coreRiderMessage(error) else strings.get(R.string.error_generic)
+
+/** Why real-time is unavailable, as the core tells riders (in English, for now). */
+fun realtimeProblem(reason: RealtimeProblem): String = realtimeProblemMessage(reason)

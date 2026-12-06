@@ -115,7 +115,7 @@ fn main() -> Result<()> {
     // A setup error ends `main`; say so on the display, which would otherwise
     // keep showing the last step.
     let mut wifi = net::wifi(modem, sys_loop, nvs, &config.wifi)
-        .inspect_err(|_| display.status("Wi-Fi setup fail"))?;
+        .inspect_err(|_| display.failed("Wi-Fi setup fail"))?;
     while let Err(e) = net::ensure_connected(&mut wifi) {
         warn!("Wi-Fi: {e:#}; retrying in 10 s");
         std::thread::sleep(Duration::from_secs(10));
@@ -124,7 +124,7 @@ fn main() -> Result<()> {
 
     // Don't show predictions until the clock is right (design doc §9).
     display.status("Setting clock");
-    let _sntp = net::sync_clock(&mut wifi).inspect_err(|_| display.status("Clock failed"))?;
+    let _sntp = net::sync_clock(&mut wifi).inspect_err(|_| display.failed("Clock failed"))?;
     info!("Clock synced");
 
     display.status("Getting buses");
@@ -140,7 +140,9 @@ fn main() -> Result<()> {
         if let Err(e) = net::ensure_connected(&mut wifi) {
             warn!("Wi-Fi: {e:#}");
         }
-        let mut realtime = net::fetch_realtime(&config.feeds, &index);
+        // The last poll's records go as the new poll replaces them, so the
+        // two polls' records are never both held in full.
+        let mut realtime = net::fetch_realtime(&config.feeds, &index, previous.as_mut());
         // After the download, which can take ~20 s, so the board's countdowns
         // are measured from when it's printed.
         let now = unix_now();

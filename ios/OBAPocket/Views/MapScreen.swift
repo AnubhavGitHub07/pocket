@@ -9,12 +9,13 @@ struct MapScreen: View {
     @Bindable var app: AppModel
     @Bindable var map: MapModel
 
-    @State private var position: MapCameraPosition = .automatic
     /// Made once, on appear: a `@State` default would build a new location
     /// manager every time this view is re-created.
     @State private var location: LocationPermission?
     @State private var located = false
     @State private var showsLocationOff = false
+    @State private var showsLocationRestricted = false
+    @State private var showsLocationFailed = false
     /// The screen's height between the safe areas, the panel's, and its
     /// header's (its smallest size).
     @State private var screenHeight: CGFloat = 800
@@ -41,28 +42,17 @@ struct MapScreen: View {
         .onAppear {
             if location == nil { location = LocationPermission() }
         }
+        // Here, not on the stop's panel: the panel is hidden while
+        // searching, and a problem found then must still be said.
+        .announces(map.selectionAnnouncement)
         .task { await map.autoRefresh() }
+        .task { await map.followSavedStops() }
+        .onChange(of: reduceMotion, initial: true) { _, reduce in map.reduceMotion = reduce }
         // On launch and each time the rider comes back: a week-old schedule
         // updates by itself. Not canceled with the view: it's Update Now.
         .onChange(of: scenePhase, initial: true) { _, phase in
             guard phase == .active else { return }
             Task { await app.updateScheduleIfOld() }
-        }
-        .onChange(of: map.initialRegion, initial: true) { _, region in
-            guard let region, position == .automatic else { return }
-            position = .region(MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: region.centerLat, longitude: region.centerLon),
-                span: MKCoordinateSpan(latitudeDelta: region.latSpan, longitudeDelta: region.lonSpan)
-            ))
-        }
-        .onChange(of: map.focus) { _, focus in
-            guard let focus else { return }
-            withAnimation(reduceMotion ? nil : .default) {
-                position = .region(MKCoordinateRegion(
-                    center: CLLocationCoordinate2D(latitude: focus.latitude, longitude: focus.longitude),
-                    latitudinalMeters: 500, longitudinalMeters: 500
-                ))
-            }
         }
         .sheet(item: $app.settings) { settings in
             SettingsView(app: app, settings: settings)
@@ -80,6 +70,21 @@ struct MapScreen: View {
             }
         } message: {
             Text("To see the stops near you, allow location in Settings.", comment: "Alert message. “Settings” is the iPhone’s Settings app.")
+        }
+        .alert(Text("Couldn’t find where you are", comment: "Alert title: the iPhone didn’t return a location when the rider asked to see stops near them."), isPresented: $showsLocationFailed) {
+            Button(role: .cancel) {} label: {
+                Text("OK", comment: "Alert button: dismiss.")
+            }
+        } message: {
+            Text("Find stops by moving the map or searching instead.", comment: "Alert message when the rider’s location can’t be used to find stops.")
+        }
+        // Screen Time or a managed iPhone: Settings can't turn it on.
+        .alert(Text("Location isn’t available on this iPhone", comment: "Alert title: Screen Time or the iPhone’s manager has turned location off, so the rider can’t allow it."), isPresented: $showsLocationRestricted) {
+            Button(role: .cancel) {} label: {
+                Text("OK", comment: "Alert button: dismiss.")
+            }
+        } message: {
+            Text("Find stops by moving the map or searching instead.", comment: "Alert message when the rider’s location can’t be used to find stops.")
         }
     }
 
@@ -115,7 +120,7 @@ struct MapScreen: View {
     }()
 
     private var searchableMap: some View {
-        StopMap(map: map, position: $position)
+        StopMap(map: map)
             .overlay(alignment: .top) {
                 if map.isSearching {
                     SearchResults(map: map) { searchFocused = false }
@@ -136,13 +141,14 @@ struct MapScreen: View {
 
     @ViewBuilder private func panel(_ proxy: FloatingPanelProxy) -> some View {
         if let selected = map.selected {
-            SelectedStopPanel(map: map, stop: selected, proxy: proxy, headerHeight: $panelHeaderHeight, openSettings: app.openSettings) {
+            SelectedStopPanel(map: map, stop: selected.stop, proxy: proxy, headerHeight: $panelHeaderHeight, openSettings: app.openSettings) {
                 app.showsWantMore = true
             }
         } else {
             MyStopsPanel(
                 map: map,
-                located: located,
+                // Restricted: Show Stops Near Me can never work, so it isn't offered.
+                located: located || location?.status == .restricted,
                 proxy: proxy,
                 headerHeight: $panelHeaderHeight,
                 locate: locate,
@@ -179,40 +185,55 @@ struct MapScreen: View {
     /// Centres on the rider, asking for location the first time.
     private func locate() {
         guard let location else { return }
-        if location.status == .denied {
+        switch location.status {
+        case .denied:
             showsLocationOff = true
             return
+        case .restricted:
+            showsLocationRestricted = true
+            return
+        case .notAsked, .allowed:
+            break
         }
-        location.locate { coordinate in
+        location.locate(found: { coordinate in
             located = true
-            withAnimation(reduceMotion ? nil : .default) {
-                position = .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 800, longitudinalMeters: 800))
-            }
-        }
+            map.centre(on: coordinate)
+        }, failed: {
+            // The map stays where it is.
+            showsLocationFailed = true
+        })
     }
 }
 
 /// The map and its stop pins, in a view of its own so search typing and
 /// panel changes don't rebuild the pins.
 private struct StopMap: View {
-    let map: MapModel
-    @Binding var position: MapCameraPosition
+    @Bindable var map: MapModel
+    /// Where the Stops rotor finds each pin, which MapKit hosts apart.
+    @Namespace private var pinRotor
 
     var body: some View {
-        Map(position: $position) {
+        Map(position: $map.position) {
             UserAnnotation()
-            // MapKit keeps an annotation's view while its identity holds, so
-            // the pin's look is part of its identity.
-            ForEach(pinItems) { pin in
-                Annotation(pin.stop.name, coordinate: CLLocationCoordinate2D(latitude: pin.stop.lat, longitude: pin.stop.lon), anchor: .center) {
-                    StopPin(stop: pin.stop, isSaved: pin.isSaved, isSelected: pin.isSelected) {
-                        map.select(pin.stop)
-                    }
+            // Each pin reads whether it's saved or selected itself: its
+            // identity is the stop alone, so MapKit keeps its annotation.
+            ForEach(map.pins) { pin in
+                let stop = pin.stop
+                Annotation(stop.name, coordinate: CLLocationCoordinate2D(latitude: stop.lat, longitude: stop.lon), anchor: .center) {
+                    StopPin(pin: pin, map: map)
+                        .accessibilityRotorEntry(id: stop.id, in: pinRotor)
                 }
                 .annotationTitles(.hidden)
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
+        // VoiceOver: the Stops rotor goes down the map through the stops in
+        // view (MapKit has no view for a pin out of sight).
+        .accessibilityRotor(Words("Stops", comment: "VoiceOver rotor on the map: jumps to each stop on it.")) {
+            ForEach(map.stopsInReadingOrder) { listing in
+                AccessibilityRotorEntry(Text(verbatim: listing.stop.name), id: listing.id, in: pinRotor)
+            }
+        }
         // The keyboard covers the map rather than shrinking it.
         .ignoresSafeArea(.keyboard)
         .mapControls {
@@ -221,42 +242,33 @@ private struct StopMap: View {
         }
         .onMapCameraChange(frequency: .onEnd) { context in
             let region = context.region
+            let camera = context.camera
             map.viewportChanged(Bounds(
                 minLat: region.center.latitude - region.span.latitudeDelta / 2,
                 maxLat: region.center.latitude + region.span.latitudeDelta / 2,
                 minLon: region.center.longitude - region.span.longitudeDelta / 2,
                 maxLon: region.center.longitude + region.span.longitudeDelta / 2
+            ), camera: MapPlace(
+                lat: camera.centerCoordinate.latitude, lon: camera.centerCoordinate.longitude,
+                distance: camera.distance, heading: camera.heading
             ))
         }
     }
-
-    private var pinItems: [PinItem] {
-        map.pins.map { stop in
-            PinItem(stop: stop, isSaved: map.isSaved(stop.id), isSelected: map.selected?.id == stop.id)
-        }
-    }
-}
-
-private struct PinItem: Identifiable {
-    let stop: StopSummary
-    let isSaved: Bool
-    let isSelected: Bool
-
-    var id: String { "\(stop.id)|\(isSaved)|\(isSelected)" }
 }
 
 /// A stop on the map: outlined, or filled green when saved or selected.
 private struct StopPin: View {
-    let stop: StopSummary
-    let isSaved: Bool
-    let isSelected: Bool
-    let action: () -> Void
-    @Environment(\.locale) private var locale
+    let pin: StopListing
+    let map: MapModel
+
+    private var stop: StopSummary { pin.stop }
+    private var isSaved: Bool { map.isSaved(stop.id) }
+    private var isSelected: Bool { map.selected?.id == stop.id }
 
     var body: some View {
         let size: CGFloat = isSelected ? 40 : 28
         let filled = isSaved || isSelected
-        Button(action: action) {
+        Button { map.select(stop) } label: {
             BusGlyph()
                 .stroke(filled ? Color.white : Color.brandFill, style: StrokeStyle(lineWidth: isSelected ? 2.2 : 1.8, lineCap: .round, lineJoin: .round))
                 .frame(width: size * 0.5, height: size * 0.5)
@@ -274,14 +286,14 @@ private struct StopPin: View {
         .accessibilityLabel(Text(verbatim: stop.name))
         .accessibilityValue(accessibilityValue)
         .accessibilityHint(Text("Shows this stop’s next buses", comment: "VoiceOver hint for a stop on the map."))
-        .accessibilityInputLabels([Text(verbatim: stop.name), Text(stopNumber(stop.code ?? stop.id, locale: locale))])
+        .accessibilityInputLabels([Text(verbatim: stop.name), Text(verbatim: pin.number)])
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("stop-\(stop.id)")
     }
 
     /// "Southbound · Stop 431, saved".
     private var accessibilityValue: Text {
-        let meta = stopMeta(stop, locale: locale)
+        let meta = pin.meta
         return isSaved
             ? Text("\(meta), saved", comment: "VoiceOver, for a saved stop on the map. The variable is the stop’s direction and number (“Southbound · Stop 431”).")
             : Text(verbatim: meta)

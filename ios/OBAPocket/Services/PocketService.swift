@@ -15,7 +15,7 @@ struct Bounds: Equatable, Sendable {
 /// Every method may block on disk or network, so they're all `async`:
 /// callers on the main actor stay responsive.
 protocol PocketService: Sendable {
-    func isSetUp() async -> Bool
+    func setupState() async -> SetupState
     func savedConfig() async -> FeedConfig?
     /// Sets up (or updates) `config`'s agency. `onProgress` is called in
     /// order, from a background thread.
@@ -36,27 +36,36 @@ protocol PocketService: Sendable {
     func reset() async throws
 }
 
+extension PocketService {
+    /// The map and arrivals are ready.
+    func isSetUp() async -> Bool { await setupState() == .ready }
+}
+
 /// `PocketService` backed by the Rust core. Each call runs off the main
 /// actor (`@concurrent`), since `Pocket`'s methods block.
 final class LivePocketService: PocketService {
     private let pocket: Pocket
+
+    /// Feed API keys go in the Keychain, not `state.json`.
+    private static let keychain = KeychainSecretStore(accessGroup: StorageLocation.keychainAccessGroup)
 
     /// The app's: setup works in `work`, and the finished schedule goes in
     /// `shared` (see `StorageLocation`).
     init(work: URL, shared: URL) throws {
         pocket = try Pocket.withDirectories(
             workDir: work.path(percentEncoded: false),
-            sharedDir: shared.path(percentEncoded: false)
+            sharedDir: shared.path(percentEncoded: false),
+            secrets: Self.keychain
         )
     }
 
     /// The widget's: reads the schedule in `shared`, never writing or
     /// locking anything there. Make a new one to see an update.
     init(readingFrom shared: URL) throws {
-        pocket = try Pocket.reader(sharedDir: shared.path(percentEncoded: false))
+        pocket = try Pocket.reader(sharedDir: shared.path(percentEncoded: false), secrets: Self.keychain)
     }
 
-    @concurrent func isSetUp() async -> Bool { pocket.isSetUp() }
+    @concurrent func setupState() async -> SetupState { pocket.setupState() }
 
     @concurrent func savedConfig() async -> FeedConfig? { pocket.savedConfig() }
 

@@ -72,7 +72,8 @@ pub struct Stop {
     pub name: String,
     pub lat: f64,
     pub lon: f64,
-    /// Which way buses leave the stop (`N`, `NE`, … `NW`), when the feed says.
+    /// Which way buses go at the stop (`N`, `NE`, … `NW`): the feed's own, or
+    /// worked out from its trips' headings when they agree.
     pub direction: Option<String>,
     /// Names of the routes serving the stop, in rider order (`7`, `40`,
     /// `E Line`).
@@ -140,7 +141,8 @@ impl FeedDb {
     ///
     /// Lists the stops in the search area that a route serves on the day of
     /// `query.time`. When more than `max_count` stops are in the area, a
-    /// stable sample of them is kept, spread across it, and
+    /// stable sample of them is kept (by `sample_key`, as OneBusAway
+    /// shuffles; map viewports use a spread sample instead) and
     /// `limit_exceeded` is set.
     ///
     /// With `query.query`, looks up stops by that stop code instead: ones in
@@ -207,13 +209,67 @@ impl FeedDb {
         bounds: Bounds,
         max_count: usize,
     ) -> Result<StopsForLocation, Error> {
-        let (mut stops, limit_exceeded) = self.served_stops_in(bounds, max_count)?;
+        let (mut stops, limit_exceeded) = self.spread_stops_in(bounds, max_count)?;
         self.add_routes(&mut stops, None)?;
         stops.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(StopsForLocation {
             stops,
             limit_exceeded,
         })
+    }
+
+    /// Up to `max` stops inside `area` that some route serves, and whether
+    /// there are more, spread across it: the area is cut into about `max`
+    /// cells, and each cell's stops take turns (by `sample_key`), so a
+    /// crowded downtown doesn't crowd out the rest. The cells are fixed
+    /// sizes (powers of two of a degree) on a grid from 90°S 180°W, so
+    /// panning keeps the stops it had (until a north–south pan stretches
+    /// the latitude span past a power of two).
+    fn spread_stops_in(&self, area: Bounds, max: usize) -> Result<(Vec<Stop>, bool), Error> {
+        let served = "lat BETWEEN ?1 AND ?2 AND lon BETWEEN ?3 AND ?4 \
+             AND name IS NOT NULL AND lat IS NOT NULL AND lon IS NOT NULL \
+             AND EXISTS (SELECT 1 FROM stop_routes WHERE stop = stops.id)";
+        let found: i64 = self.conn.query_row(
+            &format!("SELECT COUNT(*) FROM (SELECT 1 FROM stops WHERE {served} LIMIT ?5)"),
+            params![
+                area.min_lat,
+                area.max_lat,
+                area.min_lon,
+                area.max_lon,
+                max.saturating_add(1).min(i64::MAX as usize) as i64
+            ],
+            |r| r.get(0),
+        )?;
+        let more = found as u64 > max as u64;
+        let per_side = (max as f64).sqrt().floor().max(1.0);
+        // Rounded up, so there are at most about `max` cells and each one
+        // that has stops gets a turn before any gets a second.
+        let cell = |span: f64| {
+            let size = span / per_side;
+            if size.is_finite() && size > 0.0 {
+                2f64.powf(size.log2().ceil())
+            } else {
+                1.0
+            }
+        };
+        let stops = self.select_stops(
+            &format!(
+                "id IN (SELECT id FROM (SELECT id, sample_key, ROW_NUMBER() OVER ( \
+                     PARTITION BY CAST((lat + 90.0) / ?5 AS INTEGER), CAST((lon + 180.0) / ?6 AS INTEGER) \
+                     ORDER BY sample_key) AS turn \
+                 FROM stops WHERE {served}) ORDER BY turn, sample_key LIMIT ?7)"
+            ),
+            params![
+                area.min_lat,
+                area.max_lat,
+                area.min_lon,
+                area.max_lon,
+                cell(area.max_lat - area.min_lat),
+                cell(area.max_lon - area.min_lon),
+                max.min(i64::MAX as usize) as i64
+            ],
+        )?;
+        Ok((stops, more))
     }
 
     /// Stops whose name contains `query` (ignoring case), or whose stop code
@@ -463,6 +519,75 @@ mod tests {
         assert!(capped.stops.len() <= 6);
         q.max_count = 7;
         assert!(!near(&db, q).limit_exceeded);
+    }
+
+    /// A 1° square split 4 × 4: 400 stops crowded into one corner piece,
+    /// and one lone stop in each of the other 15, all on one route.
+    fn crowded_corner_db() -> (tempfile::TempDir, FeedDb) {
+        let mut stops = String::from("stop_id,stop_name,stop_lat,stop_lon\n");
+        let mut times = String::from("trip_id,arrival_time,departure_time,stop_id,stop_sequence\n");
+        let mut seq = 0;
+        let mut add = |id: String, lat: f64, lon: f64| {
+            stops.push_str(&format!("{id},Stop {id},{lat},{lon}\n"));
+            times.push_str(&format!("t,10:00:00,10:00:00,{id},{seq}\n"));
+            seq += 1;
+        };
+        for i in 0..400 {
+            let (row, col) = (i / 20, i % 20);
+            add(
+                (5000 + i).to_string(),
+                47.05 + row as f64 * 0.001,
+                -122.95 + col as f64 * 0.001,
+            );
+        }
+        for piece in 1..16 {
+            let (row, col) = (piece / 4, piece % 4);
+            add(
+                (1000 + piece).to_string(),
+                47.125 + row as f64 * 0.25,
+                -122.875 + col as f64 * 0.25,
+            );
+        }
+        crate::testutil::db_of(&[
+            (
+                "agency.txt",
+                "agency_name,agency_url,agency_timezone\nA,https://a.example,America/Los_Angeles\n",
+            ),
+            (
+                "routes.txt",
+                "route_id,route_short_name,route_type\nr,1,3\n",
+            ),
+            ("trips.txt", "route_id,service_id,trip_id\nr,s,t\n"),
+            (
+                "calendar.txt",
+                "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\ns,1,1,1,1,1,1,1,20260101,20261231\n",
+            ),
+            ("stops.txt", &stops),
+            ("stop_times.txt", &times),
+        ])
+    }
+
+    #[test]
+    fn a_crowded_viewport_shows_stops_spread_across_it() {
+        let (_dir, db) = crowded_corner_db();
+        let square = Bounds {
+            min_lat: 47.0,
+            max_lat: 48.0,
+            min_lon: -123.0,
+            max_lon: -122.0,
+        };
+        let found = db.stops_in_bounds(square, 20).unwrap();
+        assert!(found.limit_exceeded);
+        assert_eq!(found.stops.len(), 20);
+        // Not mostly the crowded corner: every lone stop is shown, and the
+        // rest come from the corner.
+        let shown = ids(&found);
+        for piece in 1..16 {
+            let lone = (1000 + piece).to_string();
+            assert!(shown.contains(&lone.as_str()), "{lone} missing: {shown:?}");
+        }
+        // The same view always shows the same stops.
+        assert_eq!(found, db.stops_in_bounds(square, 20).unwrap());
     }
 
     #[test]

@@ -161,6 +161,7 @@ fun MapScreen(app: AppModel, map: MapModel) {
                             state, located,
                             locate = ::locate,
                             open = { id -> scope.launch { map.open(id) } },
+                            remove = map::unsave,
                             openSettings = app::openSettings,
                             wantMore = { app.setWantMore(true) },
                         )
@@ -236,6 +237,16 @@ fun MapScreen(app: AppModel, map: MapModel) {
             text = { Text(stringResource(R.string.location_off_message)) },
             confirmButton = { TextButton(onClick = location::openAppSettings) { Text(stringResource(R.string.open_settings)) } },
             dismissButton = { TextButton(onClick = { location.showsLocationOff = false }) { Text(stringResource(R.string.not_now)) } },
+        )
+    }
+    if (location.showsLocationFailed) {
+        AlertDialog(
+            onDismissRequest = { location.showsLocationFailed = false },
+            title = { Text(stringResource(R.string.location_failed_title)) },
+            text = { Text(stringResource(R.string.location_failed_message)) },
+            confirmButton = {
+                TextButton(onClick = { location.showsLocationFailed = false }) { Text(stringResource(android.R.string.ok)) }
+            },
         )
     }
     if (showsCredits) {

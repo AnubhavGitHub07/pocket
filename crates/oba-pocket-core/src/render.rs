@@ -8,8 +8,8 @@ use core::fmt::Write;
 use chrono::TimeZone;
 use chrono_tz::Tz;
 
-use crate::arrivals::round_minutes;
-use crate::{Arrival, ArrivalStatus};
+use crate::Arrival;
+use crate::arrivals::Punctuality;
 
 /// `2:07 PM` in the agency timezone.
 pub fn clock(t: i64, tz: Tz) -> String {
@@ -35,22 +35,14 @@ pub fn minutes(m: i64) -> String {
 
 /// `on time`, `3 min late`, `canceled`, `scheduled`, ….
 pub fn status(a: &Arrival<'_>) -> String {
-    match a.status {
-        ArrivalStatus::Canceled => return "canceled".into(),
-        ArrivalStatus::Skipped => return "stop skipped".into(),
-        ArrivalStatus::Scheduled => {}
-    }
-    match a.deviation_secs().map(round_minutes) {
-        None => match a.frequency {
-            // Headway-based service: the time is only an estimate.
-            Some(f) if !f.exact_times => {
-                format!("every {} min", round_minutes(f.headway_secs.into()))
-            }
-            _ => "scheduled".into(),
-        },
-        Some(0) => "on time".into(),
-        Some(m) if m > 0 => format!("{m} min late"),
-        Some(m) => format!("{} min early", -m),
+    match a.punctuality() {
+        Punctuality::Canceled => "canceled".into(),
+        Punctuality::Skipped => "stop skipped".into(),
+        Punctuality::Frequent { every_minutes } => format!("every {every_minutes} min"),
+        Punctuality::Scheduled => "scheduled".into(),
+        Punctuality::OnTime => "on time".into(),
+        Punctuality::Late { minutes } => format!("{minutes} min late"),
+        Punctuality::Early { minutes } => format!("{minutes} min early"),
     }
 }
 
@@ -95,7 +87,7 @@ pub fn board(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ArrivalFrequency, TimeKind};
+    use crate::{ArrivalFrequency, ArrivalStatus, TimeKind};
     use chrono::NaiveDate;
     use chrono_tz::America::Los_Angeles;
 
@@ -167,6 +159,32 @@ mod tests {
             ..f
         });
         assert_eq!(status(&f), "scheduled");
+    }
+
+    #[test]
+    fn punctuality_is_the_rule_every_display_shares() {
+        use crate::arrivals::Punctuality as P;
+        let p = |a: &Arrival<'_>| a.punctuality();
+        assert_eq!(p(&arrival("7", "x", 5, None)), P::Scheduled);
+        assert_eq!(p(&arrival("7", "x", 5, Some(29))), P::OnTime);
+        assert_eq!(p(&arrival("7", "x", 5, Some(150))), P::Late { minutes: 3 });
+        assert_eq!(p(&arrival("7", "x", 5, Some(-90))), P::Early { minutes: 2 });
+        let mut c = arrival("7", "x", 5, Some(180));
+        c.status = ArrivalStatus::Canceled;
+        assert_eq!(p(&c), P::Canceled);
+        c.status = ArrivalStatus::Skipped;
+        assert_eq!(p(&c), P::Skipped);
+        let mut f = arrival("7", "x", 5, None);
+        f.frequency = Some(ArrivalFrequency {
+            headway_secs: 570,
+            exact_times: false,
+            start_secs: 0,
+        });
+        assert_eq!(p(&f), P::Frequent { every_minutes: 10 });
+        // A prediction beats the headway estimate.
+        f.predicted_departure = Some(f.scheduled_departure + 120);
+        f.predicted_arrival = f.predicted_departure;
+        assert_eq!(p(&f), P::Late { minutes: 2 });
     }
 
     #[test]

@@ -12,9 +12,11 @@ object ArrivalWindow {
 }
 
 /** "Southbound · Stop 431". */
-fun stopMeta(stop: StopSummary, strings: Strings): String {
-    val number = stop.code ?: stop.id
-    val direction = stop.direction?.let { directionName(it, strings) } ?: return stopNumber(number, strings)
+fun stopMeta(stop: StopSummary, strings: Strings): String = stopMeta(stop.code ?: stop.id, stop.direction, strings)
+
+/** "Southbound · Stop 431", from the stop's number and compass direction. */
+fun stopMeta(number: String, compass: String?, strings: Strings): String {
+    val direction = compass?.let { directionName(it, strings) } ?: return stopNumber(number, strings)
     return strings.get(R.string.stop_meta, direction, number)
 }
 

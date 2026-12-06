@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS statique (.zip)</string>
     <string name="feeds_realtime_header">Temps réel (recommandé)</string>
     <string name="feeds_trip_updates">Mises à jour des trajets</string>
-    <string name="feeds_vehicle_positions">Positions des véhicules (facultatif)</string>
     <string name="feeds_realtime_footer">Sans temps réel, OBA Pocket n’affiche que les horaires prévus.</string>
     <string name="feeds_key_header">Clé API (facultative)</string>
     <string name="feeds_key_name">Nom de la clé</string>
@@ -71,6 +70,8 @@
     <string name="show_my_location">Afficher ma position</string>
     <string name="location_off_title">La localisation est désactivée pour OBA Pocket</string>
     <string name="location_off_message">Pour voir les arrêts proches de vous, autorisez la localisation dans Réglages.</string>
+    <string name="location_failed_title">Impossible de trouver où vous êtes</string>
+    <string name="location_failed_message">Trouvez plutôt les arrêts en déplaçant la carte ou en cherchant.</string>
     <string name="open_settings">Ouvrir Réglages</string>
     <string name="not_now">Plus tard</string>
     <string name="stop_pin_action">Voir les prochains bus à cet arrêt</string>
@@ -83,6 +84,8 @@
     <string name="my_stops">Mes arrêts</string>
     <string name="my_stops_none_saved">Aucun arrêt enregistré</string>
     <string name="my_stops_failed">Impossible d’obtenir les horaires</string>
+    <string name="my_stops_gone">Ne figure plus dans les horaires de ce réseau</string>
+    <string name="remove_gone_stop">Retirer de Mes arrêts</string>
     <string name="my_stops_live">Temps réel · %1$s</string>
     <string name="my_stops_scheduled">Horaires prévus · %1$s</string>
     <string name="my_stops_expand">Agrandir Mes arrêts</string>

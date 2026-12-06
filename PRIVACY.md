@@ -12,7 +12,11 @@ or how you use the app reaches us.
 - **Your saved stops**, the schedule, and the stop map. They're kept on your
   phone and shared only with OBA Pocket's own widget. Change Agency (Start
   Over) in Settings deletes them, and so does deleting the app.
-- **Your agency's links**, and an API key if you entered one.
+- **Your agency's links**, and an API key if you entered one. On the
+  iPhone the key is kept in the Keychain, readable only by OBA Pocket and
+  its widget, and not copied to a new phone. Change Agency (Start Over)
+  deletes it; deleting the app may leave it in the Keychain until you set
+  up again or start over.
 
 ## Who the app contacts
 

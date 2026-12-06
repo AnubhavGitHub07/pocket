@@ -39,14 +39,20 @@ class LocationPermission internal constructor(
     /** The rider has turned location off for the app: offer its settings. */
     var showsLocationOff by mutableStateOf(false)
 
+    /** The phone couldn't tell where the rider is: say so (the map stays put). */
+    var showsLocationFailed by mutableStateOf(false)
+
     internal var pending: ((Location) -> Unit)? = null
     internal var asked = false
+
+    /** A location is on its way: another tap doesn't ask again. */
+    private var locating = false
 
     /** Finds the rider once, asking for permission first if needed, then calls [action] with where they are. */
     fun locate(action: (Location) -> Unit) {
         if (hasPermission(context)) {
             isAllowed = true
-            currentLocation(context, action)
+            find(action)
             return
         }
         val activity = context.findActivity()
@@ -73,7 +79,18 @@ class LocationPermission internal constructor(
         isAllowed = granted
         val action = pending
         pending = null
-        if (granted && action != null) currentLocation(context, action)
+        if (granted && action != null) find(action)
+    }
+
+    /** One answer per tap: [action] with where the rider is, or the "couldn't find" alert. */
+    private fun find(action: (Location) -> Unit) {
+        if (locating) return
+        locating = true
+        currentLocation(
+            context,
+            { here -> locating = false; action(here) },
+            { locating = false; showsLocationFailed = true },
+        )
     }
 
     companion object {
@@ -97,10 +114,13 @@ fun rememberLocationPermission(): LocationPermission {
     }
 }
 
-/** Where the rider is: a fix from the last two minutes, or a fresh one. */
+/**
+ * Where the rider is: a fix from the last two minutes, or a fresh one. Calls
+ * [failed] instead when there's none (location off, or no fix came back).
+ */
 @SuppressLint("MissingPermission")
-private fun currentLocation(context: Context, action: (Location) -> Unit) {
-    val manager = context.getSystemService(LocationManager::class.java) ?: return
+private fun currentLocation(context: Context, action: (Location) -> Unit, failed: () -> Unit) {
+    val manager = context.getSystemService(LocationManager::class.java) ?: return failed()
     val providers = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         .filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
     val recent = providers
@@ -111,12 +131,12 @@ private fun currentLocation(context: Context, action: (Location) -> Unit) {
         action(recent)
         return
     }
-    val provider = providers.firstOrNull() ?: return
+    val provider = providers.firstOrNull() ?: return failed()
     runCatching {
         LocationManagerCompat.getCurrentLocation(
             manager, provider, null as CancellationSignal?, ContextCompat.getMainExecutor(context),
-        ) { location -> location?.let(action) }
-    }
+        ) { location -> if (location != null) action(location) else failed() }
+    }.onFailure { failed() }
 }
 
 private fun Context.findActivity(): Activity? {

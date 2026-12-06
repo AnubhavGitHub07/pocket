@@ -28,14 +28,57 @@ struct StopWidgetTimelineTests {
         #expect(rows.last?.minutes == "20 min")
     }
 
-    @Test func triesAgainSoonWhenTheSavedSchedulesCantBeReadYet() {
+    @Test func theSmallSizeListsOnlyBusesAfterTheNextOne() throws {
+        // A canceled bus due before the next one, listed under it, would
+        // read as coming after it.
+        let formatter = ArrivalFormatter(timeZone: seattle, locale: us)
+        let canceled = item(scheduled: evening + 60, status: .canceled)
+        let next = item(scheduled: evening + 300)
+        let canceledLater = item(scheduled: evening + 600, status: .canceled)
+        let later = item(scheduled: evening + 900)
+        let rows = StopWidgetTimeline.rows([canceled, next, canceledLater, later], at: now, formatter)
+        let board = StopWidgetBoard(stopID: "431", title: "", rows: rows, isLive: true, asOf: "")
+        let split = try #require(board.nextAndAfter)
+        #expect(split.next == rows[1])
+        #expect(split.after == [rows[2], rows[3]])
+        let allCanceled = StopWidgetBoard(stopID: "431", title: "", rows: [rows[0]], isLive: true, asOf: "")
+        #expect(allCanceled.nextAndAfter == nil)
+    }
+
+    @Test func triesAgainSoonWhenTheSavedSchedulesCantBeReadYet() async {
         // Before the first unlock after a restart, the files are there but
-        // can't be opened: "set up your city" mustn't stay for half an hour.
-        let notSetUp = [StopWidgetEntry(date: now, content: .notSetUp)]
-        #expect(StopWidgetTimeline.refresh(after: notSetUp, hasSavedLinks: true) == now.addingTimeInterval(5 * 60))
-        #expect(StopWidgetTimeline.refresh(after: notSetUp, hasSavedLinks: false) == now.addingTimeInterval(30 * 60))
+        // can't be opened: "open the app" mustn't stay for half an hour.
+        service.state.withLock {
+            $0.setUp = false
+            $0.whyNotSetUp = .unreadable
+        }
+        let unreadable = await timeline().entries(stopID: nil, now: now)
+        #expect(unreadable.map(\.content) == [.unreadable])
+        #expect(StopWidgetTimeline.refresh(after: unreadable) == now.addingTimeInterval(5 * 60))
+        #expect(StopWidgetContent.unreadable.message(locale: us) == StopWidgetContent.notSetUp.message(locale: us))
         let unavailable = [StopWidgetEntry(date: now, content: .unavailable(stopID: "431"))]
-        #expect(StopWidgetTimeline.refresh(after: unavailable, hasSavedLinks: true) == now.addingTimeInterval(5 * 60))
+        #expect(StopWidgetTimeline.refresh(after: unavailable) == now.addingTimeInterval(5 * 60))
+    }
+
+    @Test func linksThatDontMatchTheScheduleWaitForTheApp() async {
+        // Not a passing problem: retrying every few minutes changes nothing
+        // until the app sets up again (and reloads the widget).
+        service.state.withLock {
+            $0.setUp = false
+            $0.whyNotSetUp = .mismatched
+        }
+        let entries = await timeline().entries(stopID: nil, now: now)
+        #expect(entries.map(\.content) == [.notSetUp])
+        #expect(StopWidgetTimeline.refresh(after: entries) == now.addingTimeInterval(30 * 60))
+    }
+
+    @Test func beforeSetUpItAsksForTheAppWithoutAssumingANewRider() {
+        // After an upgrade the schedule waits in the app's own folder until
+        // the app opens, so the widget can't tell an old rider from a new
+        // one: the words fit both.
+        #expect(StopWidgetContent.notSetUp.message(locale: us) == "Open OBA Pocket to show your stops here")
+        #expect(StopWidgetContent.noSavedStops.message(locale: us) == "Save a stop in OBA Pocket to see it here")
+        #expect(StopWidgetContent.notSetUp.message(locale: Locale(identifier: "es")) == "Abre OBA Pocket para ver tus paradas aquí")
     }
 
     @Test func notSetUpWithoutTheSharedData() async {
@@ -107,19 +150,53 @@ struct StopWidgetTimelineTests {
         #expect(live.isLive)
         #expect(live.asOf == ArrivalFormatter(timeZone: seattle, locale: us).time(evening))
         #expect(live.asOf.hasPrefix("8:52"))
-        service.state.withLock { $0.realtime = .unavailable(message: "down") }
-        #expect(try board(await timeline().entries(stopID: nil, now: now).first).isLive == false)
+        #expect(live.status(locale: us) == "As of 8:52\u{202F}PM")
+        // Without real-time the minutes are the timetable's, which can be
+        // minutes off the app's live ones: the widget says so, as My
+        // Stops does.
+        service.state.withLock { $0.realtime = .unavailable(reason: .offline) }
+        let scheduled = try board(await timeline().entries(stopID: nil, now: now).first)
+        #expect(scheduled.isLive == false)
+        #expect(scheduled.status(locale: us) == "Scheduled times · 8:52\u{202F}PM")
+        #expect(scheduled.status(locale: Locale(identifier: "es")).hasPrefix("Horas programadas"))
     }
 
     @Test func dataUnavailableWhenTheTimesFail() async {
-        service.state.withLock { $0.failure = .Offline(message: "offline") }
+        service.state.withLock { $0.failure = .Offline(detail: "offline") }
         let entries = await timeline().entries(stopID: nil, now: now)
         #expect(entries.map(\.content) == [.unavailable(stopID: "431")])
     }
 
-    @Test func dataUnavailableWhenTheStopLeftTheSchedule() async {
-        let entries = await timeline(saved: ["999"]).entries(stopID: nil, now: now)
-        #expect(entries.map(\.content) == [.unavailable(stopID: "999")])
+    @Test func byDefaultASavedStopThatLeftTheScheduleGivesWayToTheNext() async throws {
+        let entries = await timeline(saved: ["999", "1108", "431"]).entries(stopID: nil, now: now)
+        #expect(try board(entries.first).stopID == "1108")
+        // The rest asked for only once the first proved gone.
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["999"], ["1108", "431"]])
+        service.state.withLock { $0.multiArrivalCalls = [] }
+        _ = await timeline(saved: ["1108", "431"]).entries(stopID: nil, now: now)
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["1108"]])
+    }
+
+    @Test func aFailureAfterTheFirstSavedStopProvedGoneIsAboutTheNext() async {
+        service.state.withLock { $0.failingStops = ["1108"] }
+        let entries = await timeline(saved: ["999", "1108", "431"]).entries(stopID: nil, now: now)
+        #expect(entries.map(\.content) == [.unavailable(stopID: "1108")])
+    }
+
+    @Test func aChosenStopThatLeftTheScheduleSaysSoAndWaitsForTheApp() async {
+        // Gone for good, not a passing problem: said plainly, not retried
+        // every few minutes. A tap opens the app, not a stop the map can't show.
+        let entries = await timeline(saved: ["431", "999"]).entries(stopID: "999", now: now)
+        let gone = StopWidgetContent.gone(stopID: "999")
+        #expect(entries.map(\.content) == [gone])
+        #expect(StopWidgetTimeline.refresh(after: entries) == now.addingTimeInterval(30 * 60))
+        #expect(gone.url == nil)
+        #expect(gone.messageTitle(locale: us) == "Stop 999")
+        #expect(gone.message(locale: us) == "No longer in this agency’s schedule")
+        #expect(StopWidgetContent.notSetUp.messageTitle(locale: us) == nil)
+        // Every saved stop gone: the first of them, the same way.
+        let allGone = await timeline(saved: ["998", "999"]).entries(stopID: nil, now: now)
+        #expect(allGone.map(\.content) == [.gone(stopID: "998")])
     }
 
     @Test func tappingOpensTheStop() {
@@ -140,8 +217,12 @@ struct StopWidgetTimelineTests {
         #expect(PocketLink.stopID(in: try #require(URL(string: link))) == nil)
     }
 
-    @Test func thePlaceholderIsABoard() throws {
-        let board = try board(StopWidgetEntry.placeholder(now: now, locale: us))
-        #expect(!board.rows.isEmpty)
+    @Test func thePlaceholderIsTheDemosFirstStop() async throws {
+        // One set of made-up buses, so the gallery and the demo never drift.
+        let placeholder = try board(StopWidgetEntry.placeholder(now: now, locale: us))
+        let demo = try await DemoPocketService(setUp: true).arrivals(stopID: "431", now: now, windowMinutes: 60)
+        #expect(placeholder.title == demo.stopName)
+        #expect(placeholder.rows == StopWidgetTimeline.rows(demo.arrivals, at: now, ArrivalFormatter(locale: us)))
+        #expect(!placeholder.rows.isEmpty)
     }
 }

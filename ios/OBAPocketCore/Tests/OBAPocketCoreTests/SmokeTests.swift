@@ -61,7 +61,7 @@ private func temporaryDirectory() throws -> URL {
 
     let recorder = Recorder()
     let config = FeedConfig(
-        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, headers: [])
     let status = try pocket.setup(config: config, listener: recorder)
     #expect(status.agencyName == "Metro Transit")
     #expect(status.stopCount > 0)
@@ -113,9 +113,12 @@ private func temporaryDirectory() throws -> URL {
 
     let app = try Pocket.withDirectories(workDir: work, sharedDir: shared)
     let config = FeedConfig(
-        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+        staticUrl: zip.absoluteString, tripUpdatesUrl: nil, headers: [])
     _ = try app.setup(config: config, listener: Recorder())
-    #expect(try FileManager.default.contentsOfDirectory(atPath: shared).sorted() == ["feed.sqlite", "state.json"])
+    // A schedule (`feed-<id>.sqlite`) and its links, nothing else.
+    let files = try FileManager.default.contentsOfDirectory(atPath: shared).sorted()
+    #expect(files.count == 2 && files[0].hasPrefix("feed-") && files[0].hasSuffix(".sqlite"))
+    #expect(files.last == "state.json")
 
     let widget = try Pocket.reader(sharedDir: shared)
     #expect(widget.isSetUp())
@@ -133,7 +136,7 @@ private func temporaryDirectory() throws -> URL {
     defer { try? FileManager.default.removeItem(at: dir) }
     let pocket = try Pocket(dataDir: dir.path(percentEncoded: false))
     let config = FeedConfig(
-        staticUrl: "metro.example.com/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil,
+        staticUrl: "metro.example.com/gtfs.zip", tripUpdatesUrl: nil,
         headers: [])
     do {
         _ = try pocket.setup(config: config, listener: Recorder())
@@ -151,34 +154,23 @@ private func temporaryDirectory() throws -> URL {
         Issue.record("feedStatus should fail")
     } catch let error as PocketError {
         #expect(error.problem == .notSetUp)
-        #expect(RiderProblem(message: error.message) == .notSetUp)
+        #expect(error.message.hasPrefix("OneBusAway Pocket isn't set up yet"))
     }
 }
 
-/// The core's errors reach Swift as English text: each message the core
-/// writes is recognised, with its details, so the app can translate it.
-@Test func recognisesEachRiderMessage() {
-    let cases: [(String, RiderProblem)] = [
-        ("OneBusAway Pocket isn't set up yet. Choose your transit agency to start.", .notSetUp),
-        ("Couldn't connect. Check your internet connection and try again.", .offline),
-        ("The server answered with an error (HTTP 404). Check the link and try again.", .serverError(status: 404)),
-        ("\u{201c}metro.example.com\u{201d} isn't a web address. Links start with https://.", .invalidURL("metro.example.com")),
-        ("That link didn't download a GTFS schedule. Check that it points to the agency's GTFS .zip file.", .notAGTFSZip),
-        ("The agency's schedule couldn't be read: stops.txt is missing.", .badSchedule("stops.txt is missing")),
-        ("Stop 431 isn't in this agency's schedule.", .unknownStop("431")),
-        ("Setup was canceled.", .canceled),
-        ("Couldn't save to this device: disk full.", .storage("disk full")),
-        ("The real-time feed couldn't be read.", .realtimeUnreadable),
-        ("Something new.", .other("Something new.")),
-        ("The header \u{201c}X Key\u{201d} can't be sent. Check its name and value for spaces or line breaks.", .invalidHeader("X Key")),
-    ]
-    for (message, problem) in cases {
-        #expect(RiderProblem(message: message) == problem, "\(message)")
-    }
-    #expect(PocketError.ServerError(message: cases[2].0).problem == .serverError(status: 404))
-    #expect(PocketError.UnknownStop(message: cases[6].0).problem == .unknownStop("431"))
-    #expect(PocketError.BadSchedule(message: cases[5].0).problem == .badSchedule("stops.txt is missing"))
-    #expect(PocketError.Storage(message: cases[8].0).problem == .storage("disk full"))
+/// Each error and real-time reason reaches Swift with its details, for the
+/// app to say in the rider's language.
+@Test func problemsCarryTheirDetails() {
+    #expect(PocketError.ServerError(status: 404).problem == .serverError(status: 404))
+    #expect(PocketError.UnknownStop(stopId: "431").problem == .unknownStop("431"))
+    #expect(PocketError.InvalidHeader(name: "X Key").problem == .invalidHeader("X Key"))
+    #expect(PocketError.BadSchedule(detail: "stops.txt is missing").problem == .badSchedule("stops.txt is missing"))
+    #expect(PocketError.Offline(detail: "dns error").problem == .offline)
+    #expect(RealtimeProblem.unreadable.problem == .realtimeUnreadable)
+    #expect(RealtimeProblem.serverError(status: 503).problem == .serverError(status: 503))
+    // In English, as the core writes it.
+    #expect(PocketError.UnknownStop(stopId: "431").message == "Stop 431 isn't in this agency's schedule.")
+    #expect(realtimeProblemMessage(problem: .unreadable) == "The real-time feed couldn't be read.")
 }
 
 @Test func seattlePresetHasRealtime() {

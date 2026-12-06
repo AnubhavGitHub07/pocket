@@ -7,12 +7,14 @@ use esp_idf_svc::eventloop::EspSystemEventLoop;
 use esp_idf_svc::hal::modem::Modem;
 use esp_idf_svc::handle::RawHandle;
 use esp_idf_svc::http::Method;
-use esp_idf_svc::http::client::{Configuration as HttpConfig, EspHttpConnection};
+use esp_idf_svc::http::client::{
+    Configuration as HttpConfig, EspHttpConnection, FollowRedirectsPolicy,
+};
 use esp_idf_svc::nvs::EspDefaultNvsPartition;
 use esp_idf_svc::sntp::{EspSntp, SyncStatus};
 use esp_idf_svc::wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi};
 use log::{info, warn};
-use oba_pocket_core::{ByteSource, Error, Index, Realtime};
+use oba_pocket_core::{ByteSource, Error, Index, Realtime, redirect};
 
 use crate::config::{Feeds, Wifi};
 
@@ -96,7 +98,9 @@ impl ByteSource for Body<'_> {
         // ESP-IDF reports a connection closed partway as a clean end. Cut
         // between two entities, the feed would still decode, missing trips.
         // Only a chunked body or one with a Content-Length can be checked;
-        // a body that ends at connection close has no known end.
+        // a body that ends at connection close has no known end, and with
+        // PSRAM carry-forward fills in the trips it lost (README: "Feeds
+        // cut off partway").
         if n == 0 && !buf.is_empty() {
             use esp_idf_svc::sys::*;
             let h = self.0.handle();
@@ -116,39 +120,78 @@ impl ByteSource for Body<'_> {
     }
 }
 
-/// Downloads `url` and decodes it into `rt` as it arrives.
-fn fetch_into(url: &str, feeds: &Feeds, index: &Index, rt: &mut Realtime) -> Result<()> {
-    let mut conn = EspHttpConnection::new(&HttpConfig {
-        timeout: Some(Duration::from_secs(20)),
-        crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
-        ..Default::default()
-    })?;
-    let headers: Vec<(&str, &str)> = feeds
+/// Downloads `url` and decodes it into `rt` as it arrives, following up to
+/// [`redirect::MAX_REDIRECTS`] redirects. Records replaced from `prev` (the
+/// last poll, kept for carry-forward) are dropped as the new ones arrive.
+fn fetch_into(
+    url: &str,
+    feeds: &Feeds,
+    index: &Index,
+    rt: &mut Realtime,
+    prev: Option<&mut Realtime>,
+) -> Result<()> {
+    let all_headers: Vec<(&str, &str)> = feeds
         .headers
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    conn.initiate_request(Method::Get, url, &headers)?;
-    conn.initiate_response()?;
-    let status = conn.status();
-    if status != 200 {
-        bail!("HTTP {status}");
+    let mut hops = redirect::Redirects::new(url);
+    loop {
+        let mut conn = EspHttpConnection::new(&HttpConfig {
+            timeout: Some(Duration::from_secs(20)),
+            crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
+            // Followed below instead: in a streaming read, ESP-IDF follows
+            // redirects with no limit and sends the feed's headers (API
+            // keys) to whatever host it's sent to.
+            follow_redirects_policy: FollowRedirectsPolicy::FollowNone,
+            ..Default::default()
+        })?;
+        let headers: &[(&str, &str)] = if hops.send_headers() {
+            &all_headers
+        } else {
+            &[]
+        };
+        conn.initiate_request(Method::Get, hops.url(), headers)?;
+        conn.initiate_response()?;
+        let status = conn.status();
+        if redirect::is_redirect(status) {
+            let location = conn.header("Location").unwrap_or_default();
+            hops.follow(location)
+                .map_err(|e| anyhow::anyhow!("HTTP {status} to {location:?}: {e}"))?;
+            info!("HTTP {status}: following to {}", hops.url());
+            continue;
+        }
+        if status != 200 {
+            bail!("HTTP {status}");
+        }
+        match prev {
+            Some(prev) => rt.decode_feed_for_superseding(Body(&mut conn), index, prev)?,
+            None => rt.decode_feed_for(Body(&mut conn), index)?,
+        }
+        return Ok(());
     }
-    rt.decode_feed_for(Body(&mut conn), index)?;
-    Ok(())
 }
 
-/// Fetches the configured real-time feeds. A feed that fails contributes
-/// nothing (the core rolls it back), and the board falls back to the
-/// schedule for it.
-pub fn fetch_realtime(feeds: &Feeds, index: &Index) -> Realtime {
+/// Fetches the configured real-time feeds. Without `prev`, a feed that fails
+/// contributes nothing (the core rolls it back), and the board falls back
+/// to the schedule for it. With `prev`, the last poll kept for
+/// carry-forward, each new record drops `prev`'s for the same trip as it
+/// arrives; a feed that fails keeps what it decoded, and the caller merges
+/// what's left of `prev`.
+pub fn fetch_realtime(feeds: &Feeds, index: &Index, mut prev: Option<&mut Realtime>) -> Realtime {
     let mut rt = Realtime::default();
     for url in [&feeds.trip_updates, &feeds.vehicle_positions]
         .into_iter()
         .flatten()
     {
-        if let Err(e) = fetch_into(url, feeds, index, &mut rt).with_context(|| url.clone()) {
-            warn!("no real-time data, showing schedule: {e:#}");
+        if let Err(e) =
+            fetch_into(url, feeds, index, &mut rt, prev.as_deref_mut()).with_context(|| url.clone())
+        {
+            if prev.is_some() {
+                warn!("real-time feed failed, keeping what arrived and the last poll: {e:#}");
+            } else {
+                warn!("no real-time data, showing schedule: {e:#}");
+            }
         }
     }
     rt

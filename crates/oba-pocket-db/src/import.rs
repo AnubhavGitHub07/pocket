@@ -6,7 +6,7 @@
 //! parses them, so [`FeedDb::index_for_stops`](crate::FeedDb::index_for_stops)
 //! can hand the core the same data it would read from the zip.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -438,14 +438,16 @@ fn write_db<R: Read + Seek>(
         // The trips' row ranges overlap too much to be worth scanning.
         tx.execute_batch("CREATE INDEX stop_times_by_trip ON stop_times (trip)")?;
     }
+    infer_directions(&tx, grouped)?;
 
     let imported_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     let one = |sql: &str| tx.query_row(sql, [], |r| r.get::<_, rusqlite::types::Value>(0));
     let served = "FROM stops WHERE id IN (SELECT stop FROM stop_routes)";
-    let meta: [(&str, rusqlite::types::Value); 11] = [
+    let meta: [(&str, rusqlite::types::Value); 12] = [
         ("imported_at", imported_at.into()),
+        ("import_version", crate::IMPORT_VERSION.into()),
         ("source_hash", hash.to_owned().into()),
         ("timezone", timezone.into()),
         (
@@ -556,7 +558,9 @@ fn import_stops<R: Read + Seek>(
 }
 
 /// A stop's place in the stable sample of a crowded area: a hash of its ID,
-/// so stops are spread evenly, and the same ones are kept every time.
+/// so the same ones are kept every time. FNV mixes similar IDs poorly
+/// (consecutive IDs sort together), so map viewports also spread the
+/// sample by area (see `FeedDb::stops_in_bounds`).
 fn sample_key(stop_id: &str) -> i64 {
     fnv(FNV_INIT, stop_id.as_bytes()) as i64
 }
@@ -565,7 +569,6 @@ fn sample_key(stop_id: &str) -> i64 {
 /// point, like OneBusAway's `translateGtfsDirection`: a name (`north`), an
 /// abbreviation (`N`), or a bearing in degrees.
 fn compass_point(direction: &str) -> Option<&'static str> {
-    const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     const NAMES: [&str; 8] = [
         "north",
         "northeast",
@@ -585,8 +588,120 @@ fn compass_point(direction: &str) -> Option<&'static str> {
         return Some(POINTS[i]);
     }
     let degrees: f64 = d.parse().ok().filter(|v: &f64| v.is_finite())?;
-    let sector = (degrees.rem_euclid(360.0) / 45.0).round() as usize % 8;
-    Some(POINTS[sector])
+    Some(nearest_point(degrees))
+}
+
+const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+/// The compass point nearest a bearing in degrees.
+fn nearest_point(degrees: f64) -> &'static str {
+    POINTS[(degrees.rem_euclid(360.0) / 45.0).round() as usize % 8]
+}
+
+/// How closely a stop's buses must agree on their heading for it to get a
+/// direction: the length of their average unit heading (1 when they all go
+/// the same way; 0.75 is two equal headings about 80° apart, each about 40°
+/// from their average). A terminal or a corner where routes turn gets none,
+/// rather than a misleading one.
+const MIN_AGREEMENT: f64 = 0.75;
+
+/// Gives each named stop without a `direction` the way its buses go, as
+/// OneBusAway does for feeds without one: the average heading of the trips'
+/// legs into and out of it, as a compass point.
+///
+/// Reads `stop_times` once, sorting only one trip's rows at a time (a trip
+/// is done at its `last_row`), rather than sorting the whole table, which on
+/// a big feed takes more memory than a phone may give. Rows `grouped` by
+/// trip are read in row order; otherwise through `stop_times_by_trip`, so
+/// that only one trip is ever held at once.
+fn infer_directions(tx: &Transaction<'_>, grouped: bool) -> Result<(), Error> {
+    // Where each stop is. (0, 0) is a placeholder some feeds give for a
+    // stop they can't place, not a real place, and a latitude past a pole
+    // would turn east into west.
+    let mut coords: HashMap<i64, (f64, f64)> = HashMap::new();
+    {
+        let mut q = tx.prepare(
+            "SELECT id, lat, lon FROM stops
+             WHERE lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180
+               AND NOT (lat = 0 AND lon = 0)",
+        )?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            coords.insert(r.get(0)?, (r.get(1)?, r.get(2)?));
+        }
+    }
+    let mut last_rows: HashMap<i64, i64> = HashMap::new();
+    {
+        let mut q = tx.prepare("SELECT id, last_row FROM trips WHERE last_row IS NOT NULL")?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            last_rows.insert(r.get(0)?, r.get(1)?);
+        }
+    }
+    // Each leg between consecutive placed stops of a trip, and how many
+    // trips run it. Ordered, so the sums below come out the same every
+    // import.
+    let mut legs: BTreeMap<(i64, i64), f64> = BTreeMap::new();
+    let mut add_legs = |mut visits: Vec<(u32, i64)>| {
+        // Stable, so a repeated stop_sequence keeps the feed's order.
+        visits.sort_by_key(|&(seq, _)| seq);
+        // A stop with no place is passed over, joining its neighbours.
+        visits.retain(|(_, stop)| coords.contains_key(stop));
+        for w in visits.windows(2) {
+            if w[0].1 != w[1].1 {
+                *legs.entry((w[0].1, w[1].1)).or_default() += 1.0;
+            }
+        }
+    };
+    {
+        let mut open: HashMap<i64, Vec<(u32, i64)>> = HashMap::new();
+        let mut q = tx.prepare(if grouped {
+            "SELECT rowid, trip, seq, stop FROM stop_times ORDER BY rowid"
+        } else {
+            "SELECT rowid, trip, seq, stop FROM stop_times INDEXED BY stop_times_by_trip
+             ORDER BY trip, rowid"
+        })?;
+        let mut rows = q.query([])?;
+        while let Some(r) = rows.next()? {
+            let (row, trip, seq, stop): (i64, i64, u32, i64) =
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+            open.entry(trip).or_default().push((seq, stop));
+            if last_rows.get(&trip) == Some(&row) {
+                add_legs(open.remove(&trip).unwrap_or_default());
+            }
+        }
+        for (_, visits) in open {
+            add_legs(visits);
+        }
+    }
+    // Per stop: the sum of its legs' unit headings (east, north), and their count.
+    let mut headings: HashMap<i64, (f64, f64, f64)> = HashMap::new();
+    for ((a, b), trips) in legs {
+        let ((a_lat, a_lon), (b_lat, b_lon)) = (coords[&a], coords[&b]);
+        // The short way round, across the antimeridian if need be.
+        let d_lon = (b_lon - a_lon + 540.0).rem_euclid(360.0) - 180.0;
+        let east = d_lon * ((a_lat + b_lat) / 2.0).to_radians().cos();
+        let north = b_lat - a_lat;
+        let length = east.hypot(north);
+        if length == 0.0 || !length.is_finite() {
+            continue;
+        }
+        for stop in [a, b] {
+            let h = headings.entry(stop).or_default();
+            h.0 += trips * east / length;
+            h.1 += trips * north / length;
+            h.2 += trips;
+        }
+    }
+    let mut update = tx.prepare(
+        "UPDATE stops SET direction = ?2 WHERE id = ?1 AND direction IS NULL AND name IS NOT NULL",
+    )?;
+    for (stop, (east, north, trips)) in headings {
+        if east.hypot(north) >= MIN_AGREEMENT * trips {
+            update.execute(params![stop, nearest_point(east.atan2(north).to_degrees())])?;
+        }
+    }
+    Ok(())
 }
 
 fn import_routes<R: Read + Seek>(
@@ -977,6 +1092,93 @@ mod tests {
         FILES.iter().copied().filter(|&(n, _)| n != file).collect()
     }
 
+    /// A feed without `direction`: stops on a north–south street, a
+    /// terminal served both ways, and a stop that says its own direction.
+    fn feed_without_directions() -> Vec<(&'static str, &'static str)> {
+        let mut files = replace(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon,direction\n\
+             A,1st & A,47.600,-122.330,\n\
+             B,1st & B,47.610,-122.330,\n\
+             C,1st & C,47.620,-122.330,\n\
+             T,Loop Terminal,47.600,-122.340,\n\
+             W,Westbound Only,47.600,-122.350,E\n",
+        );
+        for (name, body) in &mut files {
+            match *name {
+                "trips.txt" => {
+                    *body = "route_id,service_id,trip_id,trip_headsign\n\
+                             100,WK,north,North\n\
+                             100,WK,out,Out\n\
+                             100,WK,back,Back\n"
+                }
+                "stop_times.txt" => {
+                    *body = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n\
+                             north,10:00:00,10:00:00,A,1\n\
+                             north,10:05:00,10:05:00,B,2\n\
+                             north,10:10:00,10:10:00,C,3\n\
+                             out,10:00:00,10:00:00,A,1\n\
+                             out,10:05:00,10:05:00,T,2\n\
+                             back,11:00:00,11:00:00,T,1\n\
+                             back,11:05:00,11:05:00,A,2\n\
+                             back,11:10:00,11:10:00,W,3\n"
+                }
+                "frequencies.txt" => *body = "trip_id,start_time,end_time,headway_secs\n",
+                _ => {}
+            }
+        }
+        files
+    }
+
+    #[test]
+    fn stops_without_a_direction_get_the_way_their_buses_go() {
+        let (_dir, db) = db_of(&feed_without_directions());
+        let direction = |id: &str| db.stop(id).unwrap().unwrap().direction;
+        // Toward the next stop, and from the last one for a trip's end.
+        assert_eq!(direction("B").as_deref(), Some("N"));
+        assert_eq!(direction("C").as_deref(), Some("N"));
+        // Buses leave it both ways: no one direction.
+        assert_eq!(direction("T"), None);
+        // The feed's own direction wins.
+        assert_eq!(direction("W").as_deref(), Some("E"));
+    }
+
+    #[test]
+    fn inferred_directions_cross_the_antimeridian_and_skip_unplaced_stops() {
+        let mut files = replace(
+            "stops.txt",
+            "stop_id,stop_name,stop_lat,stop_lon\n\
+             A,West of the line,-16.800,179.990\n\
+             Z,Nowhere,0,0\n\
+             B,East of the line,-16.800,-179.990\n\
+             C,Further east,-16.800,-179.970\n",
+        );
+        for (name, body) in &mut files {
+            match *name {
+                "trips.txt" => {
+                    *body = "route_id,service_id,trip_id,trip_headsign\n\
+                             100,WK,east,East\n"
+                }
+                // U is in no stops.txt row; A and Z share a stop_sequence.
+                "stop_times.txt" => {
+                    *body = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n\
+                             east,10:00:00,10:00:00,A,1\n\
+                             east,10:01:00,10:01:00,Z,1\n\
+                             east,10:02:00,10:02:00,U,2\n\
+                             east,10:05:00,10:05:00,B,3\n\
+                             east,10:10:00,10:10:00,C,4\n"
+                }
+                "frequencies.txt" => *body = "trip_id,start_time,end_time,headway_secs\n",
+                _ => {}
+            }
+        }
+        let (_dir, db) = db_of(&files);
+        let direction = |id: &str| db.stop(id).unwrap().unwrap().direction;
+        assert_eq!(direction("A").as_deref(), Some("E"));
+        assert_eq!(direction("B").as_deref(), Some("E"));
+        assert_eq!(direction("C").as_deref(), Some("E"));
+    }
+
     #[test]
     fn records_counts_and_timezone() {
         let (_dir, db) = fixture_db();
@@ -1216,6 +1418,12 @@ mod tests {
             .execute_batch("CREATE TABLE t (x)")
             .unwrap();
         assert!(matches!(FeedDb::open(&path), Err(Error::NotAFeedDb)));
-        assert!(FeedDb::open(&dir.path().join("missing.sqlite")).is_err());
+        let junk = dir.path().join("junk.sqlite");
+        std::fs::write(&junk, vec![b'x'; 4096]).unwrap();
+        assert!(matches!(FeedDb::open(&junk), Err(Error::NotAFeedDb)));
+        assert!(matches!(
+            FeedDb::open(&dir.path().join("missing.sqlite")),
+            Err(Error::Sqlite(_))
+        ));
     }
 }

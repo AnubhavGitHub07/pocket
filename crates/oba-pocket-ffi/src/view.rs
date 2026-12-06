@@ -102,27 +102,22 @@ impl ArrivalItem {
     }
 }
 
-/// The same rules as the CLI's board (`render::status`).
+/// The core's rules ([`Arrival::punctuality`]), as the apps see them.
 fn status(a: &Arrival<'_>) -> ArrivalStatus {
-    use oba_pocket_core::ArrivalStatus as Core;
-    match a.status {
-        Core::Canceled => return ArrivalStatus::Canceled,
-        Core::Skipped => return ArrivalStatus::Skipped,
-        Core::Scheduled => {}
-    }
+    use oba_pocket_core::arrivals::Punctuality as P;
     let minutes = |m: i64| u32::try_from(m.unsigned_abs()).unwrap_or(u32::MAX);
-    match a.deviation_secs().map(round_minutes) {
-        None if a.is_estimate() => ArrivalStatus::Frequent {
-            every_minutes: a
-                .frequency
-                .map_or(0, |f| minutes(round_minutes(f.headway_secs.into()))),
+    match a.punctuality() {
+        P::Canceled => ArrivalStatus::Canceled,
+        P::Skipped => ArrivalStatus::Skipped,
+        P::Frequent { every_minutes } => ArrivalStatus::Frequent {
+            every_minutes: minutes(every_minutes),
         },
-        None => ArrivalStatus::Scheduled,
-        Some(0) => ArrivalStatus::OnTime,
-        Some(m) if m > 0 => ArrivalStatus::Late {
+        P::Scheduled => ArrivalStatus::Scheduled,
+        P::OnTime => ArrivalStatus::OnTime,
+        P::Late { minutes: m } => ArrivalStatus::Late {
             minutes: minutes(m),
         },
-        Some(m) => ArrivalStatus::Early {
+        P::Early { minutes: m } => ArrivalStatus::Early {
             minutes: minutes(m),
         },
     }
@@ -133,11 +128,28 @@ fn status(a: &Arrival<'_>) -> ArrivalStatus {
 pub struct StopArrivals {
     pub stop_id: String,
     pub stop_name: String,
+    /// GTFS `stop_code`, the number on the sign: with `direction`, what
+    /// shows under the name ("Southbound · Stop 431").
+    pub stop_code: Option<String>,
+    /// Which way buses go at the stop (`N`, `NE`, … `NW`), if known.
+    pub direction: Option<String>,
     /// Soonest first.
     pub arrivals: Vec<ArrivalItem>,
     /// Whether these times include real-time predictions. When it's
     /// `Unavailable`, every time is from the schedule.
     pub realtime: RealtimeStatus,
+}
+
+/// `item` with its minutes counted from `now` (unix seconds) instead of
+/// when it was fetched, rounded as the core rounds them: the widget counts
+/// each bus down itself, a minute at a time.
+#[uniffi::export]
+pub fn arrival_counted_from(item: ArrivalItem, now: i64) -> ArrivalItem {
+    let at = item.predicted_time.unwrap_or(item.scheduled_time);
+    ArrivalItem {
+        minutes_until: round_minutes(at - now),
+        ..item
+    }
 }
 
 #[cfg(test)]
@@ -213,5 +225,21 @@ mod tests {
         assert_eq!(item.route_color.as_deref(), Some("FDB71A"));
         // A bus that just left.
         assert_eq!(ArrivalItem::new(&arrival(None), 1100).minutes_until, -2);
+    }
+
+    #[test]
+    fn counting_from_later_rounds_as_the_core_does() {
+        // The widget counts a fetched bus down itself: its minutes from any
+        // later moment are what the core would have said then.
+        for bus in [arrival(Some(1180)), arrival(None)] {
+            let fetched = ArrivalItem::new(&bus, 1000);
+            for now in [1000, 1029, 1030, 1090, 1150, 1180, 1209, 1210, 1300] {
+                assert_eq!(
+                    arrival_counted_from(fetched.clone(), now),
+                    ArrivalItem::new(&bus, now),
+                    "{now}"
+                );
+            }
+        }
     }
 }

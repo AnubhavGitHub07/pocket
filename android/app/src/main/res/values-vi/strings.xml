@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS tĩnh (.zip)</string>
     <string name="feeds_realtime_header">Thời gian thực (khuyên dùng)</string>
     <string name="feeds_trip_updates">Cập nhật chuyến đi (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">Vị trí xe (không bắt buộc)</string>
     <string name="feeds_realtime_footer">Khi không có thời gian thực, OBA Pocket chỉ hiển thị giờ theo lịch trình.</string>
     <string name="feeds_key_header">Khóa API (không bắt buộc)</string>
     <string name="feeds_key_name">Tên khóa</string>
@@ -69,6 +68,8 @@
     <string name="show_my_location">Hiện vị trí của tôi</string>
     <string name="location_off_title">Vị trí đang tắt đối với OBA Pocket</string>
     <string name="location_off_message">Để xem các trạm dừng gần bạn, hãy cho phép truy cập vị trí trong Cài đặt.</string>
+    <string name="location_failed_title">Không tìm được vị trí của bạn</string>
+    <string name="location_failed_message">Thay vào đó, hãy tìm trạm dừng bằng cách di chuyển bản đồ hoặc tìm kiếm.</string>
     <string name="open_settings">Mở Cài đặt</string>
     <string name="not_now">Để sau</string>
     <string name="stop_pin_action">Hiện các xe buýt sắp tới tại trạm dừng này</string>
@@ -81,6 +82,8 @@
     <string name="my_stops">Trạm dừng của tôi</string>
     <string name="my_stops_none_saved">Chưa lưu trạm nào</string>
     <string name="my_stops_failed">Không lấy được giờ xe đến</string>
+    <string name="my_stops_gone">Không còn trong lịch trình của hãng này</string>
+    <string name="remove_gone_stop">Xóa khỏi Trạm dừng của tôi</string>
     <string name="my_stops_live">Trực tiếp · %1$s</string>
     <string name="my_stops_scheduled">Giờ theo lịch trình · %1$s</string>
     <string name="my_stops_expand">Hiện thêm Trạm dừng của tôi</string>

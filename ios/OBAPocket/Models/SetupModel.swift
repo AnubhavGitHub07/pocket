@@ -16,13 +16,6 @@ typealias BackgroundTime = @MainActor (_ expired: @escaping @MainActor () -> Voi
 /// No background time: for tests and previews.
 let noBackgroundTime: BackgroundTime = { _ in {} }
 
-/// Something VoiceOver should say once. `id` (unique across setups) tells
-/// two of the same apart.
-struct Announcement: Equatable {
-    let id: Int
-    let text: String
-}
-
 /// "Building your map": downloads the schedule, builds the stop map, and
 /// checks real-time, as three steps with progress.
 @MainActor
@@ -119,7 +112,7 @@ final class SetupModel {
             }
             let message = riderMessage(for: failure, locale: locale)
             phase = .failed(message: message)
-            announce(message)
+            announce(message, priority: .high)
             return
         }
     }
@@ -146,7 +139,7 @@ final class SetupModel {
         guard failure == nil else { return failure }
         if phase == .running {
             phase = .finished
-            announce(locale.text(Words("Your map is ready.", comment: "VoiceOver, when setup finishes.")))
+            announce(locale.text(Words("Your map is ready.", comment: "VoiceOver, when setup finishes.")), priority: .high)
         } else if phase == .canceled {
             finishedDespiteCancel = true
         }
@@ -209,8 +202,8 @@ final class SetupModel {
             switch status {
             case .available:
                 set(.realtime, .done(detail: locale.text(Words("Live updates are coming in", comment: "Setup: the real-time feed works."))))
-            case let .unavailable(message):
-                set(.realtime, .unavailable(detail: realtimeProblem(message, locale: locale)))
+            case let .unavailable(reason):
+                set(.realtime, .unavailable(detail: realtimeProblem(reason, locale: locale)))
             case .notConfigured:
                 set(.realtime, .skipped(detail: locale.text(Words("No real-time link, so times will come from the schedule", comment: "Setup: the agency gave no real-time feed."))))
             }
@@ -234,13 +227,10 @@ final class SetupModel {
         steps[kind.rawValue].state = state
     }
 
-    /// Shared by every SetupModel, so a later Update Now's announcement
-    /// never equals an earlier one's and goes unsaid.
-    private static var lastAnnouncementID = 0
-
-    private func announce(_ text: String) {
-        Self.lastAnnouncementID += 1
-        announcement = Announcement(id: Self.lastAnnouncementID, text: text)
+    /// How setup ended is said in full: what comes after (a reload of the
+    /// map) waits for it.
+    private func announce(_ text: String, priority: Announcement.Priority = .normal) {
+        announcement = Announcement(text, priority: priority)
     }
 
     private func freshSteps() -> [Step] {

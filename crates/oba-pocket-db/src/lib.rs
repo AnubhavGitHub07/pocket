@@ -33,10 +33,16 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 pub use error::Error;
 pub use import::{ImportProgress, ImportStage, import};
 pub use location::{Bounds, LocationQuery, Stop, StopsForLocation};
+pub use source::StopLabel;
 
 /// Bumped whenever the tables change, so an old database is re-imported
 /// rather than misread.
 const SCHEMA_VERSION: i64 = 1;
+
+/// Bumped whenever [`import`] writes the same feed differently (a fix to
+/// how stops or trips are read), so a caller that skips re-importing an
+/// unchanged feed knows to import it again.
+pub const IMPORT_VERSION: i64 = 2;
 
 /// What an import recorded about the feed.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +60,9 @@ pub struct FeedMeta {
     pub routes: u64,
     pub trips: u64,
     pub stop_times: u64,
+    /// The [`IMPORT_VERSION`] that wrote the database (0 from before
+    /// versions were recorded).
+    pub import_version: i64,
 }
 
 /// An imported feed, open for reading.
@@ -77,7 +86,14 @@ impl FeedDb {
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_URI;
         let conn = Connection::open_with_flags(immutable_uri(path), flags)?;
-        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| match e.sqlite_error_code() {
+                Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt) => {
+                    Error::NotAFeedDb
+                }
+                _ => e.into(),
+            })?;
         if version != SCHEMA_VERSION {
             return Err(Error::NotAFeedDb);
         }
@@ -172,6 +188,7 @@ fn read_meta(conn: &Connection) -> Result<FeedMeta, Error> {
         routes: int(take("routes"))? as u64,
         trips: int(take("trips"))? as u64,
         stop_times: int(take("stop_times"))? as u64,
+        import_version: int(take("import_version")).unwrap_or(0),
     })
 }
 

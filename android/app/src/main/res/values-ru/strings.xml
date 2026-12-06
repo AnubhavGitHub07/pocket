@@ -19,7 +19,6 @@
     <string name="feeds_static_label">Статический GTFS (.zip)</string>
     <string name="feeds_realtime_header">Реальное время (рекомендуется)</string>
     <string name="feeds_trip_updates">Обновления рейсов</string>
-    <string name="feeds_vehicle_positions">Местоположение транспорта (необязательно)</string>
     <string name="feeds_realtime_footer">Без данных в реальном времени OBA Pocket показывает только время по расписанию.</string>
     <string name="feeds_key_header">API-ключ (необязательно)</string>
     <string name="feeds_key_name">Название ключа</string>
@@ -72,6 +71,8 @@
     <string name="show_my_location">Показать моё местоположение</string>
     <string name="location_off_title">Геолокация для OBA Pocket выключена</string>
     <string name="location_off_message">Чтобы видеть остановки рядом, разрешите доступ к геолокации в Настройках.</string>
+    <string name="location_failed_title">Не удалось определить, где вы</string>
+    <string name="location_failed_message">Ищите остановки, перемещая карту или через поиск.</string>
     <string name="open_settings">Открыть Настройки</string>
     <string name="not_now">Не сейчас</string>
     <string name="stop_pin_action">Показать ближайшие автобусы на этой остановке</string>
@@ -84,6 +85,8 @@
     <string name="my_stops">Мои остановки</string>
     <string name="my_stops_none_saved">Пока ничего не сохранено</string>
     <string name="my_stops_failed">Не удалось получить время прибытия</string>
+    <string name="my_stops_gone">Больше нет в расписании этого перевозчика</string>
+    <string name="remove_gone_stop">Удалить из «Моих остановок»</string>
     <string name="my_stops_live">Онлайн · %1$s</string>
     <string name="my_stops_scheduled">Время по расписанию · %1$s</string>
     <string name="my_stops_expand">Раскрыть «Мои остановки»</string>

@@ -149,6 +149,17 @@ fn unknown_stop_is_a_clear_error() {
 }
 
 #[test]
+fn watch_with_a_subcommand_is_a_clear_error() {
+    let s = setup("[[stops]]\nstop_id = \"1000\"\n", None);
+    for cmd in [&["arrivals", "--stop", "1000"][..], &["lcd"]] {
+        let args = [&["--watch", "10"][..], cmd].concat();
+        run_with(&s, &args)
+            .failure()
+            .stderr(predicate::str::contains("--watch only refreshes the board"));
+    }
+}
+
+#[test]
 fn missing_config_is_a_clear_error() {
     Command::cargo_bin("oba-pocket")
         .unwrap()

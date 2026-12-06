@@ -39,7 +39,9 @@ enum Palette {
                                lightHighContrast: RGB(0x2E, 0x57, 0x14), darkHighContrast: RGB(0xA6, 0xD9, 0x85))
 
     /// Secondary text. The system's secondary label is lighter than 4.5:1
-    /// on white, so the app uses its own grey.
+    /// on white, so the app uses its own grey, view by view (a list-wide
+    /// style would recolour its links too). PaletteTests fails on the
+    /// system's lighter text greys (`.secondary`, `secondaryLabel` and the like).
     static let secondaryText = scheduled
 
     /// The text colours, by name, for tests.

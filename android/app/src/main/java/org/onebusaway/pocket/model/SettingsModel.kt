@@ -26,7 +26,9 @@ class SettingsModel(
 ) {
     data class State(
         val agencyName: String = "",
-        val realtimeLine: String = "",
+        /** The last real-time fetch, as of load; [realtimeLine] words it. */
+        val lastRealtime: RealtimeCheck? = null,
+        val loaded: Boolean = false,
         val scheduleLine: String = "",
         val storage: String = "",
         val problem: String? = null,
@@ -55,7 +57,8 @@ class SettingsModel(
             _state.update {
                 it.copy(
                     agencyName = name,
-                    realtimeLine = realtimeText(status.lastRealtime),
+                    lastRealtime = status.lastRealtime,
+                    loaded = true,
                     scheduleLine = updatedText(status.importedAt),
                     storage = fileSize(status.storageBytes.toLong(), strings, formats),
                     problem = null,
@@ -71,7 +74,7 @@ class SettingsModel(
     /** Downloads the schedule again with the saved links. */
     suspend fun updateNow() {
         if (isUpdating) return
-        val config = runCatching { service.savedConfig() }.getOrNull() ?: return
+        val config = orNull { service.savedConfig() } ?: return
         // Checked again after the wait: a second tap may have started one.
         if (isUpdating) return
         val setup = SetupModel(config, service, strings, formats, visibility)
@@ -89,6 +92,12 @@ class SettingsModel(
         load()
     }
 
+    /**
+     * "Real-time working · fetched 2 minutes ago", as of now: call it again
+     * as time passes (the screen does, each second) to keep it current.
+     */
+    fun realtimeLine(): String = _state.value.let { if (it.loaded) realtimeText(it.lastRealtime) else "" }
+
     private fun realtimeText(check: RealtimeCheck?): String {
         if (check == null) return strings.get(R.string.settings_realtime_not_checked)
         val checked = Instant.ofEpochSecond(check.checkedAt)
@@ -102,9 +111,9 @@ class SettingsModel(
                 strings.get(R.string.settings_realtime_working, elapsed)
             }
             is RealtimeStatus.Unavailable -> if (justNow) {
-                strings.get(R.string.settings_realtime_problem_just_now, status.message)
+                strings.get(R.string.settings_realtime_problem_just_now, realtimeProblem(status.reason))
             } else {
-                strings.get(R.string.settings_realtime_problem, status.message, elapsed)
+                strings.get(R.string.settings_realtime_problem, realtimeProblem(status.reason), elapsed)
             }
             RealtimeStatus.NotConfigured -> strings.get(R.string.settings_realtime_none)
         }

@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS ឋិតិវន្ត (.zip)</string>
     <string name="feeds_realtime_header">ពេលវេលាជាក់ស្តែង (ណែនាំ)</string>
     <string name="feeds_trip_updates">បច្ចុប្បន្នភាពដំណើរ (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">ទីតាំងរថយន្ត (Vehicle Positions, ស្រេចចិត្ត)</string>
     <string name="feeds_realtime_footer">បើគ្មានពេលវេលាជាក់ស្តែង OBA Pocket បង្ហាញតែម៉ោងតាមកាលវិភាគប៉ុណ្ណោះ។</string>
     <string name="feeds_key_header">កូនសោ API (ស្រេចចិត្ត)</string>
     <string name="feeds_key_name">ឈ្មោះកូនសោ</string>
@@ -69,6 +68,8 @@
     <string name="show_my_location">បង្ហាញទីតាំងរបស់ខ្ញុំ</string>
     <string name="location_off_title">ទីតាំងត្រូវបានបិទសម្រាប់ OBA Pocket</string>
     <string name="location_off_message">ដើម្បីមើលចំណតនៅជិតអ្នក សូមអនុញ្ញាតទីតាំងនៅក្នុងការកំណត់។</string>
+    <string name="location_failed_title">រកមិនឃើញកន្លែងដែលអ្នកនៅទេ</string>
+    <string name="location_failed_message">ស្វែងរកចំណតដោយរំកិលផែនទី ឬស្វែងរកជំនួសវិញ។</string>
     <string name="open_settings">បើកការកំណត់</string>
     <string name="not_now">ពេលក្រោយ</string>
     <string name="stop_pin_action">បង្ហាញឡានក្រុងបន្ទាប់នៅចំណតនេះ</string>
@@ -81,6 +82,8 @@
     <string name="my_stops">ចំណតរបស់ខ្ញុំ</string>
     <string name="my_stops_none_saved">មិនទាន់បានរក្សាទុកទេ</string>
     <string name="my_stops_failed">មិនអាចទាញយកម៉ោងបានទេ</string>
+    <string name="my_stops_gone">លែងមាននៅក្នុងកាលវិភាគរបស់ទីភ្នាក់ងារនេះទៀតហើយ</string>
+    <string name="remove_gone_stop">ដកចេញពីចំណតរបស់ខ្ញុំ</string>
     <string name="my_stops_live">ពេលវេលាជាក់ស្តែង · %1$s</string>
     <string name="my_stops_scheduled">ម៉ោងតាមកាលវិភាគ · %1$s</string>
     <string name="my_stops_expand">បង្ហាញចំណតរបស់ខ្ញុំបន្ថែមទៀត</string>

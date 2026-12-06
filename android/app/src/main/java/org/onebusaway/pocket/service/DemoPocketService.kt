@@ -57,7 +57,7 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
 
     private suspend fun pause() {
         delay(stepDelayMs)
-        if (canceled) throw PocketException.Canceled("Setup was canceled.")
+        if (canceled) throw PocketException.Canceled()
     }
 
     override fun cancelSetup() {
@@ -82,10 +82,12 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
 
     override suspend fun arrivals(stopId: String, now: Instant, windowMinutes: UInt): StopArrivals {
         val (stop, buses) = STOPS.firstOrNull { it.first.id == stopId }
-            ?: throw PocketException.UnknownStop("Stop $stopId isn't in this agency's schedule.")
+            ?: throw PocketException.UnknownStop(stopId)
         return StopArrivals(
             stop.id,
             stop.name,
+            stop.code,
+            stop.direction,
             buses.mapIndexed { index, bus -> item(bus, index, now) },
             RealtimeStatus.Available,
         )
@@ -102,7 +104,6 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
         val PRESET = FeedConfig(
             "https://metro.kingcounty.gov/GTFS/google_transit.zip",
             "https://s3.amazonaws.com/kcm-alerts-realtime-prod/tripupdates.pb",
-            "https://s3.amazonaws.com/kcm-alerts-realtime-prod/vehiclepositions.pb",
             emptyList(),
         )
         const val RAPID_RIDE = "B21E28"

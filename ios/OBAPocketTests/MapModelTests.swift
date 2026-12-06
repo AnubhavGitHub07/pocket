@@ -1,5 +1,8 @@
+import CoreLocation
 import Foundation
+import MapKit
 import OBAPocketCore
+import SwiftUI
 import Testing
 @testable import OBAPocket
 
@@ -15,11 +18,12 @@ struct MapModelTests {
     let service = FakePocketService(stops: [pike, pikeNorth, fourth, farAway], setUp: true)
     let saved = SavedStops(defaults: .ephemeral())
 
-    func model() -> MapModel {
+    func model(defaults: UserDefaults? = nil) -> MapModel {
         MapModel(
             service: service, savedStops: saved,
             formatter: ArrivalFormatter(timeZone: seattle, locale: us),
-            sleep: noSleep, now: { Date(unixTime: evening) }
+            sleep: noSleep, now: { Date(unixTime: evening) },
+            defaults: defaults
         )
     }
 
@@ -28,7 +32,89 @@ struct MapModelTests {
     @Test func startsOnTheAgencysRegion() async {
         let map = model()
         await map.load()
-        #expect(map.initialRegion == MapRegion(centerLat: 47.6097, centerLon: -122.3378, latSpan: 0.02, lonSpan: 0.02))
+        let region = map.position.region
+        #expect(region?.center.latitude == 47.6097 && region?.center.longitude == -122.3378)
+        #expect(region?.span.latitudeDelta == 0.02)
+    }
+
+    @Test func aReloadLeavesTheMapWhereTheRiderMovedIt() async {
+        let map = model()
+        await map.load()
+        let moved = MapCameraPosition.region(MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.62, longitude: -122.32), latitudinalMeters: 500, longitudinalMeters: 500
+        ))
+        map.position = moved
+        await map.load() // Update Now
+        #expect(map.position == moved)
+    }
+
+    @Test func centringOnTheRider() {
+        let map = model()
+        map.centre(on: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33))
+        #expect(map.position.region?.center.latitude == 47.61)
+    }
+
+    /// A few blocks inside the agency's area, and the camera over them.
+    let blocks = Bounds(minLat: 47.605, maxLat: 47.607, minLon: -122.341, maxLon: -122.339)
+    let overBlocks = MapPlace(lat: 47.606, lon: -122.34, distance: 900)
+
+    @Test func reopensWhereTheMapWasLeft() async {
+        let defaults = UserDefaults.ephemeral()
+        let first = model(defaults: defaults)
+        await first.load()
+        first.viewportChanged(blocks, camera: overBlocks)
+        let next = model(defaults: defaults)
+        await next.load()
+        // The camera as it was, so the panel and search bar don't shift or
+        // shrink it each launch.
+        #expect(next.position.place == overBlocks)
+    }
+
+    @Test func aPlaceOutsideTheAgencyOpensOnTheAgency() async {
+        let defaults = UserDefaults.ephemeral()
+        let first = model(defaults: defaults)
+        await first.load()
+        first.viewportChanged(Bounds(minLat: 40.0, maxLat: 40.01, minLon: -74.0, maxLon: -73.99),
+                              camera: MapPlace(lat: 40.005, lon: -73.995, distance: 900))
+        let map = model(defaults: defaults)
+        await map.load()
+        #expect(map.position.camera == nil)
+        #expect(map.position.region?.center.latitude == 47.6097)
+    }
+
+    @Test func theMapsFirstMoveAtLaunchKeepsWhereItWasLeft() async {
+        let defaults = UserDefaults.ephemeral()
+        let first = model(defaults: defaults)
+        await first.load()
+        first.viewportChanged(blocks, camera: overBlocks)
+        let next = model(defaults: defaults)
+        // The map view rests where it begins, before the map is placed.
+        next.viewportChanged(Bounds(minLat: 20, maxLat: 50, minLon: -130, maxLon: -60),
+                             camera: MapPlace(lat: 35, lon: -95, distance: 5_000_000))
+        await next.load()
+        #expect(next.position.place == overBlocks)
+    }
+
+    @Test func aForgottenPlaceIsntKeptByTheMapsLastMoves() async {
+        let defaults = UserDefaults.ephemeral()
+        let map = model(defaults: defaults)
+        await map.load()
+        map.viewportChanged(blocks, camera: overBlocks)
+        map.forgetPlace()
+        // The map rests once more as Change Agency takes it away.
+        map.viewportChanged(blocks, camera: overBlocks)
+        #expect(defaults.object(forKey: MapModel.lastPlaceKey) == nil)
+    }
+
+    @Test func reopensFacingTheWayItWasLeft() async {
+        let defaults = UserDefaults.ephemeral()
+        let first = model(defaults: defaults)
+        await first.load()
+        let turned = MapPlace(lat: 47.606, lon: -122.34, distance: 900, heading: 90)
+        first.viewportChanged(blocks, camera: turned)
+        let next = model(defaults: defaults)
+        await next.load()
+        #expect(next.position.place == turned)
     }
 
     @Test func movingTheMapLoadsItsStopsOnceItComesToRest() async {
@@ -58,6 +144,36 @@ struct MapModelTests {
         #expect(map.pins.map(\.id).contains("9999"))
     }
 
+    @Test func pinsCarryTheTextVoiceOverReads() async {
+        let map = model()
+        map.select(farAway)
+        map.viewportChanged(downtown)
+        await map.pendingViewport?.value
+        let pin = map.pins.first { $0.id == "431" }
+        #expect(pin?.meta == "Southbound · Stop 431")
+        #expect(pin?.number == "Stop 431")
+        // The selected stop panned out of view, too.
+        #expect(map.pins.first { $0.id == "9999" }?.meta == "Stop 9999")
+        #expect(map.selected?.meta == "Stop 9999")
+    }
+
+    @Test func theStopsRotorGoesDownTheMapThroughTheStopsInView() async {
+        let map = model()
+        map.select(farAway)
+        map.viewportChanged(downtown)
+        await map.pendingViewport?.value
+        // North to south, and not the selected stop panned out of view.
+        #expect(map.stopsInReadingOrder.map(\.id) == ["1108", "575", "431"])
+    }
+
+    @Test func theStopsRotorGoesDownATurnedMap() async {
+        let map = model()
+        // South at the top: the southernmost stop comes first.
+        map.viewportChanged(downtown, camera: MapPlace(lat: 47.61, lon: -122.34, distance: 1000, heading: 180))
+        await map.pendingViewport?.value
+        #expect(map.stopsInReadingOrder.map(\.id) == ["431", "575", "1108"])
+    }
+
     // MARK: Search
 
     @Test func searchesAfterTypingStops() async {
@@ -68,6 +184,12 @@ struct MapModelTests {
         await map.pendingSearch?.value
         #expect(service.state.withLock { $0.searches } == ["pike"])
         #expect(map.searchResults.map(\.id) == ["431", "575", "1108"])
+        // Each result's line under its name, made once, not on each redraw.
+        #expect(map.searchResults.map(\.detail) == [
+            "Southbound · Stop 431 · E Line, 21",
+            "Northbound · Stop 575 · E Line",
+            "Eastbound · Stop 1108 · 10, 11",
+        ])
         #expect(map.isSearching)
         #expect(!map.noResults)
     }
@@ -77,6 +199,45 @@ struct MapModelTests {
         map.query = "zebra"
         await map.pendingSearch?.value
         #expect(map.noResults)
+    }
+
+    @Test func noMatchesIsSaidOnceWhileTheRiderKeepsTyping() async {
+        let map = model()
+        map.query = "zeb"
+        await map.pendingSearch?.value
+        let said = map.searchAnnouncement
+        #expect(said != nil)
+        #expect(said?.text == "No stops match “zeb”.")
+        map.query = "zebr"
+        await map.pendingSearch?.value
+        // Still none: nothing new to say.
+        #expect(map.searchAnnouncement == said)
+        map.query = "pike"
+        await map.pendingSearch?.value
+        map.query = "pikez"
+        await map.pendingSearch?.value
+        // From some stops to none: said again.
+        #expect(map.searchAnnouncement != said)
+        #expect(map.searchAnnouncement?.text == "No stops match “pikez”.")
+    }
+
+    @Test func aStopThatKeepsFailingIsSaidOnceAndQuietly() async {
+        let map = model()
+        map.select(pike)
+        await map.pendingSelection?.value
+        service.state.withLock { $0.failure = .Offline(detail: "down") }
+        await map.refresh()
+        let said = map.selectionAnnouncement
+        #expect(said != nil)
+        #expect(said?.text == "Couldn’t connect. Check your internet connection and try again.")
+        // Found by a refresh, not something the rider did: it waits its turn.
+        #expect(said?.priority == .low)
+        await map.refresh()
+        #expect(map.selectionAnnouncement == said)
+        // The rider tries again: said again.
+        map.select(pike)
+        await map.pendingSelection?.value
+        #expect(map.selectionAnnouncement != said)
     }
 
     @Test func clearingTheSearchClearsResults() async {
@@ -94,10 +255,10 @@ struct MapModelTests {
         map.query = "4th"
         await map.pendingSearch?.value
         map.choose(fourth)
-        #expect(map.selected == fourth)
+        #expect(map.selected?.stop == fourth)
         #expect(map.query == "")
-        #expect(map.focus?.latitude == fourth.lat)
-        #expect(map.focus?.longitude == fourth.lon)
+        #expect(map.position.region?.center.latitude == fourth.lat)
+        #expect(map.position.region?.center.longitude == fourth.lon)
     }
 
     // MARK: Selection
@@ -109,22 +270,22 @@ struct MapModelTests {
         let map = model()
         map.select(pike)
         await map.pendingSelection?.value
-        #expect(map.selected == pike)
+        #expect(map.selected?.stop == pike)
         #expect(map.selectedRows?.count == 5)
         #expect(map.selectedRows?.first?.minutes == "now")
-        #expect(map.selectedMeta == "Southbound · Stop 431")
+        #expect(map.selected?.meta == "Southbound · Stop 431")
         #expect(map.selectedRealtimeNote == nil)
     }
 
     @Test func withoutRealtimeTheSelectedStopSaysWhy() async {
         service.state.withLock {
             $0.arrivals["431"] = [item(minutes: 4)]
-            $0.realtime = .unavailable(message: "Live times aren’t available right now.")
+            $0.realtime = .unavailable(reason: .offline)
         }
         let map = model()
         map.select(pike)
         await map.pendingSelection?.value
-        #expect(map.selectedRealtimeNote == "Live times aren’t available right now.")
+        #expect(map.selectedRealtimeNote == "Couldn’t connect. Check your internet connection and try again.")
     }
 
     @Test func theSelectedStopsRoutesInOrderOfArrivalAndFilteringByOne() async {
@@ -145,6 +306,26 @@ struct MapModelTests {
         #expect(map.filteredSelectedRows.map(\.headsign) == ["Capitol Hill", "Capitol Hill"])
         map.selectedFilter = nil
         #expect(map.filteredSelectedRows.count == 4)
+    }
+
+    @Test func theRoutesRotorJumpsToEachRoutesNextBus() async {
+        service.state.withLock {
+            $0.arrivals["431"] = [
+                item(route: "10", headsign: "Capitol Hill", minutes: 4),
+                item(route: "11", headsign: "Madison Park", minutes: 9),
+                item(route: "10", headsign: "Capitol Hill", minutes: 12),
+                item(route: "49", headsign: "University District", minutes: 16),
+            ]
+        }
+        let map = model()
+        map.select(pike)
+        await map.pendingSelection?.value
+        let next = map.nextBusOfEachRoute
+        #expect(next.map(\.route) == ["10", "11", "49"])
+        #expect(next.first?.id == map.filteredSelectedRows.first?.id)
+        // Filtered to one route, only it.
+        map.selectedFilter = "11"
+        #expect(map.nextBusOfEachRoute.map(\.route) == ["11"])
     }
 
     @Test func aFilterForARouteThatsGoneIsDropped() async {
@@ -181,8 +362,8 @@ struct MapModelTests {
     @Test func openingASavedStopCentresAndSelectsIt() async {
         let map = model()
         await map.open("1108")
-        #expect(map.selected == fourth)
-        #expect(map.focus?.latitude == fourth.lat)
+        #expect(map.selected?.stop == fourth)
+        #expect(map.position.region?.center.latitude == fourth.lat)
         #expect(!map.sheetExpanded)
     }
 
@@ -229,6 +410,101 @@ struct MapModelTests {
         #expect(!map.isSaved("1108"))
     }
 
+    @Test func myStopsGetsEachStopsNumberAndDirectionWithItsTimes() async {
+        saved.toggle("431")
+        let map = model()
+        await map.refreshBoard()
+        #expect(map.board.first?.subtitle == "Southbound · Stop 431")
+        #expect(service.state.withLock { $0.stopLookups }.isEmpty)
+    }
+
+    @Test func savingAStopFetchesOnlyItAndUnsavingFetchesNothing() async {
+        saved.toggle("431")
+        saved.toggle("575")
+        let map = model()
+        await map.refreshBoard()
+        service.state.withLock { $0.multiArrivalCalls = [] }
+        map.toggleSave(fourth.id)
+        await map.pendingBoard?.value
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["1108"]])
+        #expect(map.board.map(\.id) == ["431", "575", "1108"])
+        #expect(map.board.last?.subtitle == "Eastbound · Stop 1108")
+        map.toggleSave(pikeNorth.id)
+        await map.pendingBoard?.value
+        #expect(map.board.map(\.id) == ["431", "1108"])
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["1108"]])
+    }
+
+    @Test func myStopsFollowsStopsSavedElsewhere() async {
+        let map = model()
+        await map.refreshBoard()
+        // Not through the map: elsewhere in the app.
+        saved.toggle("431")
+        await map.savedStopsChanged()
+        #expect(map.board.map(\.id) == ["431"])
+    }
+
+    @Test func theMapsOwnSavesArentRefreshedTwice() async {
+        saved.toggle("431")
+        let map = model()
+        await map.refreshBoard()
+        map.toggleSave(fourth.id)
+        await map.pendingBoard?.value
+        map.toggleSave(pike.id)
+        service.state.withLock { $0.multiArrivalCalls = [] }
+        await map.savedStopsChanged()
+        #expect(service.state.withLock { $0.multiArrivalCalls }.isEmpty)
+        #expect(map.board.map(\.id) == ["1108"])
+    }
+
+    @Test func aSaveOnTheMapDoesntHideAChangeMadeElsewhere() async {
+        saved.toggle(fourth.id)
+        let map = model()
+        await map.refreshBoard()
+        // Saved elsewhere, then the map unsaves another before hearing of it.
+        saved.toggle("431")
+        map.unsave(fourth.id)
+        await map.savedStopsChanged()
+        #expect(map.board.map(\.id) == ["431"])
+    }
+
+    @Test func unsavingTheLastStopSaysNoneSaved() async {
+        saved.toggle("431")
+        let map = model()
+        await map.refreshBoard()
+        map.toggleSave(pike.id)
+        #expect(map.board.isEmpty)
+        #expect(map.boardStatus == "None saved yet")
+    }
+
+    @Test func eachRefreshAsksOnceForMyStopsAndTheSelection() async {
+        saved.toggle("431")
+        service.state.withLock { $0.arrivals["1108"] = [item(minutes: 4)] }
+        let map = model()
+        map.select(fourth)
+        await map.pendingSelection?.value
+        service.state.withLock {
+            $0.arrivalCalls = []
+            $0.multiArrivalCalls = []
+        }
+        await map.refresh()
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["431", "1108"]])
+        #expect(service.state.withLock { $0.arrivalCalls }.isEmpty)
+        #expect(map.board.map(\.id) == ["431"])
+        #expect(map.selectedRows?.count == 1)
+    }
+
+    @Test func aSelectedStopTheBatchLeavesOutIsAskedForAlone() async {
+        // Gone from the schedule: asked alone, the core says why.
+        let map = model()
+        map.select(stop("gone", "Old Stop"))
+        await map.pendingSelection?.value
+        service.state.withLock { $0.arrivalCalls = [] }
+        await map.refresh()
+        #expect(service.state.withLock { $0.multiArrivalCalls }.last == ["gone"])
+        #expect(service.state.withLock { $0.arrivalCalls } == ["gone"])
+    }
+
     @Test func myStopsShowsTwoBusesEachOrFourExpanded() async {
         service.state.withLock {
             $0.arrivals["431"] = (0..<6).map { item(minutes: Int64($0 * 4)) }
@@ -252,17 +528,37 @@ struct MapModelTests {
         saved.toggle("431")
         await map.refreshBoard()
         #expect(map.boardStatus == "Live · \(ArrivalFormatter(timeZone: seattle, locale: us).time(evening))")
-        service.state.withLock { $0.realtime = .unavailable(message: "down") }
+        service.state.withLock { $0.realtime = .unavailable(reason: .offline) }
         await map.refreshBoard()
         #expect(map.boardStatus == "Scheduled times · \(ArrivalFormatter(timeZone: seattle, locale: us).time(evening))")
     }
 
-    @Test func savedStopsMissingFromTheScheduleAreLeftOut() async {
+    @Test func aSavedStopThatLeftTheScheduleSaysSoAndCanBeRemoved() async {
         saved.toggle("gone")
         saved.toggle("431")
         let map = model()
         await map.refreshBoard()
+        // Still listed, in the order saved, so the rider can remove it.
+        #expect(map.board.map(\.id) == ["gone", "431"])
+        let gone = map.board[0]
+        #expect(gone.isGone && !map.board[1].isGone)
+        #expect(gone.title == "Stop gone")
+        #expect(gone.subtitle == "No longer in this agency’s schedule")
+        #expect(gone.rows.isEmpty)
+        map.unsave("gone")
+        // Gone at once; a second tap before the refresh doesn't save it again.
         #expect(map.board.map(\.id) == ["431"])
+        map.unsave("gone")
+        await map.refreshBoard()
+        #expect(map.board.map(\.id) == ["431"])
+        #expect(saved.ids == ["431"])
+    }
+
+    @Test func myStopsIsntEmptyWhenItsOnlyStopLeftTheSchedule() async {
+        saved.toggle("gone")
+        let map = model()
+        await map.refreshBoard()
+        #expect(map.board.map(\.id) == ["gone"])
     }
 
     // MARK: Refreshing
@@ -284,8 +580,9 @@ struct MapModelTests {
         await map.pendingSelection?.value
         let before = service.state.withLock { $0.arrivalCalls.count }
         await map.autoRefresh()
-        #expect(service.state.withLock { $0.multiArrivalCalls.count } == 2)
-        #expect(service.state.withLock { $0.arrivalCalls.count } - before == 2)
+        // My Stops and the selection together, once a refresh.
+        #expect(service.state.withLock { $0.multiArrivalCalls } == [["431", "1108"], ["431", "1108"]])
+        #expect(service.state.withLock { $0.arrivalCalls.count } == before)
     }
 }
 
@@ -300,3 +597,53 @@ final class Counter: Sendable {
 }
 
 import Synchronization
+
+/// What the locate button can do, by the iPhone's location setting.
+@MainActor
+struct LocationPermissionTests {
+    @Test func restrictedIsntTheRidersToChange() {
+        // Screen Time or a managed device: the Settings switch is greyed out,
+        // so the advice differs from "you said no".
+        #expect(LocationPermission.status(of: .restricted) == .restricted)
+        #expect(LocationPermission.status(of: .denied) == .denied)
+        #expect(LocationPermission.status(of: .notDetermined) == .notAsked)
+        #expect(LocationPermission.status(of: .authorizedWhenInUse) == .allowed)
+    }
+
+    @Test func noLocationComingBackSaysSo() {
+        let permission = LocationPermission()
+        var found: CLLocationCoordinate2D?
+        var failed = 0
+        permission.waitForLocation(found: { found = $0 }, failed: { failed += 1 })
+        permission.locationManager(CLLocationManager(), didFailWithError: CLError(.locationUnknown))
+        #expect(failed == 1 && found == nil)
+        // Answered once: a late location doesn't move the map after all.
+        permission.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 47.6, longitude: -122.3)])
+        #expect(found == nil && failed == 1)
+    }
+
+    @Test func aLocationIsFoundOnce() {
+        let permission = LocationPermission()
+        var found: [CLLocationCoordinate2D] = []
+        var failed = 0
+        permission.waitForLocation(found: { found.append($0) }, failed: { failed += 1 })
+        permission.locationManager(CLLocationManager(), didUpdateLocations: [CLLocation(latitude: 47.6, longitude: -122.3)])
+        permission.locationManager(CLLocationManager(), didFailWithError: CLError(.locationUnknown))
+        #expect(found.map(\.latitude) == [47.6] && failed == 0)
+    }
+
+    @Test func turningLocationOffMidRequestSaysNothing() {
+        let permission = LocationPermission()
+        var failed = 0
+        permission.waitForLocation(found: { _ in }, failed: { failed += 1 })
+        permission.locationManager(CLLocationManager(), didFailWithError: CLError(.denied))
+        #expect(failed == 0)
+    }
+}
+
+private extension MapCameraPosition {
+    /// The camera the map was placed with, as the model saves one.
+    var place: MapPlace? {
+        camera.map { MapPlace(lat: $0.centerCoordinate.latitude, lon: $0.centerCoordinate.longitude, distance: $0.distance, heading: $0.heading) }
+    }
+}

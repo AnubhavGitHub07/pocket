@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +102,7 @@ fun MyStopsContent(
     located: Boolean,
     locate: () -> Unit,
     open: (String) -> Unit,
+    remove: (String) -> Unit,
     openSettings: () -> Unit,
     wantMore: () -> Unit,
 ) {
@@ -122,7 +124,13 @@ fun MyStopsContent(
                 }
             }
         }
-        state.board.forEach { stop -> BoardCard(stop, state.rows(stop)) { open(stop.id) } }
+        state.board.forEach { stop ->
+            if (stop.isGone) {
+                GoneStopCard(stop) { remove(stop.id) }
+            } else {
+                BoardCard(stop, state.rows(stop)) { open(stop.id) }
+            }
+        }
         if (state.sheetExpanded) {
             PanelCard { WantMoreLink(R.string.want_more_my_stops, wantMore) }
         }
@@ -165,6 +173,22 @@ private fun BoardCard(stop: BoardStop, rows: List<org.onebusaway.pocket.model.Ar
         rows.forEach { row ->
             HorizontalDivider()
             ArrivalRowView(row, Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+        }
+    }
+}
+
+/** A saved stop the schedule no longer has: nothing to open, only removed. */
+@Composable
+private fun GoneStopCard(stop: BoardStop, remove: () -> Unit) {
+    PanelCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.semantics(mergeDescendants = true) {}) {
+                Text(stop.title, style = MaterialTheme.typography.titleMedium)
+                Text(stop.subtitle, style = MaterialTheme.typography.bodySmall, color = pocketColors.secondaryText)
+            }
+            TextButton(onClick = remove, modifier = Modifier.testTag("remove-stop-${stop.id}")) {
+                Text(stringResource(R.string.remove_gone_stop))
+            }
         }
     }
 }

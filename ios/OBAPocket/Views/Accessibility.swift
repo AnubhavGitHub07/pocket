@@ -1,21 +1,10 @@
 import SwiftUI
 
 extension View {
-    /// Has VoiceOver say `text` whenever it appears or changes: a problem,
-    /// or setup's progress.
-    func announces(_ text: String?) -> some View {
-        onChange(of: text) { _, text in
-            guard let text, !text.isEmpty else { return }
-            AccessibilityNotification.Announcement(text).post()
-        }
-    }
-
-    /// Has VoiceOver say each announcement, even the same words twice.
+    /// Has VoiceOver say each announcement as it's made, even the same
+    /// words twice, at its priority.
     func announces(_ announcement: Announcement?) -> some View {
-        onChange(of: announcement) { _, announcement in
-            guard let announcement else { return }
-            AccessibilityNotification.Announcement(announcement.text).post()
-        }
+        onChange(of: announcement) { _, announcement in announcement?.post() }
     }
 
     /// Material over the map, or a solid background with Reduce
@@ -30,6 +19,20 @@ extension View {
     /// keep it from blurring the map behind.
     func floatingControl<S: Shape>(in shape: S) -> some View {
         modifier(OverlayBackground(shape: shape, shadowed: true))
+    }
+}
+
+extension Announcement {
+    /// Has VoiceOver say it now, at its priority.
+    func post() {
+        guard !text.isEmpty else { return }
+        var spoken = AttributedString(text)
+        spoken.accessibilitySpeechAnnouncementPriority = switch priority {
+        case .low: .low
+        case .normal: .default
+        case .high: .high
+        }
+        AccessibilityNotification.Announcement(spoken).post()
     }
 }
 

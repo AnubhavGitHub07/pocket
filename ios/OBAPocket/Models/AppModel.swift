@@ -19,7 +19,7 @@ final class AppModel {
     }
 
     private(set) var screen: Screen = .launching
-    var feedForm = FeedForm()
+    var feedForm: FeedForm
     /// The form was submitted with problems: show them.
     private(set) var showsFeedErrors = false
     private(set) var setup: SetupModel?
@@ -31,6 +31,10 @@ final class AppModel {
     /// The "Want more?" sheet.
     var showsWantMore = false
     private(set) var problem: String?
+    /// `problem`, said each time the rider's Change Agency fails: high
+    /// priority, as VoiceOver reading the button its dialog gave focus back
+    /// to would otherwise cut it off.
+    private(set) var problemAnnouncement: Announcement?
     /// Change Agency is deleting the schedule: don't start an update.
     private(set) var isChangingAgency = false
 
@@ -54,8 +58,8 @@ final class AppModel {
     /// A stop a link asked for before the map showed.
     @ObservationIgnored private var linkedStopID: String?
     @ObservationIgnored private let backgroundTime: BackgroundTime
-    /// Where `lastAutomaticUpdate` is kept between launches (`nil` in
-    /// tests: only in memory).
+    /// Where `lastAutomaticUpdate` and the map's last place are kept
+    /// between launches (`nil` in tests: only in memory).
     @ObservationIgnored private let updateDefaults: UserDefaults?
     /// When the schedule last started updating by itself. Kept between
     /// launches, so a feed that's down (or won't import) isn't downloaded
@@ -83,6 +87,7 @@ final class AppModel {
         self.sleep = sleep
         self.now = now
         self.locale = locale
+        feedForm = FeedForm(locale: locale)
         self.reloadWidgets = reloadWidgets
         self.backgroundTime = backgroundTime
         self.updateDefaults = updateDefaults
@@ -136,14 +141,15 @@ final class AppModel {
         // Cancel is hidden once the map is built, but progress reaches the
         // screen a moment late and the core's final indexing can't be
         // interrupted, so a cancel can still come too late. The rider asked
-        // to stop: undo it, unless they've started another setup since
-        // (setup is only offered when not set up). A tap that lands just
-        // after the map is built doesn't cancel at all, and finishes too.
+        // to stop: undo it, even if they've started another setup since,
+        // which waits for this (that one may fail, and mustn't leave this
+        // agency installed). A tap that lands just after the map is built
+        // doesn't cancel at all, and finishes too.
         let running = setupTask
         cleanupTask = Task {
             await running?.value
             let finished = canceled.finishedDespiteCancel || canceled.phase == .finished
-            guard finished, setup == nil, screen != .map else { return }
+            guard finished, screen != .map else { return }
             try? await service.reset()
             reloadWidgets()
         }
@@ -192,7 +198,8 @@ final class AppModel {
         let map = MapModel(
             service: service, savedStops: savedStops,
             formatter: formatter,
-            sleep: sleep, now: now
+            sleep: sleep, now: now,
+            defaults: updateDefaults
         )
         self.map = map
         setup = nil
@@ -306,16 +313,29 @@ final class AppModel {
         do {
             try await service.reset()
         } catch {
-            problem = riderMessage(for: error, locale: locale)
-            return
+            // Failed before anything was gone: still set up, so say why
+            // and stay. Failed partway: the map can't work without its
+            // files, so finish starting over (setup clears what's left).
+            if await service.isSetUp() {
+                // Its files may have changed even so.
+                reloadWidgets()
+                let message = riderMessage(for: error, locale: locale)
+                problem = message
+                problemAnnouncement = Announcement(message, priority: .high)
+                return
+            }
         }
-        savedStops.removeAll()
+        // The schedule is gone, saved stops or not: once.
+        if !savedStops.removeAll() { reloadWidgets() }
+        // Starting over: the next agency opens on its whole area.
+        map?.forgetPlace()
+        updateDefaults?.removeObject(forKey: MapModel.lastPlaceKey)
         settings = nil
         lastSettings = nil
         map = nil
         feedConfig = nil
         feedStatus = nil
-        feedForm = FeedForm()
+        feedForm = FeedForm(locale: locale)
         screen = .welcome
     }
 }

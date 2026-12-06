@@ -19,7 +19,6 @@
     <string name="feeds_static_label">ਸਥਿਰ GTFS (.zip)</string>
     <string name="feeds_realtime_header">ਅਸਲ-ਸਮਾਂ (ਸਿਫ਼ਾਰਸ਼ੀ)</string>
     <string name="feeds_trip_updates">ਯਾਤਰਾ ਅੱਪਡੇਟ (Trip Updates)</string>
-    <string name="feeds_vehicle_positions">ਵਾਹਨਾਂ ਦੀਆਂ ਸਥਿਤੀਆਂ (Vehicle Positions, ਵਿਕਲਪਿਕ)</string>
     <string name="feeds_realtime_footer">ਅਸਲ-ਸਮੇਂ ਤੋਂ ਬਿਨਾਂ, OBA Pocket ਸਿਰਫ਼ ਨਿਰਧਾਰਿਤ ਸਮੇਂ ਦਿਖਾਉਂਦਾ ਹੈ।</string>
     <string name="feeds_key_header">API ਕੁੰਜੀ (ਵਿਕਲਪਿਕ)</string>
     <string name="feeds_key_name">ਕੁੰਜੀ ਦਾ ਨਾਮ</string>
@@ -70,6 +69,8 @@
     <string name="show_my_location">ਮੇਰਾ ਟਿਕਾਣਾ ਦਿਖਾਓ</string>
     <string name="location_off_title">OBA Pocket ਲਈ ਟਿਕਾਣਾ ਬੰਦ ਹੈ</string>
     <string name="location_off_message">ਆਪਣੇ ਨੇੜੇ ਦੇ ਸਟਾਪ ਦੇਖਣ ਲਈ, ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਟਿਕਾਣੇ ਦੀ ਇਜਾਜ਼ਤ ਦਿਓ।</string>
+    <string name="location_failed_title">ਪਤਾ ਨਹੀਂ ਲੱਗ ਸਕਿਆ ਕਿ ਤੁਸੀਂ ਕਿੱਥੇ ਹੋ</string>
+    <string name="location_failed_message">ਇਸ ਦੀ ਬਜਾਏ ਨਕਸ਼ਾ ਹਿਲਾ ਕੇ ਜਾਂ ਖੋਜ ਕੇ ਸਟਾਪ ਲੱਭੋ।</string>
     <string name="open_settings">ਸੈਟਿੰਗਾਂ ਖੋਲ੍ਹੋ</string>
     <string name="not_now">ਹੁਣ ਨਹੀਂ</string>
     <string name="stop_pin_action">ਇਸ ਸਟਾਪ ਦੀਆਂ ਅਗਲੀਆਂ ਬੱਸਾਂ ਦਿਖਾਓ</string>
@@ -82,6 +83,8 @@
     <string name="my_stops">ਮੇਰੇ ਸਟਾਪ</string>
     <string name="my_stops_none_saved">ਅਜੇ ਕੋਈ ਨਹੀਂ ਸੰਭਾਲਿਆ</string>
     <string name="my_stops_failed">ਸਮੇਂ ਪ੍ਰਾਪਤ ਨਹੀਂ ਹੋ ਸਕੇ</string>
+    <string name="my_stops_gone">ਹੁਣ ਇਸ ਏਜੰਸੀ ਦੀ ਸਮਾਂ-ਸਾਰਣੀ ਵਿੱਚ ਨਹੀਂ ਹੈ</string>
+    <string name="remove_gone_stop">ਮੇਰੇ ਸਟਾਪਾਂ ਤੋਂ ਹਟਾਓ</string>
     <string name="my_stops_live">ਲਾਈਵ · %1$s</string>
     <string name="my_stops_scheduled">ਨਿਰਧਾਰਿਤ ਸਮੇਂ · %1$s</string>
     <string name="my_stops_expand">ਮੇਰੇ ਸਟਾਪ ਦਾ ਹੋਰ ਹਿੱਸਾ ਦਿਖਾਓ</string>

@@ -47,3 +47,23 @@ pub fn measure<T>(f: impl FnOnce() -> T) -> (T, usize, usize) {
     let retained = CURRENT.load(Relaxed).saturating_sub(base);
     (out, peak, retained)
 }
+
+/// Protobuf encoding, for building GTFS-RT feeds by hand.
+pub fn varint(out: &mut Vec<u8>, mut v: u64) {
+    while v >= 0x80 {
+        out.push(v as u8 | 0x80);
+        v >>= 7;
+    }
+    out.push(v as u8);
+}
+
+pub fn len_field(out: &mut Vec<u8>, field: u64, body: &[u8]) {
+    varint(out, field << 3 | 2);
+    varint(out, body.len() as u64);
+    out.extend_from_slice(body);
+}
+
+pub fn varint_field(out: &mut Vec<u8>, field: u64, v: u64) {
+    varint(out, field << 3);
+    varint(out, v);
+}

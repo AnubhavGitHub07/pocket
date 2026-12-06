@@ -15,8 +15,10 @@ import org.junit.Test
 import org.onebusaway.pocket.core.ArrivalStatus
 import org.onebusaway.pocket.core.MapRegion
 import org.onebusaway.pocket.core.PocketException
+import org.onebusaway.pocket.core.RealtimeProblem
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.service.Bounds
+import org.onebusaway.pocket.service.KeyValueStore
 import org.onebusaway.pocket.service.MemoryStore
 import org.onebusaway.pocket.service.SavedStops
 
@@ -32,7 +34,8 @@ class MapModelTest {
     private val saved = SavedStops(MemoryStore())
     private val formatter = ArrivalFormatter(SEATTLE, XmlStrings, RiderFormats.US)
 
-    private fun TestScope.model() = MapModel(service, saved, formatter, modelScope()) { eveningInstant }
+    private fun TestScope.model(store: KeyValueStore? = null) =
+        MapModel(service, saved, formatter, modelScope(), store) { eveningInstant }
 
     private val MapModel.now get() = state.value
 
@@ -42,6 +45,76 @@ class MapModelTest {
         val map = model()
         map.load()
         assertEquals(MapRegion(47.6097, -122.3378, 0.02, 0.02), map.now.initialRegion)
+    }
+
+    @Test fun reopensWhereTheMapWasLeft() = runTest {
+        val store = MemoryStore()
+        val first = model(store)
+        first.load()
+        // A few blocks inside the agency's area.
+        first.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        val next = model(store)
+        next.load()
+        val region = next.now.initialRegion!!
+        assertEquals(47.606, region.centerLat, 1e-9)
+        assertEquals(-122.34, region.centerLon, 1e-9)
+        assertEquals(0.002, region.latSpan, 1e-9)
+        assertEquals(0.002, region.lonSpan, 1e-9)
+    }
+
+    @Test fun aPlaceOutsideTheAgencyOpensOnTheAgency() = runTest {
+        // Left over from another agency, say, before Change Agency.
+        val store = MemoryStore()
+        val first = model(store)
+        first.load()
+        first.viewportChanged(Bounds(40.0, 40.01, -74.0, -73.99))
+        val map = model(store)
+        map.load()
+        assertEquals(MapRegion(47.6097, -122.3378, 0.02, 0.02), map.now.initialRegion)
+    }
+
+    @Test fun theMapsFirstMoveAtLaunchKeepsWhereItWasLeft() = runTest {
+        val store = MemoryStore()
+        val first = model(store)
+        first.load()
+        first.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        val next = model(store)
+        // The map view rests where it begins, before the map is placed.
+        next.viewportChanged(Bounds(-85.0, 85.0, -180.0, 180.0))
+        next.load()
+        assertEquals(47.606, next.now.initialRegion!!.centerLat, 1e-9)
+    }
+
+    @Test fun reopensOnThePartNotUnderThePanel() = runTest {
+        val store = MemoryStore()
+        val first = model(store)
+        first.load()
+        first.viewportChanged(Bounds(47.600, 47.610, -122.341, -122.339), shown = Bounds(47.605, 47.607, -122.341, -122.339))
+        val next = model(store)
+        next.load()
+        assertEquals(47.606, next.now.initialRegion!!.centerLat, 1e-9)
+        assertEquals(0.002, next.now.initialRegion!!.latSpan, 1e-9)
+    }
+
+    @Test fun aForgottenPlaceIsntKeptByTheMapsLastMoves() = runTest {
+        val store = MemoryStore()
+        val map = model(store)
+        map.load()
+        map.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        map.forgetPlace()
+        // The map rests once more as Change Agency takes it away.
+        map.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        assertNull(store.getStringList(MapModel.LAST_REGION_KEY))
+    }
+
+    @Test fun aShownPartWithNoRoomIsntKept() = runTest {
+        val store = MemoryStore()
+        val map = model(store)
+        map.load()
+        map.viewportChanged(Bounds(47.605, 47.607, -122.341, -122.339))
+        map.viewportChanged(Bounds(47.60, 47.61, -122.341, -122.339), shown = Bounds(47.607, 47.605, -122.341, -122.339))
+        assertEquals(47.606, model(store).also { it.load() }.now.initialRegion!!.centerLat, 1e-9)
+        assertEquals(0.002, model(store).also { it.load() }.now.initialRegion!!.latSpan, 1e-9)
     }
 
     @Test fun movingTheMapLoadsItsStopsOnceItComesToRest() = runTest {
@@ -69,7 +142,7 @@ class MapModelTest {
         val map = model()
         map.viewportChanged(downtown)
         advanceUntilIdle()
-        service.failure = PocketException.Storage("Couldn't save to this device: x.")
+        service.failure = PocketException.Storage("disk full")
         map.viewportChanged(Bounds(0.0, 1.0, 0.0, 1.0))
         advanceUntilIdle()
         assertEquals(3, map.now.stops.size)
@@ -108,7 +181,7 @@ class MapModelTest {
         val map = model()
         map.setQuery("pike")
         advanceUntilIdle()
-        service.failure = PocketException.NotSetUp("OneBusAway Pocket isn't set up yet. Choose your transit agency to start.")
+        service.failure = PocketException.NotSetUp()
         map.setQuery("pike st")
         advanceUntilIdle()
         assertTrue(map.now.searchResults.isEmpty())
@@ -152,11 +225,11 @@ class MapModelTest {
 
     @Test fun withoutRealtimeTheSelectedStopSaysWhy() = runTest {
         service.arrivals["431"] = listOf(item(minutes = 4))
-        service.realtime = RealtimeStatus.Unavailable("Live times aren’t available right now.")
+        service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         val map = model()
         map.select(pike)
         advanceUntilIdle()
-        assertEquals("Live times aren’t available right now.", map.now.selectedRealtimeNote)
+        assertEquals("Couldn't connect. Check your internet connection and try again.", map.now.selectedRealtimeNote)
     }
 
     @Test fun theSelectedStopsRoutesInOrderOfArrivalAndFilteringByOne() = runTest {
@@ -213,10 +286,10 @@ class MapModelTest {
         val map = model()
         map.select(pike)
         advanceUntilIdle()
-        service.failure = PocketException.Offline("Couldn't connect.")
+        service.failure = PocketException.Offline("dns error")
         map.refresh()
         assertEquals(1, map.now.selectedRows!!.size)
-        assertEquals("Couldn't connect.", map.now.selectionProblem)
+        assertEquals("Couldn't connect. Check your internet connection and try again.", map.now.selectionProblem)
     }
 
     @Test fun openingASavedStopCentresAndSelectsIt() = runTest {
@@ -261,6 +334,66 @@ class MapModelTest {
         assertFalse(map.now.isSaved("1108"))
     }
 
+    @Test fun myStopsGetsEachStopsNumberAndDirectionWithItsTimes() = runTest {
+        saved.toggle("431")
+        val map = model()
+        map.refreshBoard()
+        assertEquals("Southbound · Stop 431", map.now.board.first().subtitle)
+        assertEquals(emptyList<String>(), service.stopLookups)
+    }
+
+    @Test fun savingAStopFetchesOnlyItAndUnsavingFetchesNothing() = runTest {
+        saved.toggle("431")
+        saved.toggle("575")
+        val map = model()
+        map.refreshBoard()
+        service.multiArrivalCalls.clear()
+        map.toggleSave(fourth.id)
+        advanceUntilIdle()
+        assertEquals(listOf(listOf("1108")), service.multiArrivalCalls)
+        assertEquals(listOf("431", "575", "1108"), map.now.board.map { it.id })
+        assertEquals("Eastbound · Stop 1108", map.now.board.last().subtitle)
+        map.toggleSave(pikeNorth.id)
+        advanceUntilIdle()
+        assertEquals(listOf("431", "1108"), map.now.board.map { it.id })
+        assertEquals(listOf(listOf("1108")), service.multiArrivalCalls)
+    }
+
+    @Test fun unsavingTheLastStopSaysNoneSaved() = runTest {
+        saved.toggle("431")
+        val map = model()
+        map.refreshBoard()
+        map.toggleSave(pike.id)
+        assertEquals(emptyList<String>(), map.now.board.map { it.id })
+        assertEquals("None saved yet", map.now.boardStatus)
+    }
+
+    @Test fun eachRefreshAsksOnceForMyStopsAndTheSelection() = runTest {
+        saved.toggle("431")
+        service.arrivals["1108"] = listOf(item(minutes = 4))
+        val map = model()
+        map.select(fourth)
+        runCurrent()
+        service.arrivalCalls.clear()
+        service.multiArrivalCalls.clear()
+        map.refresh()
+        assertEquals(listOf(listOf("431", "1108")), service.multiArrivalCalls)
+        assertEquals(emptyList<String>(), service.arrivalCalls)
+        assertEquals(listOf("431"), map.now.board.map { it.id })
+        assertEquals(1, map.now.selectedRows?.size)
+    }
+
+    @Test fun aSelectedStopTheBatchLeavesOutIsAskedForAlone() = runTest {
+        // Gone from the schedule: asked alone, the core says why.
+        val map = model()
+        map.select(stop("gone", "Old Stop"))
+        runCurrent()
+        service.arrivalCalls.clear()
+        map.refresh()
+        assertEquals(listOf("gone"), service.multiArrivalCalls.last())
+        assertEquals(listOf("gone"), service.arrivalCalls)
+    }
+
     @Test fun myStopsShowsTwoBusesEachOrFourExpanded() = runTest {
         service.arrivals["431"] = (0 until 6).map { item(minutes = it * 4L) }
         saved.toggle("431")
@@ -282,20 +415,41 @@ class MapModelTest {
         saved.toggle("431")
         map.refreshBoard()
         assertEquals("Live · 8:52 PM", map.now.boardStatus)
-        service.realtime = RealtimeStatus.Unavailable("down")
+        service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         map.refreshBoard()
         assertEquals("Scheduled times · 8:52 PM", map.now.boardStatus)
-        service.failure = PocketException.Offline("down")
+        service.failure = PocketException.Offline("dns error")
         map.refreshBoard()
         assertEquals("Couldn’t get times", map.now.boardStatus)
     }
 
-    @Test fun savedStopsMissingFromTheScheduleAreLeftOut() = runTest {
+    @Test fun aSavedStopThatLeftTheScheduleSaysSoAndCanBeRemoved() = runTest {
         saved.toggle("gone")
         saved.toggle("431")
         val map = model()
         map.refreshBoard()
+        // Still listed, in the order saved, so the rider can remove it.
+        assertEquals(listOf("gone", "431"), map.now.board.map { it.id })
+        val gone = map.now.board[0]
+        assertTrue(gone.isGone)
+        assertFalse(map.now.board[1].isGone)
+        assertEquals("Stop gone", gone.title)
+        assertEquals("No longer in this agency’s schedule", gone.subtitle)
+        assertTrue(gone.rows.isEmpty())
+        map.unsave("gone")
+        // Gone at once; a second tap before the refresh doesn't save it again.
         assertEquals(listOf("431"), map.now.board.map { it.id })
+        map.unsave("gone")
+        advanceUntilIdle()
+        assertEquals(listOf("431"), map.now.board.map { it.id })
+        assertEquals(listOf("431"), saved.ids.value)
+    }
+
+    @Test fun myStopsIsntEmptyWhenItsOnlyStopLeftTheSchedule() = runTest {
+        saved.toggle("gone")
+        val map = model()
+        map.refreshBoard()
+        assertEquals(listOf("gone"), map.now.board.map { it.id })
     }
 
     // Refreshing
@@ -310,8 +464,9 @@ class MapModelTest {
         advanceTimeBy(29_999)
         assertEquals(0, service.multiArrivalCalls.size)
         advanceTimeBy(30_002)
-        assertEquals(2, service.multiArrivalCalls.size)
-        assertEquals(2, service.arrivalCalls.size - before)
+        // My Stops and the selection together, once a refresh.
+        assertEquals(listOf(listOf("431", "1108"), listOf("431", "1108")), service.multiArrivalCalls)
+        assertEquals(before, service.arrivalCalls.size)
         refreshing.cancel()
         advanceTimeBy(60_000)
         assertEquals(2, service.multiArrivalCalls.size)

@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.onebusaway.pocket.core.ArrivalStatus
 import org.onebusaway.pocket.core.PocketException
+import org.onebusaway.pocket.core.RealtimeProblem
 import org.onebusaway.pocket.core.RealtimeStatus
 
 class StopWidgetTest {
@@ -43,11 +44,41 @@ class StopWidgetTest {
     @Test fun aFailedReadIsUnavailableAndStillLinksToTheStop() = runTest {
         val service = FakePocketService(listOf(pike), setUp = true)
         service.isSetUp = true
-        service.failure = PocketException.Storage("Couldn’t read the schedule.")
+        service.failure = PocketException.Storage("disk full")
         val content = timeline(service, listOf("431")).content(null, now)
         // isSetUp isn't scripted to fail, arrivals is.
         assertEquals(StopWidgetContent.Unavailable("431"), content)
         assertEquals("obapocket://stop?id=431", content.link)
+    }
+
+    @Test fun byDefaultASavedStopThatLeftTheScheduleGivesWayToTheNext() = runTest {
+        val service = FakePocketService(listOf(pike, fourth), setUp = true)
+        val content = timeline(service, listOf("999", "1108", "431")).content(null, now) as StopWidgetContent.Board
+        assertEquals("1108", content.board.stopId)
+        // The rest asked for only once the first proved gone.
+        assertEquals(listOf(listOf("999"), listOf("1108", "431")), service.multiArrivalCalls)
+        service.multiArrivalCalls.clear()
+        timeline(service, listOf("1108", "431")).content(null, now)
+        assertEquals(listOf(listOf("1108")), service.multiArrivalCalls)
+    }
+
+    @Test fun aFailureAfterTheFirstSavedStopProvedGoneIsAboutTheNext() = runTest {
+        val service = FakePocketService(listOf(pike, fourth), setUp = true)
+        service.failingStops += "1108"
+        val content = timeline(service, listOf("999", "1108", "431")).content(null, now)
+        assertEquals(StopWidgetContent.Unavailable("1108"), content)
+        assertEquals("obapocket://stop?id=1108", content.link)
+    }
+
+    @Test fun aChosenStopThatLeftTheScheduleSaysSo() = runTest {
+        // Gone for good, not a passing problem. A tap opens the app, not
+        // a stop the map can't show.
+        val service = FakePocketService(listOf(pike), setUp = true)
+        val content = timeline(service, listOf("431", "999")).content("999", now)
+        assertEquals(StopWidgetContent.Gone("999"), content)
+        assertNull(content.link)
+        // Every saved stop gone: the first of them.
+        assertEquals(StopWidgetContent.Gone("998"), timeline(service, listOf("998", "999")).content(null, now))
     }
 
     @Test fun boardHasLiveStatusTimeAndALink() = runTest {
@@ -56,12 +87,16 @@ class StopWidgetTest {
         val content = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
         assertTrue(content.board.isLive)
         assertEquals(formatter.time(EVENING), content.board.asOf)
+        assertEquals("As of ${formatter.time(EVENING)}", content.board.status)
         assertEquals("4 min", content.board.rows.single().minutes)
         assertEquals("obapocket://stop?id=431", content.link)
 
-        service.realtime = RealtimeStatus.Unavailable("down")
+        service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         val scheduled = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
         assertFalse(scheduled.board.isLive)
+        // The timetable's minutes can be minutes off the app's live ones:
+        // the widget says so, as My Stops does.
+        assertEquals("Scheduled times · ${formatter.time(EVENING)}", scheduled.board.status)
     }
 
     @Test fun noBusesIsABoardWithNoRows() = runTest {
@@ -102,18 +137,21 @@ class StopWidgetTest {
         assertEquals(0L, item(scheduled = EVENING - 29).counted(now).minutesUntil)
     }
 
-    @Test fun splitSkipsCanceledForTheFirstBus() {
+    @Test fun splitListsOnlyBusesAfterTheNextOne() {
+        // A canceled bus due before the next one, listed under it, would
+        // read as coming after it.
         val rows = StopWidgetTimeline.rows(
             listOf(
                 item(route = "X", scheduled = EVENING + 60, status = ArrivalStatus.Canceled),
                 item(route = "E Line", scheduled = EVENING + 120),
+                item(route = "Y", scheduled = EVENING + 150, status = ArrivalStatus.Canceled),
                 item(route = "D Line", scheduled = EVENING + 180),
             ),
             now, formatter,
         )
-        val (first, rest) = StopWidgetBoard("431", "3rd Ave & Pike St", rows, true, "8:52 PM").split()!!
+        val (first, rest) = StopWidgetBoard("431", "3rd Ave & Pike St", rows, true, "8:52 PM", "As of 8:52 PM").split()!!
         assertEquals("E Line", first.route)
-        assertEquals(listOf("X", "D Line"), rest.map { it.route })
+        assertEquals(listOf("Y", "D Line"), rest.map { it.route })
     }
 
     @Test fun linksRoundTrip() {

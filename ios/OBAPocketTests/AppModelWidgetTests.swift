@@ -31,7 +31,7 @@ struct AppModelWidgetTests {
     }
 
     @Test func aFailedSetupDoesNot() async {
-        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "offline") } }
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(detail: "offline") } }
         let app = app()
         await app.start()
         app.trySeattle()
@@ -58,6 +58,50 @@ struct AppModelWidgetTests {
         await app.start()
         await app.changeAgency()
         #expect(reloads.count == 1)
+    }
+
+    @Test func changeAgencyWithSavedStopsReloadsTheWidgetOnce() async {
+        // Each reload costs the widget a real-time fetch.
+        service.state.withLock { $0.setUp = true }
+        saved.toggle("431")
+        let app = app()
+        await app.start()
+        let before = reloads.count
+        await app.changeAgency()
+        #expect(reloads.count == before + 1)
+    }
+
+    @Test func aStartOverThatFailsBeforeDeletingAnythingStaysPut() async {
+        service.state.withLock { $0.setUp = true }
+        saved.toggle("431")
+        let app = app()
+        await app.start()
+        let before = reloads.count
+        service.state.withLock { $0.failure = .Storage(detail: "disk full") }
+        await app.changeAgency()
+        #expect(app.screen == .map)
+        #expect(app.problem == "Couldn’t save to this device: disk full.")
+        #expect(saved.ids == ["431"])
+        #expect(reloads.count == before + 1)
+    }
+
+    @Test func aStartOverThatFailsPartwayStillStartsOver() async {
+        // Some files gone, so not set up any more: the map can't work, so
+        // finish starting over rather than stay on it.
+        service.state.withLock { $0.setUp = true }
+        saved.toggle("431")
+        let app = app()
+        await app.start()
+        service.state.withLock {
+            $0.failure = .Storage(detail: "couldn't delete")
+            $0.setUp = false
+        }
+        let before = reloads.count
+        await app.changeAgency()
+        #expect(app.screen == .welcome)
+        #expect(app.map == nil)
+        #expect(saved.ids.isEmpty)
+        #expect(reloads.count > before)
     }
 
     @Test func undoingASetupThatFinishedDespiteCancelReloadsTheWidget() async {

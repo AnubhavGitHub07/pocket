@@ -7,10 +7,15 @@ import OBAPocketCore
 @Observable
 final class SettingsModel {
     private(set) var agencyName = ""
-    private(set) var realtimeLine = ""
+    /// The last real-time fetch, as of load.
+    private var lastRealtime: RealtimeCheck?
+    private var loaded = false
     private(set) var scheduleLine = ""
     private(set) var storage = ""
     private(set) var problem: String?
+    /// `problem`, said quietly when it starts: it can come from the reload
+    /// after Update Now, which mustn't cut off "Your map is ready."
+    private(set) var problemAnnouncement: Announcement?
     /// The update in progress, if any.
     private(set) var update: SetupModel?
     /// Why the last update failed.
@@ -44,6 +49,10 @@ final class SettingsModel {
 
     var isUpdating: Bool { update != nil }
 
+    /// "Real-time working · fetched 2 minutes ago", as of now: read it again
+    /// as time passes (the view does, each second) to keep it current.
+    var realtimeLine: String { loaded ? realtimeText(lastRealtime) : "" }
+
     /// Update Now's progress, or why it failed.
     var updateStatus: String? { update?.statusLine ?? updateFailure }
 
@@ -57,12 +66,18 @@ final class SettingsModel {
             agencyName = status.agencyName
                 ?? URL(string: status.config.staticUrl)?.host()
                 ?? locale.text(Words("Your agency", comment: "Settings: stands in for the agency’s name when the feed doesn’t give one."))
-            realtimeLine = realtimeText(status.lastRealtime)
+            lastRealtime = status.lastRealtime
+            loaded = true
             scheduleLine = updatedText(status.importedAt)
             storage = locale.fileSize(status.storageBytes)
             problem = nil
         } catch {
-            problem = riderMessage(for: error, locale: locale)
+            let message = riderMessage(for: error, locale: locale)
+            // Not twice: a failed Update Now has just said these words.
+            if message != problem, message != updateFailure {
+                problemAnnouncement = Announcement(message, priority: .low)
+            }
+            problem = message
         }
     }
 
@@ -101,11 +116,11 @@ final class SettingsModel {
             return justNow
                 ? locale.text(Words("Real-time working · fetched just now", comment: "Settings: the real-time feed works, fetched a moment ago."))
                 : locale.text(Words("Real-time working · fetched \(elapsed)", comment: "Settings: the real-time feed works. The variable says when it was fetched, such as “2 minutes ago”."))
-        case let .unavailable(message):
-            let problem = realtimeProblem(message, locale: locale)
+        case let .unavailable(reason):
+            let problem = realtimeProblem(reason, locale: locale)
             return justNow
-                ? locale.text(Words("\(problem) · checked just now", comment: "Settings: why real-time isn’t working (a sentence), checked a moment ago."))
-                : locale.text(Words("\(problem) · checked \(elapsed)", comment: "Settings: why real-time isn’t working (a sentence), then when it was checked, such as “2 minutes ago”."))
+                ? locale.text(Words("\(problem) Checked just now.", comment: "Settings: why real-time isn’t working (a sentence), then a second sentence: it was checked a moment ago."))
+                : locale.text(Words("\(problem) Checked \(elapsed).", comment: "Settings: why real-time isn’t working (a sentence), then a second sentence saying when it was checked, such as “2 minutes ago”."))
         case .notConfigured:
             return locale.text(Words("No real-time: times come from the schedule", comment: "Settings: the agency has no real-time feed."))
         }

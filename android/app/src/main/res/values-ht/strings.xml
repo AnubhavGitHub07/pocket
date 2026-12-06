@@ -19,7 +19,6 @@
     <string name="feeds_static_label">GTFS estatik (.zip)</string>
     <string name="feeds_realtime_header">Tan reyèl (rekòmande)</string>
     <string name="feeds_trip_updates">Mizajou Vwayaj</string>
-    <string name="feeds_vehicle_positions">Pozisyon Machin yo (opsyonèl)</string>
     <string name="feeds_realtime_footer">San tan reyèl, OBA Pocket montre sèlman lè pwograme yo.</string>
     <string name="feeds_key_header">Kle API (opsyonèl)</string>
     <string name="feeds_key_name">Non kle a</string>
@@ -69,6 +68,8 @@
     <string name="show_my_location">Montre kote mwen ye</string>
     <string name="location_off_title">Lokalizasyon fèmen pou OBA Pocket</string>
     <string name="location_off_message">Pou wè arè ki toupre ou yo, pèmèt lokalizasyon nan Paramèt.</string>
+    <string name="location_failed_title">Nou pa t ka jwenn kote ou ye</string>
+    <string name="location_failed_message">Jwenn arè yo pito lè w deplase kat la oswa lè w fè rechèch.</string>
     <string name="open_settings">Louvri Paramèt</string>
     <string name="not_now">Pa Kounye a</string>
     <string name="stop_pin_action">Montre pwochen bis yo nan arè sa a</string>
@@ -81,6 +82,8 @@
     <string name="my_stops">Arè Mwen yo</string>
     <string name="my_stops_none_saved">Poko gen arè anrejistre</string>
     <string name="my_stops_failed">Nou pa t ka jwenn lè yo</string>
+    <string name="my_stops_gone">Li pa nan orè ajans sa a ankò</string>
+    <string name="remove_gone_stop">Retire nan Arè Mwen yo</string>
     <string name="my_stops_live">An tan reyèl · %1$s</string>
     <string name="my_stops_scheduled">Lè pwograme · %1$s</string>
     <string name="my_stops_expand">Montre plis nan Arè Mwen yo</string>

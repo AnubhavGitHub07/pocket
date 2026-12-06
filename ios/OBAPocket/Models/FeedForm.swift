@@ -6,32 +6,32 @@ import OBAPocketCore
 struct FeedForm: Equatable {
     /// In the form's order.
     enum Field: CaseIterable {
-        case staticURL, tripUpdatesURL, vehiclePositionsURL, headerName, headerValue
+        case staticURL, tripUpdatesURL, headerName, headerValue
     }
 
     var staticURL = ""
     var tripUpdatesURL = ""
-    var vehiclePositionsURL = ""
     var headerName = ""
     var headerValue = ""
+    /// The language its problems are in.
+    var locale: Locale = .current
 
     /// Each problem, by field, in words for riders.
     var errors: [Field: String] {
         var errors: [Field: String] = [:]
         if trimmed(staticURL).isEmpty {
-            errors[.staticURL] = String(localized: "Paste the link to your agency’s GTFS .zip file.", comment: "Feed form: the schedule link, which is required, was left empty.")
+            errors[.staticURL] = locale.text(Words("Paste the link to your agency’s GTFS .zip file.", comment: "Feed form: the schedule link, which is required, was left empty."))
         } else if !isWebAddress(staticURL) {
-            errors[.staticURL] = Self.notALink
+            errors[.staticURL] = notALink
         }
-        for (field, link) in [(Field.tripUpdatesURL, tripUpdatesURL), (.vehiclePositionsURL, vehiclePositionsURL)]
-        where !trimmed(link).isEmpty && !isWebAddress(link) {
-            errors[field] = Self.notALink
+        if !trimmed(tripUpdatesURL).isEmpty && !isWebAddress(tripUpdatesURL) {
+            errors[.tripUpdatesURL] = notALink
         }
         switch (trimmed(headerName).isEmpty, trimmed(headerValue).isEmpty) {
         case (false, true):
-            errors[.headerValue] = String(localized: "Add the key, or clear its name.", comment: "Feed form: an API key’s name was entered without the key itself.")
+            errors[.headerValue] = locale.text(Words("Add the key, or clear its name.", comment: "Feed form: an API key’s name was entered without the key itself."))
         case (true, false):
-            errors[.headerName] = String(localized: "Add the key’s name, such as x-api-key.", comment: "Feed form: an API key was entered without its header name. Keep “x-api-key” as is.")
+            errors[.headerName] = locale.text(Words("Add the key’s name, such as x-api-key.", comment: "Feed form: an API key was entered without its header name. Keep “x-api-key” as is."))
         default: break
         }
         return errors
@@ -47,13 +47,12 @@ struct FeedForm: Equatable {
         return FeedConfig(
             staticUrl: trimmed(staticURL),
             tripUpdatesUrl: optional(tripUpdatesURL),
-            vehiclePositionsUrl: optional(vehiclePositionsURL),
             headers: headers
         )
     }
 
-    private static var notALink: String {
-        String(localized: "Links start with https:// or http://.", comment: "Feed form: what was entered isn’t a web link.")
+    private var notALink: String {
+        locale.text(Words("Links start with https:// or http://.", comment: "Feed form: what was entered isn’t a web link."))
     }
 
     private func trimmed(_ text: String) -> String {

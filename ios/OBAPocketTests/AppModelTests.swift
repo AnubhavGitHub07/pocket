@@ -1,5 +1,6 @@
 import Foundation
 import OBAPocketCore
+import Synchronization
 import Testing
 @testable import OBAPocket
 
@@ -127,11 +128,20 @@ struct AppModelTests {
         #expect(app.setup?.config.staticUrl == "https://example.org/gtfs.zip")
     }
 
+    @Test func theFeedFormIsInTheAppsLanguage() async {
+        service.state.withLock { $0.setUp = true }
+        let app = AppModel(service: service, savedStops: saved, sleep: noSleep, now: { Date(unixTime: evening) }, locale: Locale(identifier: "es"))
+        #expect(app.feedForm.errors[.staticURL] == "Pega el enlace al archivo GTFS .zip de tu agencia.")
+        await app.start()
+        await app.changeAgency()
+        #expect(app.feedForm.errors[.staticURL] == "Pega el enlace al archivo GTFS .zip de tu agencia.")
+    }
+
     @Test func cancelingGoesBackWhereTheRiderCameFrom() async {
         service.setupScript.withLock {
             $0 = { [service] _, _ in
                 while service.cancels == 0 { await Task.yield() }
-                throw PocketError.Canceled(message: "Setup was canceled.")
+                throw PocketError.Canceled
             }
         }
         let app = app()
@@ -171,11 +181,19 @@ struct AppModelTests {
         #expect(app.screen == .welcome)
     }
 
-    @Test func aCanceledSetupIsNotUndoneOnceANewOneStarts() async {
+    @Test func aCanceledSetupIsUndoneEvenIfAnotherHasStarted() async {
+        // The first setup finishes despite its cancel; the next one, started
+        // straight away, fails. The first agency mustn't stay installed:
+        // undone before the next one runs.
+        let resetsBeforeTheNext = Mutex<Int?>(nil)
         service.setupScript.withLock {
             $0 = { [service] _, _ in
-                while service.cancels == 0 { await Task.yield() }
-                return FakePocketService.status()
+                if service.state.withLock({ $0.setupConfigs.count }) == 1 {
+                    while service.cancels == 0 { await Task.yield() }
+                    return FakePocketService.status()
+                }
+                resetsBeforeTheNext.withLock { $0 = service.state.withLock { $0.resets } }
+                throw PocketError.Offline(detail: "Couldn't connect.")
             }
         }
         let app = app()
@@ -187,11 +205,13 @@ struct AppModelTests {
         app.trySeattle()
         await first?.value
         await app.cleanupTask?.value
-        #expect(service.state.withLock { $0.resets } == 0)
+        await app.setupTask?.value
+        #expect(resetsBeforeTheNext.withLock { $0 } == 1)
+        #expect(service.state.withLock { $0.resets } == 1)
     }
 
     @Test func tryAgainAfterAFailure() async {
-        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(message: "Couldn't connect.") } }
+        service.setupScript.withLock { $0 = { _, _ in throw PocketError.Offline(detail: "Couldn't connect.") } }
         let app = app()
         await app.start()
         app.trySeattle()
@@ -202,6 +222,22 @@ struct AppModelTests {
         await app.setupTask?.value
         #expect(app.setup?.phase == .finished)
         #expect(service.state.withLock { $0.setupConfigs.count } == 2)
+    }
+
+    @Test func eachFailedChangeAgencyIsSaid() async {
+        service.state.withLock { $0.setUp = true }
+        let app = app()
+        await app.start()
+        service.state.withLock { $0.failure = .Storage(detail: "disk full") }
+        await app.changeAgency()
+        let first = app.problemAnnouncement
+        #expect(first != nil)
+        #expect(first?.text == "Couldn’t save to this device: disk full.")
+        #expect(first?.priority == .high)
+        await app.changeAgency()
+        // The same words, said again: the rider tried again.
+        #expect(app.problemAnnouncement != first)
+        #expect(app.problemAnnouncement?.text == first?.text)
     }
 
     @Test func changeAgencyStartsOver() async {
@@ -219,13 +255,23 @@ struct AppModelTests {
         #expect(app.settings == nil)
     }
 
+    @Test func changeAgencyForgetsWhereTheMapWasLeft() async {
+        service.state.withLock { $0.setUp = true }
+        let defaults = UserDefaults.ephemeral()
+        defaults.set([47.606, -122.34, 900.0], forKey: MapModel.lastPlaceKey)
+        let app = AppModel(service: service, savedStops: saved, sleep: noSleep, now: { Date(unixTime: evening) }, locale: us, updateDefaults: defaults)
+        await app.start()
+        await app.changeAgency()
+        #expect(defaults.object(forKey: MapModel.lastPlaceKey) == nil)
+    }
+
     @Test func wantMoreKnowsWhenTheAgencyIsSeattle() async {
         let app = app()
         await app.start()
         #expect(app.isSeattle) // Welcome offers Seattle.
         service.state.withLock {
             $0.setUp = true
-            $0.feedStatus.config = FeedConfig(staticUrl: "https://example.org/gtfs.zip", tripUpdatesUrl: nil, vehiclePositionsUrl: nil, headers: [])
+            $0.feedStatus.config = FeedConfig(staticUrl: "https://example.org/gtfs.zip", tripUpdatesUrl: nil, headers: [])
         }
         let other = self.app()
         await other.start()
