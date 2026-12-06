@@ -54,6 +54,11 @@ struct MapScreen: View {
             guard phase == .active else { return }
             Task { await app.updateScheduleIfOld() }
         }
+        // Back in the app: the times at once, not at the next half minute.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await map.refresh() }
+        }
         .sheet(item: $app.settings) { settings in
             SettingsView(app: app, settings: settings)
         }
