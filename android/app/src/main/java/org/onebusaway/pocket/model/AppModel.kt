@@ -184,13 +184,7 @@ class AppModel(
         if (showingMap) return
         showingMap = true
         try {
-            val status = try {
-                service.feedStatus()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
+            val status = orNull { service.feedStatus() }
             feedConfig = status?.config ?: orNull { service.savedConfig() }
             feedStatus = status
             val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)

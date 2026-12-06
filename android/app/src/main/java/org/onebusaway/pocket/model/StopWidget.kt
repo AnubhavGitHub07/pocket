@@ -89,7 +89,7 @@ class StopWidgetTimeline(
      */
     suspend fun content(chosen: String?, now: Instant): StopWidgetContent {
         val service = service ?: return StopWidgetContent.NotSetUp
-        if (!orNull { service.isSetUp() }.let { it == true }) return StopWidgetContent.NotSetUp
+        if (orNull { service.isSetUp() } != true) return StopWidgetContent.NotSetUp
         val stopIds = chosen?.takeIf { it in savedStopIds }?.let(::listOf) ?: savedStopIds
         val first = stopIds.firstOrNull() ?: return StopWidgetContent.NoSavedStops
         // Stops no longer in the schedule are left out.

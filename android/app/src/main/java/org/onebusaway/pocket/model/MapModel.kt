@@ -465,11 +465,6 @@ class MapModel(
         )
     }
 
-    /**
-     * [block]'s result, or null if it fails. Unlike `runCatching`, a
-     * cancellation (the map leaving the screen) is passed on, not taken for
-     * a failure: a stop's name mustn't be remembered as unknown for that.
-     */
     /** Refreshes My Stops and the selected stop, in one call to the core. */
     suspend fun refresh() {
         val selectedId = _state.value.selected?.id

@@ -74,7 +74,7 @@ class SettingsModel(
     /** Downloads the schedule again with the saved links. */
     suspend fun updateNow() {
         if (isUpdating) return
-        val config = runCatching { service.savedConfig() }.getOrNull() ?: return
+        val config = orNull { service.savedConfig() } ?: return
         // Checked again after the wait: a second tap may have started one.
         if (isUpdating) return
         val setup = SetupModel(config, service, strings, formats, visibility)
