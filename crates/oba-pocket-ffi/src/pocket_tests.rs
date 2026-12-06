@@ -188,7 +188,7 @@ fn arrivals_use_realtime_and_cache_it() {
         .unwrap();
     assert_eq!(server.hits("/tu.pb"), hits_after_setup);
     // Once the cached copy expires, it is.
-    lock(&pocket.realtime).clear();
+    pocket.realtime.clear();
     pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
     assert_eq!(server.hits("/tu.pb"), hits_after_setup + 1);
 }
@@ -201,7 +201,7 @@ fn a_realtime_failure_falls_back_to_the_schedule() {
     pocket.setup(config, quiet()).unwrap();
     server.reply("/tu.pb", Reply::status(503));
     // As if setup's fetch were over 30 seconds old.
-    lock(&pocket.realtime).clear();
+    pocket.realtime.clear();
 
     let board = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
     // Why, as data the apps put in the rider's language.
@@ -1125,6 +1125,80 @@ fn the_first_board_after_setup_uses_setups_realtime_fetch() {
         1,
         "fetched again instead of using setup's"
     );
+}
+
+/// A pocket set up with `config`, opened afresh (as at the next launch),
+/// so its real-time cache is empty.
+fn relaunched_after_setup(dir: &tempfile::TempDir, config: FeedConfig) -> Arc<Pocket> {
+    open(dir).setup(config, quiet()).unwrap();
+    open(dir)
+}
+
+#[test]
+fn start_over_doesnt_wait_for_a_stalled_realtime_fetch() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, config) = feed_server();
+    let pocket = relaunched_after_setup(&dir, config);
+    // About 6 s to send the feed.
+    server.reply(
+        "/tu.pb",
+        Reply::slow(trip_updates(), 12, Duration::from_millis(500)),
+    );
+    let before = server.hits("/tu.pb");
+    let board = pocket.clone();
+    let shown = std::thread::spawn(move || board.arrivals("1000".into(), MONDAY_2PM, 35));
+    while server.hits("/tu.pb") == before {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let started = Instant::now();
+    pocket.reset().unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+    // The board still gets an answer (from the schedule it opened).
+    let _ = shown.join().unwrap();
+}
+
+#[test]
+fn a_fetch_from_before_start_over_isnt_kept_or_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, old_config) = feed_server();
+    let pocket = relaunched_after_setup(&dir, old_config);
+    old.reply(
+        "/tu.pb",
+        Reply::slow(trip_updates(), 6, Duration::from_millis(250)),
+    );
+    let before = old.hits("/tu.pb");
+    let board = pocket.clone();
+    let shown = std::thread::spawn(move || board.arrivals("1000".into(), MONDAY_2PM, 35));
+    while old.hits("/tu.pb") == before {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A new agency set up while the old feed is still arriving.
+    pocket.reset().unwrap();
+    let (new, new_config) = feed_server();
+    new.reply("/tu.pb", Reply::status(503));
+    pocket.setup(new_config, quiet()).unwrap();
+    let _ = shown.join().unwrap();
+    // The old agency's feed neither replaced the new check's result nor
+    // its record.
+    let status = pocket.feed_status().unwrap();
+    assert!(
+        matches!(
+            status.last_realtime.as_ref().map(|c| &c.status),
+            Some(RealtimeStatus::Unavailable { .. })
+        ),
+        "{status:?}"
+    );
+    let board = pocket.arrivals("1000".into(), MONDAY_2PM, 35).unwrap();
+    assert!(
+        matches!(board.realtime, RealtimeStatus::Unavailable { .. }),
+        "{:?}",
+        board.realtime
+    );
+    assert_eq!(new.hits("/tu.pb"), 1, "setup's check is reused");
 }
 
 /// The schedule databases in `dir`.

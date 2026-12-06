@@ -176,14 +176,14 @@ pub struct Pocket {
     /// Counts calls to `cancel_setup`: a setup stops once it changes from
     /// what it was when that setup was called.
     cancels: AtomicU64,
-    realtime: Mutex<realtime::Cache>,
+    realtime: realtime::Cache,
     /// Where the headers' values are kept, if not in `state.json`.
     secrets: Option<Arc<dyn SecretStore>>,
 }
 
 /// Locks `m`, carrying on if another thread panicked holding it: every
 /// value behind these locks is valid between statements.
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -524,19 +524,21 @@ impl Pocket {
         let _ = state.save(&self.shared, self.secrets.as_deref());
         {
             let mut db_slot = lock(&self.db);
+            let mut state_slot = lock(&self.state);
             *db_slot = Some(db);
-            *lock(&self.state) = Some(state);
+            *state_slot = Some(state);
+            // With the new links, under their lock: a board fetch begun on
+            // the previous ones (shown during setup's last step) is then of
+            // an older generation, so it can't replace this or be recorded.
+            match check {
+                Some((link, at, fetched)) => self.realtime.put(&link, at, fetched),
+                None => self.realtime.clear(),
+            }
         }
         // The previous schedule, no longer in use here. A widget reading it
         // keeps its open copy; one opening it now reads the new links.
         if let Some(previous) = previous.filter(|p| *p != db_file) {
             let _ = std::fs::remove_file(self.shared.join(previous));
-        }
-        // Cached once the new links are in, so a board still on the previous
-        // ones (shown during setup's last step) can't replace it.
-        match check {
-            Some((link, at, fetched)) => lock(&self.realtime).put(&link, at, fetched),
-            None => lock(&self.realtime).clear(),
         }
         self.feed_status()
     }
@@ -650,11 +652,19 @@ impl Pocket {
         now_unix: i64,
         window_minutes: u32,
     ) -> Result<StopArrivals, PocketError> {
+        // Before the schedule: see `boards`.
+        let generation = self.realtime.generation();
         let (index, label) = self.with_db(|db| {
             let index = db.index_for_stop(&stop_id)?;
             Ok((index, db.stop_label(&stop_id)?.unwrap_or_default()))
         })?;
-        let mut boards = self.boards(&index, &[(stop_id, label)], now_unix, window_minutes);
+        let mut boards = self.boards(
+            generation,
+            &index,
+            &[(stop_id, label)],
+            now_unix,
+            window_minutes,
+        );
         Ok(boards.remove(0))
     }
 
@@ -667,6 +677,8 @@ impl Pocket {
         now_unix: i64,
         window_minutes: u32,
     ) -> Result<Vec<StopArrivals>, PocketError> {
+        // Before the schedule: see `boards`.
+        let generation = self.realtime.generation();
         // One index for every stop still in the schedule, each once.
         let mut known: Vec<(String, StopLabel)> = Vec::new();
         let index = self.with_db(|db| {
@@ -691,7 +703,7 @@ impl Pocket {
                 .transpose()?)
         })?;
         Ok(match index {
-            Some(index) => self.boards(&index, &known, now_unix, window_minutes),
+            Some(index) => self.boards(generation, &index, &known, now_unix, window_minutes),
             None => Vec::new(),
         })
     }
@@ -727,7 +739,7 @@ impl Pocket {
         let mut state = lock(&self.state);
         *state = None;
         *db = None;
-        lock(&self.realtime).clear();
+        self.realtime.clear();
         // The links first: without them, a reader isn't set up.
         let shared = [State::tmp_path(&self.shared), State::path(&self.shared)];
         for file in shared
@@ -771,7 +783,7 @@ impl Pocket {
             mismatched: Mutex::default(),
             setup_lock: Mutex::new(()),
             cancels: AtomicU64::new(0),
-            realtime: Mutex::default(),
+            realtime: realtime::Cache::default(),
             secrets,
         })
     }
@@ -870,28 +882,44 @@ impl Pocket {
         }
     }
 
-    /// The Trip Updates feed (cached for 30 s), or why there isn't one, and
-    /// whether this call actually fetched it, and its link; `None` if the
-    /// agency has none.
-    fn trip_updates(&self) -> Option<(realtime::Fetched, bool, String)> {
-        let (link, headers) = lock(&self.state).as_ref().and_then(|s| {
-            let link = s.config.trip_updates_url.clone()?;
-            Some((link, s.config.headers.clone()))
-        })?;
-        let mut fetched = false;
-        let feed = lock(&self.realtime).get(&link, Instant::now(), || {
-            fetched = true;
-            realtime::fetch(&link, &headers)
-        });
-        Some((feed, fetched, link))
+    /// The Trip Updates feed (cached for 30 s), or why there isn't one;
+    /// whether this call actually fetched it; and the cache generation its
+    /// links were read in, and its link. `None` if the agency has none.
+    /// Fetching doesn't hold the cache's lock, so Start Over and setup never
+    /// wait for it.
+    fn trip_updates(&self) -> Option<(realtime::Fetched, bool, u64, String)> {
+        loop {
+            // The generation first: links read after a Start Over or setup
+            // then belong to a newer one, so their feed can't be kept as an
+            // older agency's, or the reverse.
+            let generation = self.realtime.generation();
+            let (link, headers) = lock(&self.state).as_ref().and_then(|s| {
+                let link = s.config.trip_updates_url.clone()?;
+                Some((link, s.config.headers.clone()))
+            })?;
+            let got = self.realtime.get(generation, &link, Instant::now(), || {
+                realtime::fetch(&link, &headers)
+            });
+            if let Some((feed, fetched)) = got {
+                return Some((feed, fetched, generation, link));
+            }
+            // The agency changed meanwhile: its links again.
+        }
     }
 
-    /// Records `status`, the outcome of an actual fetch (and decode), for
-    /// [`feed_status`](Self::feed_status).
-    /// Skipped if the agency's link changed since `link` was fetched (a
-    /// setup finished meanwhile).
-    fn record_realtime(&self, link: &str, status: &RealtimeStatus) {
-        if let Some(state) = lock(&self.state)
+    /// Records `status`, the outcome of an actual fetch (and decode) on the
+    /// links of cache generation `generation`, for
+    /// [`feed_status`](Self::feed_status). Skipped if a Start Over or setup
+    /// has since replaced them, or the links loaded since aren't for `link`
+    /// (reloading them from disk doesn't start a generation).
+    fn record_realtime(&self, generation: u64, link: &str, status: &RealtimeStatus) {
+        let mut state = lock(&self.state);
+        // Under the state lock, which setup and Start Over hold to change
+        // the generation (state before realtime, as everywhere).
+        if self.realtime.generation() != generation {
+            return;
+        }
+        if let Some(state) = state
             .as_mut()
             .filter(|s| s.config.trip_updates_url.as_deref() == Some(link))
         {
@@ -903,9 +931,12 @@ impl Pocket {
     }
 
     /// Arrivals at each of `stop_ids`, all in `index`, decoding real-time
-    /// once for them all.
+    /// once for them all. `opened_in` is the cache generation read before
+    /// `index`: a feed of a newer one (a setup finished meanwhile) is
+    /// another agency's, so how it decodes against `index` isn't recorded.
     fn boards(
         &self,
+        opened_in: u64,
         index: &Index,
         stops: &[(String, StopLabel)],
         now: i64,
@@ -913,13 +944,13 @@ impl Pocket {
     ) -> Vec<StopArrivals> {
         let (rt, status) = match self.trip_updates() {
             None => (Realtime::default(), RealtimeStatus::NotConfigured),
-            Some((feed, fetched, link)) => {
+            Some((feed, fetched, generation, link)) => {
                 let decoded = feed.and_then(|bytes| realtime::decode_for(&bytes, index));
                 let status = realtime::status(&decoded);
                 // A feed that downloads but can't be read is unavailable
                 // too, as setup's check says.
-                if fetched {
-                    self.record_realtime(&link, &status);
+                if fetched && generation == opened_in {
+                    self.record_realtime(generation, &link, &status);
                 }
                 (decoded.unwrap_or_default(), status)
             }
