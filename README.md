@@ -74,9 +74,11 @@ mise run deny-firmware  # the same for the ESP32 firmware's crates
 
 CI runs the same mise tasks in GitHub Actions on Linux and macOS, tests both phone apps (the iPhone app on a simulator; the Android app's unit tests, lint and build with `mise run android-check`, then its UI tests on an emulator), and builds the firmware for every board (`.github/workflows/firmware.yml`). Layout changes are checked against ASCII-art goldens in `crates/oba-pocket-core/tests/golden`; `UPDATE_GOLDEN=1 cargo test -p oba-pocket-core --features screen` rewrites them, so review their diff. The GTFS-RT test fixture in `crates/oba-pocket-cli/tests/fixtures` is committed as a binary; `regenerate.sh` rebuilds it from the textproto (needs `protoc`).
 
+The phone apps' "Find Your Agency" list is `crates/oba-pocket-ffi/data/feed-catalog.json`: the agencies in the [Mobility Database](https://mobilitydatabase.org) catalog (CC0) whose feeds need no key. `scripts/feed-catalog.py` rebuilds it from the current catalog; review the diff, since it's a list of other people's links.
+
 ## MVP limitations
 
-- `ADDED`/`NEW` trips aren't in the static schedule, so they're ignored.
+- A trip the agency runs on top of its schedule (`NEW`, or the older `ADDED`) is listed at a stop when the feed names its route, that route serves the stop, and the update gives a time for the stop. It has no scheduled time to be early or late against, and no vehicle position is matched to it.
 - Service alerts show in the phone apps (for the stop, its station, its routes and trips, and its agency), not yet on the CLI's board or the ESP32.
 - A single run (without `--watch`) only sees the current feed. With `--watch`, like OneBusAway, a trip that drops out of the feed keeps its last prediction for 5 minutes.
 
