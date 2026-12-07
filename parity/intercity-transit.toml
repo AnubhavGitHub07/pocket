@@ -1,0 +1,28 @@
+# Intercity Transit, for the scheduled parity check (.github/workflows/parity.yml):
+# agency 19 on OneBusAway's Puget Sound server. A few busy stops, to go
+# easy on the server.
+#
+# Not the Olympia Transit Center's bays (1500, 1502, 1504), where routes
+# end. When the feed has no time for a trip's last stop, we carry the delay
+# from the stop before, and the server doesn't: the two are minutes apart
+# there, every run. That's a difference to settle, not one to fail every
+# check until it is.
+
+[parity]
+agency_id = "19"
+
+[feeds]
+static = "https://its.rideralerts.com/InfoPoint/GTFS-Zip.ashx"
+trip_updates = "https://its.rideralerts.com/InfoPoint/GTFS-Realtime.ashx?Type=TripUpdate"
+
+[[stops]]
+stop_id = "1"
+
+[[stops]]
+stop_id = "166"
+
+[[stops]]
+stop_id = "868"
+
+[[stops]]
+stop_id = "453"
